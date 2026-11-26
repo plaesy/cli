@@ -585,3 +585,206 @@ fn send_task_reuses_an_orphan_task_row_only_when_it_is_still_submitted_to_the_sa
     ));
     assert!(store.inbox("gamma", 10).expect("inbox").is_empty());
 }
+
+/// Raw stored columns for a message and its task, bypassing the derived status.
+fn stored_failure(store: &MessageStore, id: &str) -> (Option<i64>, Option<String>, String) {
+    store
+        .connection
+        .query_row(
+            "SELECT m.failed_at_epoch_ms, t.updated_at, t.state FROM relay_messages m JOIN relay_tasks t ON t.id = m.id WHERE m.id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, Some(row.get(1)?), row.get(2)?)),
+        )
+        .expect("stored row")
+}
+
+/// Uses `attempts` claims that are each released, so the next claim is the attempt after them.
+fn release_attempts(store: &mut MessageStore, id: &str, attempts: u32) {
+    for _ in 0..attempts {
+        let claimed = store.claim_next("b", 60).expect("claim").expect("message");
+        let token = claimed.lease_owner.expect("lease");
+        store
+            .release_claim(id, "b", &token, "boom")
+            .expect("release")
+            .expect("token current");
+    }
+}
+
+#[test]
+fn active_final_lease_keeps_task_working_and_storage_unfailed() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-1", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-1", MAX_ATTEMPTS - 1);
+    let last = store.claim_next("b", 60).expect("claim").expect("message");
+    assert_eq!(last.attempts, MAX_ATTEMPTS);
+    assert_eq!(last.status, MessageStatus::Claimed);
+    assert_eq!(
+        store.task_state("a", "lf-1").expect("read"),
+        Some(TaskState::Working)
+    );
+    let (failed_at, _, task_state) = stored_failure(&store, "lf-1");
+    assert_eq!(failed_at, None);
+    assert_eq!(task_state, "working");
+}
+
+#[test]
+fn non_final_expiry_keeps_task_working_and_retry_claims_again() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-2", "a", "b", "x").expect("send");
+    let first = store.claim_next("b", 60).expect("claim").expect("message");
+    expire_lease(&store, "lf-2");
+    assert_eq!(
+        store.task_state("a", "lf-2").expect("read"),
+        Some(TaskState::Working)
+    );
+    assert_eq!(
+        store.find("lf-2").expect("find").expect("row").status,
+        MessageStatus::Pending
+    );
+    let retry = store.claim_next("b", 60).expect("claim").expect("retry");
+    assert_eq!(retry.attempts, 2);
+    assert_ne!(retry.lease_owner, first.lease_owner);
+    assert_eq!(stored_failure(&store, "lf-2").0, None);
+}
+
+#[test]
+fn final_lease_expiry_fails_task_and_every_read_agrees() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-3", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-3", MAX_ATTEMPTS - 1);
+    store.claim_next("b", 60).expect("claim").expect("message");
+    expire_lease(&store, "lf-3");
+
+    assert_eq!(
+        store.task_state("a", "lf-3").expect("task"),
+        Some(TaskState::Failed)
+    );
+    let found = store.find("lf-3").expect("find").expect("row");
+    assert_eq!(found.status, MessageStatus::Failed);
+    assert_eq!(found.lease_owner, None);
+    assert_eq!(found.last_error.as_deref(), Some("lease expired"));
+    assert!(store.inbox("b", 10).expect("inbox").is_empty());
+    let (failed_at, _, task_state) = stored_failure(&store, "lf-3");
+    assert!(failed_at.is_some());
+    assert_eq!(task_state, "failed");
+}
+
+#[test]
+fn final_lease_failure_is_durable_across_reopen() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("final-expiry.sqlite");
+    {
+        let mut store = MessageStore::open(&path).expect("open");
+        store.send_task("lf-4", "a", "b", "x").expect("send");
+        release_attempts(&mut store, "lf-4", MAX_ATTEMPTS - 1);
+        store.claim_next("b", 60).expect("claim").expect("message");
+        expire_lease(&store, "lf-4");
+        // Storage is written by the first read that sees the expiry, not by a timer.
+        assert_eq!(
+            store.task_state("a", "lf-4").expect("read"),
+            Some(TaskState::Failed)
+        );
+    }
+    let reopened = MessageStore::open(&path).expect("reopen");
+    let (failed_at, _, task_state) = stored_failure(&reopened, "lf-4");
+    assert!(failed_at.is_some());
+    assert_eq!(task_state, "failed");
+    assert_eq!(
+        reopened.find("lf-4").expect("find").expect("row").status,
+        MessageStatus::Failed
+    );
+}
+
+#[test]
+fn repeated_reads_and_retries_do_not_rewrite_the_failure() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-5", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-5", MAX_ATTEMPTS - 1);
+    store.claim_next("b", 60).expect("claim").expect("message");
+    expire_lease(&store, "lf-5");
+    store.task_state("a", "lf-5").expect("first read");
+    let before = stored_failure(&store, "lf-5");
+
+    for _ in 0..3 {
+        assert_eq!(
+            store.task_state("a", "lf-5").expect("read"),
+            Some(TaskState::Failed)
+        );
+        assert_eq!(
+            store.find("lf-5").expect("find").expect("row").status,
+            MessageStatus::Failed
+        );
+        assert_eq!(
+            store.send_task("lf-5", "a", "b", "x").expect("replay"),
+            TaskState::Failed
+        );
+        assert!(store.inbox("b", 10).expect("inbox").is_empty());
+    }
+    assert_eq!(stored_failure(&store, "lf-5"), before);
+}
+
+#[test]
+fn expired_final_lease_refuses_late_ack_release_and_cancel_but_keeps_failure() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-6", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-6", MAX_ATTEMPTS - 1);
+    let last = store.claim_next("b", 60).expect("claim").expect("message");
+    let token = last.lease_owner.expect("lease");
+    expire_lease(&store, "lf-6");
+
+    assert!(!store.acknowledge_claim("lf-6", "b", &token).expect("ack"));
+    assert_eq!(
+        store
+            .release_claim("lf-6", "b", &token, "late")
+            .expect("release"),
+        None
+    );
+    assert!(matches!(
+        store.set_task_state("a", "lf-6", TaskState::Canceled),
+        Err(MessageError::TaskTransition(_))
+    ));
+    assert_eq!(
+        store.task_state("a", "lf-6").expect("read"),
+        Some(TaskState::Failed)
+    );
+    assert_eq!(
+        store.find("lf-6").expect("find").expect("row").status,
+        MessageStatus::Failed
+    );
+}
+
+#[test]
+fn canceled_task_stays_canceled_when_its_final_lease_expires() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("lf-7", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-7", MAX_ATTEMPTS - 1);
+    store.claim_next("b", 60).expect("claim").expect("message");
+    store
+        .set_task_state("a", "lf-7", TaskState::Canceled)
+        .expect("cancel");
+    expire_lease(&store, "lf-7");
+
+    assert_eq!(
+        store.task_state("a", "lf-7").expect("read"),
+        Some(TaskState::Canceled)
+    );
+    assert_eq!(
+        store.find("lf-7").expect("find").expect("row").status,
+        MessageStatus::Failed
+    );
+    assert_eq!(stored_failure(&store, "lf-7").2, "canceled");
+}
+
+#[test]
+fn message_without_task_fails_on_final_expiry_without_error() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send("lf-8", "a", "b", "x").expect("send");
+    release_attempts(&mut store, "lf-8", MAX_ATTEMPTS - 1);
+    store.claim_next("b", 60).expect("claim").expect("message");
+    expire_lease(&store, "lf-8");
+    assert_eq!(
+        store.find("lf-8").expect("find").expect("row").status,
+        MessageStatus::Failed
+    );
+    assert!(store.inbox("b", 10).expect("inbox").is_empty());
+}
