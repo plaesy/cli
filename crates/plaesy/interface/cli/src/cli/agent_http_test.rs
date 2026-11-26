@@ -145,3 +145,19 @@ fn send_claim_get_ack_get_walks_the_task_to_completed() {
     let (_, completed) = route(&mut store, "GET", "/tasks/alpha/t-5", b"");
     assert_eq!(json(&completed)["state"], "completed");
 }
+
+#[test]
+fn cancel_of_a_completed_task_is_409_and_the_task_stays_completed() {
+    let mut store = MessageStore::in_memory().expect("store");
+    send(&mut store, "t-6");
+    let claimed = store
+        .claim_next("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.expect("lease");
+    assert!(store.acknowledge_claim("t-6", "beta", &token).expect("ack"));
+    let (status, _) = route(&mut store, "POST", "/tasks/alpha/t-6:cancel", b"");
+    assert_eq!(status, 409);
+    let (_, body) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
+    assert_eq!(json(&body)["state"], "completed");
+}

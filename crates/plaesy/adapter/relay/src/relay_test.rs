@@ -679,3 +679,73 @@ fn renewal_rejects_lease_lengths_outside_one_day() {
         Err(MessageError::InvalidLease)
     ));
 }
+
+/// Claims and releases `id` until its last allowed attempt has failed it.
+fn release_all_attempts(store: &mut MessageStore, id: &str) {
+    for _ in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("b", 60).expect("claim").expect("message");
+        let token = claimed.lease_owner.expect("lease");
+        store
+            .release_claim(id, "b", &token, "boom")
+            .expect("release")
+            .expect("token current");
+    }
+}
+
+#[test]
+fn completed_and_failed_tasks_refuse_every_move() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("tm-1", "alpha", "beta", "hi")
+        .expect("send");
+    let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+    let token = claimed.lease_owner.expect("lease");
+    assert!(store
+        .acknowledge_claim("tm-1", "beta", &token)
+        .expect("ack"));
+    for next in [TaskState::Canceled, TaskState::Working, TaskState::Failed] {
+        assert!(matches!(
+            store.set_task_state("alpha", "tm-1", next),
+            Err(MessageError::TaskTransition(_))
+        ));
+    }
+    assert_eq!(
+        store.task_state("alpha", "tm-1").expect("read"),
+        Some(TaskState::Completed)
+    );
+
+    store.send_task("tm-2", "alpha", "b", "hi").expect("send");
+    release_all_attempts(&mut store, "tm-2");
+    assert_eq!(
+        store.task_state("alpha", "tm-2").expect("read"),
+        Some(TaskState::Failed)
+    );
+    for next in [
+        TaskState::Canceled,
+        TaskState::Working,
+        TaskState::Completed,
+    ] {
+        assert!(matches!(
+            store.set_task_state("alpha", "tm-2", next),
+            Err(MessageError::TaskTransition(_))
+        ));
+    }
+    assert_eq!(
+        store.task_state("alpha", "tm-2").expect("read"),
+        Some(TaskState::Failed)
+    );
+}
+
+#[test]
+fn canceled_task_stays_canceled_when_its_last_attempt_is_released() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("tc-1", "alpha", "b", "hi").expect("send");
+    store
+        .set_task_state("alpha", "tc-1", TaskState::Canceled)
+        .expect("cancel");
+    release_all_attempts(&mut store, "tc-1");
+    assert_eq!(
+        store.task_state("alpha", "tc-1").expect("read"),
+        Some(TaskState::Canceled)
+    );
+}
