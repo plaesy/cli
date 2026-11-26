@@ -37,6 +37,10 @@ const MIGRATED_COLUMNS: [(&str, &str); 9] = [
     ("input_reply", "TEXT"),
 ];
 
+/// Filter that hides a message whose task was canceled. A message with no task is never hidden.
+/// Used by claims and inbox reads, so a canceled task is not delivered.
+const NOT_CANCELED: &str = "NOT EXISTS (SELECT 1 FROM relay_tasks t WHERE t.sender=relay_messages.sender AND t.id=relay_messages.id AND t.state='canceled')";
+
 /// Delivery state of a message. The state is derived from stored columns and the
 /// current time, so an expired non-final lease is reported as `menunggu` without a rewrite.
 /// An expired final lease is written as failed on the first read or transition that sees
@@ -565,7 +569,8 @@ impl MessageStore {
         let next: Option<String> = tx
             .query_row(
                 &format!(
-                    "SELECT id FROM relay_messages WHERE recipient=?1 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?2) ORDER BY created_at,id LIMIT 1"
+                    "SELECT id FROM relay_messages WHERE recipient=?1 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?2) AND {NOT_CANCELED} ORDER BY created_at,id LIMIT 1"
+
                 ),
                 params![recipient, now_ms],
                 |row| row.get(0),
@@ -577,7 +582,8 @@ impl MessageStore {
         };
         let changed = tx.execute(
             &format!(
-                "UPDATE relay_messages SET lease_owner=?1,lease_expiry_epoch_ms=?2,attempts=attempts+1 WHERE id=?3 AND recipient=?4 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?5)"
+                "UPDATE relay_messages SET lease_owner=?1,lease_expiry_epoch_ms=?2,attempts=attempts+1 WHERE id=?3 AND recipient=?4 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?5) AND {NOT_CANCELED}"
+
             ),
             params![token, expiry_ms, id, recipient, now_ms],
         )?;
@@ -954,7 +960,7 @@ fn select_messages(now_ms: i64) -> String {
 /// Filter for messages that are neither done nor failed at `now_ms`.
 fn live_filter(now_ms: i64) -> String {
     format!(
-        "acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND (attempts<{MAX_ATTEMPTS} OR lease_expiry_epoch_ms>{now_ms})"
+        "acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND (attempts<{MAX_ATTEMPTS} OR lease_expiry_epoch_ms>{now_ms}) AND {NOT_CANCELED}"
     )
 }
 

@@ -65,7 +65,7 @@ Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
 - Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal`, dan tugasnya menjadi `failed` saat tugas dibaca atau saat salah satu operasi relay berikutnya dijalankan. Hasil ini disimpan, sehingga pembacaan berikutnya tidak menulis ulang. Tugas `canceled` tetap `canceled` walau lease terakhirnya kedaluwarsa.
-- Tugas yang sudah `canceled` tetap bisa diklaim dan di-ack. Pembatalan tidak mencegah pengiriman, dan state tetap `canceled`.
+- Tugas `canceled` tidak dikirim lagi: pesannya tidak bisa diklaim dan tidak muncul di inbox. Klaim yang sudah dipegang sebelum pembatalan boleh di-ack, dan state tetap `canceled`.
 - Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.

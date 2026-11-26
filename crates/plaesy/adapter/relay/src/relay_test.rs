@@ -518,20 +518,35 @@ fn non_final_release_keeps_working_and_final_release_fails_the_task() {
 }
 
 #[test]
-fn canceled_task_stays_canceled_when_its_message_is_claimed_and_acked() {
+fn canceled_task_stays_canceled_when_its_message_was_claimed_before_cancel() {
     let mut store = MessageStore::in_memory().expect("store");
     store.send_task("k-4", "alpha", "beta", "hi").expect("send");
-    store
-        .set_task_state("alpha", "k-4", TaskState::Canceled)
-        .expect("cancel");
     let claimed = store
         .claim_next("beta", 60)
         .expect("claim")
         .expect("message");
     let token = claimed.lease_owner.clone().expect("lease");
+    store
+        .set_task_state("alpha", "k-4", TaskState::Canceled)
+        .expect("cancel");
     assert!(store.acknowledge_claim("k-4", "beta", &token).expect("ack"));
     assert_eq!(
         store.task_state("alpha", "k-4").expect("read"),
+        Some(TaskState::Canceled)
+    );
+}
+
+#[test]
+fn canceled_task_is_not_delivered_to_claim_or_inbox() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("k-6", "alpha", "beta", "hi").expect("send");
+    store
+        .set_task_state("alpha", "k-6", TaskState::Canceled)
+        .expect("cancel");
+    assert!(store.claim_next("beta", 60).expect("claim").is_none());
+    assert!(store.inbox("beta", 10).expect("inbox").is_empty());
+    assert_eq!(
+        store.task_state("alpha", "k-6").expect("read"),
         Some(TaskState::Canceled)
     );
 }
