@@ -42,7 +42,14 @@ Lifecycle tugas yang diterapkan oleh relay:
 | Penerima mengakui pesan (ack) | `completed`; lewat `working` bila masih `submitted` |
 | Klaim dilepas dan masih ada percobaan | tetap `working` |
 | Klaim dilepas pada percobaan terakhir | `failed` |
+| Lease diperpanjang (`renew`) | tetap `working` |
 | Pengirim membatalkan | `canceled` |
+
+Aturan lease:
+
+- Ack, pelepasan, dan perpanjangan hanya berlaku untuk pemilik lease yang belum kedaluwarsa. Token lama setelah klaim ulang ditolak.
+- Perpanjangan (`renew`) mengganti waktu kedaluwarsa dengan `now + lease_seconds` (1..=86400). Perpanjangan tidak mengubah jumlah percobaan dan tidak mengubah state tugas. Lease yang sudah kedaluwarsa tidak bisa dihidupkan lagi lewat perpanjangan, meskipun belum ada klaim ulang.
+- Perpanjangan tidak otomatis. Penerima yang butuh waktu lebih harus memanggil `plaesy relay renew` sebelum lease habis.
 
 Batasan yang perlu diketahui:
 

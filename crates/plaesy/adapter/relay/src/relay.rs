@@ -440,6 +440,32 @@ impl MessageStore {
         Ok(changed == 1)
     }
 
+    /// Extends the lease of an active claim to `lease_seconds` from now and returns the new expiry
+    /// (epoch ms). The attempt count and the task state do not change. Only the current owner of an
+    /// unexpired lease can renew: an expired lease cannot be revived, even when nobody has
+    /// reclaimed the message yet. Returns `None` for a stale or expired token, or a finished message.
+    pub fn renew_claim(
+        &mut self,
+        id: &str,
+        recipient: &str,
+        owner: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<i64>, MessageError> {
+        validate_id(id)?;
+        validate_agent(recipient)?;
+        validate_id(owner)?;
+        if lease_seconds == 0 || lease_seconds > 86_400 {
+            return Err(MessageError::InvalidLease);
+        }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let expiry_ms = now_ms + (lease_seconds as i64 * 1_000);
+        let changed = self.connection.execute(
+            "UPDATE relay_messages SET lease_expiry_epoch_ms=?1 WHERE id=?2 AND recipient=?3 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND lease_owner=?4 AND lease_expiry_epoch_ms>?5",
+            params![expiry_ms, id, recipient, owner, now_ms],
+        )?;
+        Ok((changed == 1).then_some(expiry_ms))
+    }
+
     /// Releases a claim after a failed attempt. The message returns to `menunggu` for
     /// another attempt, or becomes `gagal` when its last allowed attempt was used.
     /// Returns the resulting status, or `None` when the lease token is stale.
