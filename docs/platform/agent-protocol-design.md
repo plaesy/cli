@@ -58,7 +58,7 @@ Batasan yang perlu diketahui:
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.
 - Penerima meminta input lewat API store (`request_input`), bukan lewat HTTP, karena klaim tidak tersedia di HTTP.
-- Retensi 30 hari dan perintah `plaesy agent gc` belum diimplementasikan.
+- Retensi tidak otomatis. Tugas dan pesan selesai dihapus hanya saat `plaesy agent gc` dijalankan (lihat "Retensi dan `plaesy agent gc`"). Setelah dihapus, `GET /tasks/{from}/{id}` memberi `404`, dan stream SSE untuk tugas itu ditutup dengan `event: error`.
 
 ## Penyimpanan dan pengiriman
 
@@ -79,7 +79,7 @@ Batasan yang perlu diketahui:
 ## Pertanyaan terbuka
 
 1. Siapa yang menjalankan server: satu proses per repo, atau per sesi chat?
-2. Berapa lama pesan dan riwayat tugas disimpan?
+2. Berapa lama pesan dan riwayat tugas disimpan? Default 30 hari sudah diimplementasikan, tetapi belum disetujui pemilik.
 3. Apakah `remote serve` dipakai ulang atau dibuat perintah baru, misalnya `plaesy agent serve`?
 
 ## Langkah berikutnya setelah disetujui
@@ -89,7 +89,26 @@ Batasan yang perlu diketahui:
 3. Endpoint `message:send`, `tasks/{from}/{id}`, dan SSE: sudah ada, dengan tes pada socket lokal.
 4. `/agent send` dan `@nama`: membuka tugas di database relay yang sama lewat store, bukan lewat HTTP.
 
-Yang masih terbuka: artefak dan retensi (`plaesy agent gc`).
+Yang masih terbuka: artefak.
+
+## Retensi dan `plaesy agent gc`
+
+`plaesy agent gc` menghapus tugas dan pesan yang sudah selesai dan lebih tua dari masa retensi. Masa retensinya 30 hari (`--older-than-days` mengubahnya, minimal 1). `--dry-run` hanya menghitung. Perintah ini dijalankan manual; `agent serve` tidak menghapus apa pun. Perintah ini tidak punya route HTTP. Penghapusan lewat jaringan, meski ber-token, tidak dibuat.
+
+Aturannya, dengan `cutoff = sekarang - masa retensi`, berjalan dalam satu transaksi:
+
+| Baris | Dihapus bila |
+| --- | --- |
+| Pesan | selesai (di-ack, atau `gagal` setelah percobaan terakhir) dan waktunya tidak lebih baru dari cutoff, serta tugasnya (bila ada) sudah selesai dan lebih tua dari cutoff |
+| Tugas | `completed`, `failed`, atau `canceled`, `updated_at` tidak lebih baru dari cutoff, dan tidak ada pesan dengan ID yang sama |
+| Tugas `submitted`, `working`, `input-required` | tidak pernah |
+| Pesan yang masih menunggu atau diklaim | tidak pernah, meski tugasnya `canceled` |
+
+Catatan:
+
+- Tugas dengan `updated_at` yang tidak bisa dibaca dibiarkan dan dilaporkan.
+- Tugas `working` dari lease terakhir yang kedaluwarsa tidak pernah selesai, sehingga tidak pernah dihapus. Laporan `gc` menghitungnya sebagai tugas yang belum selesai.
+- ID yang sudah dihapus tidak lagi dideduplikasi. Pengiriman ulang dengan ID itu membuka tugas baru. Karena itu, masa retensi harus lebih panjang daripada jendela percobaan ulang pengirim mana pun.
 
 ## Keputusan default (didelegasikan, bisa dicabut pemilik)
 

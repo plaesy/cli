@@ -38,6 +38,7 @@ pub mod init;
 pub mod install;
 pub mod loop_cmd;
 pub mod agent_http;
+pub mod agent_gc;
 pub mod agent_serve;
 pub mod agent_task;
 pub mod gateway;
