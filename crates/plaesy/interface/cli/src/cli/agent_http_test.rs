@@ -366,3 +366,19 @@ fn a_parts_send_past_the_stored_body_limit_is_400_not_500() {
     let (status, _) = route(&mut store, "POST", "/message:send", body.as_bytes());
     assert_eq!(status, 400);
 }
+
+#[test]
+fn cancel_of_a_completed_task_is_409_and_the_task_stays_completed() {
+    let mut store = MessageStore::in_memory().expect("store");
+    send(&mut store, "t-6");
+    let claimed = store
+        .claim_next("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.expect("lease");
+    assert!(store.acknowledge_claim("t-6", "beta", &token).expect("ack"));
+    let (status, _) = route(&mut store, "POST", "/tasks/alpha/t-6:cancel", b"");
+    assert_eq!(status, 409);
+    let (_, body) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
+    assert_eq!(json(&body)["state"], "completed");
+}
