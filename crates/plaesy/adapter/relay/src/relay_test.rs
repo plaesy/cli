@@ -942,13 +942,11 @@ fn canceling_an_input_required_task_drops_the_question_and_blocks_working_by_han
     store
         .set_task_state("alpha", "q-6", TaskState::Canceled)
         .expect("cancel");
-    // Like any canceled task, its message is still delivered; the question is dropped.
-    let released = store
-        .claim_next("beta", 60)
-        .expect("claim")
-        .expect("message");
-    assert_eq!(released.input_prompt, None);
-    assert_eq!(released.input_reply, None);
+    // A canceled task's message is not delivered, so it cannot be claimed; the question is dropped.
+    assert!(store.claim_next("beta", 60).expect("claim").is_none());
+    let dropped = store.find("q-6").expect("find").expect("message");
+    assert_eq!(dropped.input_prompt, None);
+    assert_eq!(dropped.input_reply, None);
     assert_eq!(
         store.task_state("alpha", "q-6").expect("read"),
         Some(TaskState::Canceled)
@@ -1349,10 +1347,17 @@ fn completed_and_failed_tasks_refuse_every_move() {
 fn canceled_task_stays_canceled_when_its_last_attempt_is_released() {
     let mut store = MessageStore::in_memory().expect("store");
     store.send_task("tc-1", "alpha", "b", "hi").expect("send");
+    release_attempts(&mut store, "tc-1", MAX_ATTEMPTS - 1);
+    let claimed = store.claim_next("b", 60).expect("claim").expect("message");
+    let token = claimed.lease_owner.expect("lease");
     store
         .set_task_state("alpha", "tc-1", TaskState::Canceled)
         .expect("cancel");
-    release_attempts(&mut store, "tc-1", MAX_ATTEMPTS);
+    // The final release would fail the task, but a canceled task stays canceled.
+    store
+        .release_claim("tc-1", "b", &token, "boom")
+        .expect("release")
+        .expect("token current");
     assert_eq!(
         store.task_state("alpha", "tc-1").expect("read"),
         Some(TaskState::Canceled)
@@ -1526,29 +1531,35 @@ fn displayed_task_is_not_counted_as_completed_and_retention_keeps_it_terminal() 
     assert_eq!(count("displayed"), 1);
     assert_eq!(count("completed"), 0);
 
-    // Retention removes the finished message once it is old enough, like any acknowledged message.
-    let two_days_ms = 2 * 86_400_000_i64;
+    // Retention treats a displayed task like any other finished task: once both its acknowledgment
+    // and its task timestamp are old, the message and the task are removed. Ack sets both at once,
+    // so the test ages both, the same way a real database would look two days later.
+    let two_days_ago = chrono::Utc::now() - chrono::Duration::days(2);
     store
         .connection
         .execute(
             "UPDATE relay_messages SET acked_at_epoch_ms=?1 WHERE id='d-6'",
-            params![chrono::Utc::now().timestamp_millis() - two_days_ms],
+            params![two_days_ago.timestamp_millis()],
         )
-        .expect("age");
+        .expect("age message");
+    store
+        .connection
+        .execute(
+            "UPDATE relay_tasks SET updated_at=?1 WHERE id='d-6'",
+            params![two_days_ago.to_rfc3339()],
+        )
+        .expect("age task");
+    let report = store
+        .purge_completed(std::time::Duration::from_secs(86_400), false)
+        .expect("purge");
+    assert_eq!(report.messages, 1);
+    assert_eq!(report.tasks, 1);
+    assert_eq!(store.task_state("alpha", "d-6").expect("read"), None);
+    // The purged id is no longer deduplicated, so it opens a new task.
     assert_eq!(
         store
-            .purge_completed(std::time::Duration::from_secs(86_400), false)
-            .expect("purge")
-            .messages,
-        1
+            .send_task("d-6", "alpha", "beta", "again")
+            .expect("resend"),
+        TaskState::Submitted
     );
-    // The task keeps its terminal state, and the purged id cannot be opened again.
-    assert_eq!(
-        store.task_state("alpha", "d-6").expect("read"),
-        Some(TaskState::Displayed)
-    );
-    assert!(matches!(
-        store.send_task("d-6", "alpha", "beta", "hi"),
-        Err(MessageError::IdempotencyConflict)
-    ));
 }

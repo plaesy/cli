@@ -57,7 +57,7 @@ Aturan lease:
 - Perpanjangan (`renew`) mengganti waktu kedaluwarsa dengan `now + lease_seconds` (1..=86400). Perpanjangan tidak mengubah jumlah percobaan dan tidak mengubah state tugas. Lease yang sudah kedaluwarsa tidak bisa dihidupkan lagi lewat perpanjangan, meskipun belum ada klaim ulang.
 - Perpanjangan tidak otomatis. Penerima yang butuh waktu lebih harus memanggil `plaesy relay renew` sebelum lease habis.
 
-Aturan state terminal (`completed`, `failed`, `canceled`):
+Aturan state terminal (`completed`, `displayed`, `failed`, `canceled`):
 
 - Tidak ada transisi keluar dari state terminal. Pembatalan tugas yang sudah `completed` atau `failed` ditolak `409`.
 - Perpindahan state dibaca dan ditulis dalam satu transaksi, sehingga dua penulis di koneksi berbeda tidak bisa menimpa state terminal.
@@ -116,7 +116,7 @@ Aturannya, dengan `cutoff = sekarang - masa retensi`, berjalan dalam satu transa
 | Baris | Dihapus bila |
 | --- | --- |
 | Pesan | selesai (di-ack, atau `gagal` setelah percobaan terakhir) dan waktunya tidak lebih baru dari cutoff, serta tugasnya (bila ada) sudah selesai dan lebih tua dari cutoff |
-| Tugas | `completed`, `failed`, atau `canceled`, `updated_at` tidak lebih baru dari cutoff, dan tidak ada pesan dengan ID yang sama |
+| Tugas | `completed`, `displayed`, `failed`, atau `canceled`, `updated_at` tidak lebih baru dari cutoff, dan tidak ada pesan dengan ID yang sama |
 | Tugas `submitted`, `working`, `input-required` | tidak pernah |
 | Pesan yang masih menunggu atau diklaim | tidak pernah, meski tugasnya `canceled` |
 
@@ -140,5 +140,5 @@ Keputusan default untuk permintaan input (bisa dicabut pemilik):
 
 1. Lease tidak diperpanjang selama menunggu jawaban. Penerima melepas lease saat meminta input, dan pesan tidak diklaim ulang sampai dijawab. Menunggu manusia tidak menghabiskan percobaan.
 2. Percobaan yang meminta input dikembalikan, sehingga pertanyaan tidak mendorong pesan ke `gagal`.
-3. Membatalkan tugas `input-required` menghapus pertanyaan. Pesan kembali bisa diklaim, sama seperti tugas `canceled` lainnya.
+3. Membatalkan tugas `input-required` menghapus pertanyaan. Pesan tidak bisa diklaim lagi, sama seperti tugas `canceled` lainnya: pesan dari tugas `canceled` tidak dikirim.
 4. Jawaban disimpan di pesan dan dikirim bersama klaim berikutnya, bukan sebagai pesan relay baru.
