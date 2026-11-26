@@ -31,7 +31,9 @@ const MIGRATED_COLUMNS: [(&str, &str); 6] = [
 ];
 
 /// Delivery state of a message. The state is derived from stored columns and the
-/// current time, so an expired lease is reported as `menunggu` without a rewrite.
+/// current time, so an expired non-final lease is reported as `menunggu` without a rewrite.
+/// An expired final lease is written as failed on the first read or transition that sees
+/// it, so the stored row, the message status, and the task state agree from then on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MessageStatus {
     /// Waiting to be claimed (never claimed, or its last lease expired or was released).
@@ -191,8 +193,27 @@ impl MessageStore {
     }
 
     /// Current state of a task, or `None` when no task has that sender and id.
+    /// An expired final lease on the task's message is reconciled to `failed` first.
     pub fn task_state(&self, sender: &str, id: &str) -> Result<Option<TaskState>, MessageError> {
+        self.reconcile_scope("id", id)?;
         Ok(task_state_in(&self.connection, sender, id)?)
+    }
+
+    /// Writes the failure of every message in `column = scope` whose final lease has expired.
+    /// Read paths call this before reporting state. It takes the write lock only when a candidate
+    /// exists, so a steady read does not write, and it checks again under the lock.
+    fn reconcile_scope(&self, column: &str, scope: &str) -> Result<(), MessageError> {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        if expired_finals(&self.connection, column, scope, now_ms)?.is_empty() {
+            return Ok(());
+        }
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        fail_expired_finals(&tx, column, scope, now_ms)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Queues a message and opens its task in one transaction, so a message never exists without
@@ -223,6 +244,7 @@ impl MessageStore {
             if old_sender != sender || old_recipient != recipient || old_body != body {
                 return Err(MessageError::IdempotencyConflict);
             }
+            fail_expired_finals(&tx, "id", id, now.timestamp_millis())?;
             // A message sent without a task (through `send`) has no task to report.
             let state = task_state_in(&tx, sender, id)?.ok_or(MessageError::IdempotencyConflict)?;
             tx.commit()?;
@@ -258,22 +280,34 @@ impl MessageStore {
     }
 
     /// Moves a task to `next` when the transition is allowed; the rules are in `task.rs`.
+    /// The expiry check, the read, and the write share one transaction, so a task that expired
+    /// at the same moment cannot be overwritten from a stale state. A refused transition still
+    /// keeps the reconciliation it made.
     pub fn set_task_state(
         &mut self,
         sender: &str,
         id: &str,
         next: TaskState,
     ) -> Result<TaskState, MessageError> {
-        let current = self
-            .task_state(sender, id)?
-            .ok_or_else(|| MessageError::TaskNotFound(id.to_owned()))?;
-        let target = task::transition(current, next).map_err(MessageError::TaskTransition)?;
-        let now = chrono::Utc::now().to_rfc3339();
-        self.connection.execute(
-            "UPDATE relay_tasks SET state = ?1, updated_at = ?2 WHERE sender = ?3 AND id = ?4",
-            rusqlite::params![target.as_str(), now, sender, id],
-        )?;
-        Ok(target)
+        let now = chrono::Utc::now();
+        let now_text = now.to_rfc3339();
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        fail_expired_finals(&tx, "id", id, now.timestamp_millis())?;
+        let result = task_state_in(&tx, sender, id)?
+            .ok_or_else(|| MessageError::TaskNotFound(id.to_owned()))
+            .and_then(|current| {
+                task::transition(current, next).map_err(MessageError::TaskTransition)
+            });
+        if let Ok(target) = result {
+            tx.execute(
+                "UPDATE relay_tasks SET state = ?1, updated_at = ?2 WHERE sender = ?3 AND id = ?4",
+                rusqlite::params![target.as_str(), now_text, sender, id],
+            )?;
+        }
+        tx.commit()?;
+        result
     }
 
     /// Enqueues a message; reusing `id` with identical content is idempotent.
@@ -332,6 +366,7 @@ impl MessageStore {
         if limit == 0 || limit > 500 {
             return Err(MessageError::Invalid("inbox limit must be 1..=500"));
         }
+        self.reconcile_scope("recipient", recipient)?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let sql = format!(
             "{} WHERE recipient=?1 AND {} ORDER BY created_at,id LIMIT ?2",
@@ -346,6 +381,7 @@ impl MessageStore {
     /// Returns one message by ID with its current status, or `None` when it does not exist.
     pub fn find(&self, id: &str) -> Result<Option<Message>, MessageError> {
         validate_id(id)?;
+        self.reconcile_scope("id", id)?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let message = self
             .connection
@@ -375,6 +411,7 @@ impl MessageStore {
         let tx = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        fail_expired_finals(&tx, "recipient", recipient, now_ms)?;
         let next: Option<String> = tx
             .query_row(
                 &format!(
@@ -429,6 +466,7 @@ impl MessageStore {
         let tx = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        fail_expired_finals(&tx, "id", id, now_ms)?;
         let changed = tx.execute(
             "UPDATE relay_messages SET acknowledged_at=?1,acked_at_epoch_ms=?2,lease_owner=NULL,lease_expiry_epoch_ms=NULL WHERE id=?3 AND recipient=?4 AND lease_owner=?5 AND lease_expiry_epoch_ms>?6 AND acknowledged_at IS NULL",
             params![now_text, now_ms, id, recipient, owner, now_ms],
@@ -462,6 +500,7 @@ impl MessageStore {
         let tx = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        fail_expired_finals(&tx, "id", id, now_ms)?;
         let changed = tx.execute(
             &format!(
                 "UPDATE relay_messages SET lease_owner=NULL,lease_expiry_epoch_ms=NULL,last_error=?1,failed_at_epoch_ms=CASE WHEN attempts>={MAX_ATTEMPTS} THEN ?2 ELSE NULL END WHERE id=?3 AND recipient=?4 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND lease_owner=?5 AND lease_expiry_epoch_ms>?2"
@@ -653,8 +692,9 @@ fn task_state_in(
 /// undoes a message operation.
 ///
 /// Events: a claim moves the task to `working`; a leased or legacy ack moves it to `completed` (via
-/// `working` when it was still `submitted`); the final failed release moves it to `failed`. A
-/// non-final release keeps `working`, because the state machine has no way back to `submitted`.
+/// `working` when it was still `submitted`); the final failed release moves it to `failed`, and so
+/// does a final lease that expired unreleased (see [`fail_expired_finals`]). A non-final release or
+/// expiry keeps `working`, because the state machine has no way back to `submitted`.
 fn advance_task(
     conn: &Connection,
     sender: &str,
@@ -673,6 +713,47 @@ fn advance_task(
         params![target.as_str(), now, sender, id],
     )?;
     Ok(())
+}
+
+/// Messages in `column = scope` that have used every attempt and whose lease is no longer active.
+/// The predicate is the negation of the `diambil` branch in `status_sql`, plus the rule that the
+/// row has not already failed or been acknowledged, so it matches exactly the rows that read as
+/// `gagal` before they are written. Returns `(id, sender, lease expiry)`.
+fn expired_finals(
+    conn: &Connection,
+    column: &str,
+    scope: &str,
+    now_ms: i64,
+) -> Result<Vec<(String, String, Option<i64>)>, rusqlite::Error> {
+    // `column` is one of the fixed names `id` or `recipient` from this module, never user input.
+    let mut statement = conn.prepare(&format!(
+        "SELECT id,sender,lease_expiry_epoch_ms FROM relay_messages WHERE {column}=?1 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND attempts>={MAX_ATTEMPTS} AND NOT COALESCE(lease_owner IS NOT NULL AND lease_expiry_epoch_ms>?2,0)"
+    ))?;
+    let rows = statement.query_map(params![scope, now_ms], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    rows.collect()
+}
+
+/// Durably fails each message found by [`expired_finals`] and moves its task to `failed`.
+/// The `failed_at` guard makes a repeat a no-op, so each message's task moves at most once.
+/// Returns how many messages were failed. Runs in the caller's transaction.
+fn fail_expired_finals(
+    conn: &Connection,
+    column: &str,
+    scope: &str,
+    now_ms: i64,
+) -> Result<usize, rusqlite::Error> {
+    let candidates = expired_finals(conn, column, scope, now_ms)?;
+    let now_text = chrono::Utc::now().to_rfc3339();
+    for (id, sender, expiry_ms) in &candidates {
+        conn.execute(
+            "UPDATE relay_messages SET failed_at_epoch_ms=?1,lease_owner=NULL,lease_expiry_epoch_ms=NULL,last_error='lease expired' WHERE id=?2 AND failed_at_epoch_ms IS NULL",
+            params![expiry_ms.unwrap_or(now_ms), id],
+        )?;
+        advance_task(conn, sender, id, TaskState::Failed, &now_text)?;
+    }
+    Ok(candidates.len())
 }
 
 /// Completes the task of an acknowledged message. Acknowledging implies delivery, so a task that is
