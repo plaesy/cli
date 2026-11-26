@@ -43,6 +43,7 @@ Lifecycle tugas yang diterapkan oleh relay:
 | Pesan dikirim | `submitted` |
 | Penerima mengklaim pesan (lease) | `working` |
 | Penerima mengakui pesan (ack) | `completed`; lewat `working` bila masih `submitted` |
+| Chat menampilkan pesan lalu mengakuinya sebagai tampilan (`ack --displayed`) | `displayed`; lewat `working` bila masih `submitted` |
 | Klaim dilepas dan masih ada percobaan | tetap `working` |
 | Klaim dilepas pada percobaan terakhir | `failed` |
 | Lease diperpanjang (`renew`) | tetap `working` |
@@ -61,16 +62,19 @@ Aturan state terminal (`completed`, `failed`, `canceled`):
 - Tidak ada transisi keluar dari state terminal. Pembatalan tugas yang sudah `completed` atau `failed` ditolak `409`.
 - Perpindahan state dibaca dan ditulis dalam satu transaksi, sehingga dua penulis di koneksi berbeda tidak bisa menimpa state terminal.
 
+`displayed` terminal dan hanya bisa dicapai dari `working`. Artinya pesan sudah ditampilkan kepada orang, bukan pekerjaan yang diminta sudah selesai. Pekerjaan itu tetap dilaporkan lewat tugas atau pesan lain.
+
 Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
 - Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal`, dan tugasnya menjadi `failed` saat tugas dibaca atau saat salah satu operasi relay berikutnya dijalankan. Hasil ini disimpan, sehingga pembacaan berikutnya tidak menulis ulang. Tugas `canceled` tetap `canceled` walau lease terakhirnya kedaluwarsa.
 - Tugas `canceled` tidak dikirim lagi: pesannya tidak bisa diklaim dan tidak muncul di inbox. Klaim yang sudah dipegang sebelum pembatalan boleh di-ack, dan state tetap `canceled`.
-- Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.
 - Penerima meminta input lewat API store (`request_input`), bukan lewat HTTP, karena klaim tidak tersedia di HTTP.
 - Retensi tidak otomatis. Tugas dan pesan selesai dihapus hanya saat `plaesy agent gc` dijalankan (lihat "Retensi dan `plaesy agent gc`"). Setelah dihapus, `GET /tasks/{from}/{id}` memberi `404`, dan stream SSE untuk tugas itu ditutup dengan `event: error`.
+- Listener chat mengklaim pesan dengan `relay claim --display`, menampilkannya, lalu mengakuinya dengan `relay ack --displayed`. Klaim tampilan tidak memakai percobaan, jadi pesan yang ditampilkan tidak pernah gagal karena itu. Setelah ditampilkan, pesan tidak muncul lagi di `relay inbox` atau `/agent inbox`.
+- Kompatibilitas: skema database tidak berubah, jadi database lama dibuka tanpa migrasi. State `displayed` hanya ditulis oleh binary baru. Baris tugas dengan state yang tidak dikenal dilaporkan sebagai error penyimpanan (`500` lewat HTTP), bukan sebagai tugas yang tidak ada. Binary lama tidak mengenali `displayed` dan melaporkan error yang sama untuk tugas tersebut. Retensi (`purge_completed`) menghapus pesan `displayed` yang sudah tua seperti pesan selesai lainnya; state tugas tetap `displayed`, dan ID yang sudah dihapus tidak bisa dibuka lagi.
 
 ## Penyimpanan dan pengiriman
 

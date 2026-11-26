@@ -555,6 +555,26 @@ impl MessageStore {
         recipient: &str,
         lease_seconds: u64,
     ) -> Result<Option<Message>, MessageError> {
+        self.claim_inner(recipient, lease_seconds, true)
+    }
+
+    /// Claims the oldest message for a display, without counting an attempt. A display claim cannot
+    /// use up the attempt limit, so a chat that shows a message is never the reason it fails. The
+    /// claim is finished with [`Self::acknowledge_claim_displayed`].
+    pub fn claim_next_displayed(
+        &mut self,
+        recipient: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<Message>, MessageError> {
+        self.claim_inner(recipient, lease_seconds, false)
+    }
+
+    fn claim_inner(
+        &mut self,
+        recipient: &str,
+        lease_seconds: u64,
+        counts_attempt: bool,
+    ) -> Result<Option<Message>, MessageError> {
         validate_agent(recipient)?;
         if lease_seconds == 0 || lease_seconds > 86_400 {
             return Err(MessageError::InvalidLease);
@@ -580,10 +600,14 @@ impl MessageStore {
             tx.commit()?;
             return Ok(None);
         };
+        let attempt_sql = if counts_attempt {
+            "attempts=attempts+1"
+        } else {
+            "attempts=attempts"
+        };
         let changed = tx.execute(
             &format!(
-                "UPDATE relay_messages SET lease_owner=?1,lease_expiry_epoch_ms=?2,attempts=attempts+1 WHERE id=?3 AND recipient=?4 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?5) AND {NOT_CANCELED}"
-
+                "UPDATE relay_messages SET lease_owner=?1,lease_expiry_epoch_ms=?2,{attempt_sql} WHERE id=?3 AND recipient=?4 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND awaiting_input=0 AND attempts<{MAX_ATTEMPTS} AND (lease_expiry_epoch_ms IS NULL OR lease_expiry_epoch_ms<=?5) AND {NOT_CANCELED}"
             ),
             params![token, expiry_ms, id, recipient, now_ms],
         )?;
@@ -606,12 +630,34 @@ impl MessageStore {
         Ok(Some(message))
     }
 
-    /// Acknowledge a claimed message only when the caller still owns its lease.
+    /// Acknowledge a claimed message only when the caller still owns its lease. The task becomes
+    /// `completed`: the agent has handled the request.
     pub fn acknowledge_claim(
         &mut self,
         id: &str,
         recipient: &str,
         owner: &str,
+    ) -> Result<bool, MessageError> {
+        self.acknowledge_claim_as(id, recipient, owner, TaskState::Completed)
+    }
+
+    /// Acknowledge a display claim. The task becomes `displayed`, not `completed`: the message was
+    /// shown to a person, and the agent's work is a separate matter.
+    pub fn acknowledge_claim_displayed(
+        &mut self,
+        id: &str,
+        recipient: &str,
+        owner: &str,
+    ) -> Result<bool, MessageError> {
+        self.acknowledge_claim_as(id, recipient, owner, TaskState::Displayed)
+    }
+
+    fn acknowledge_claim_as(
+        &mut self,
+        id: &str,
+        recipient: &str,
+        owner: &str,
+        outcome: TaskState,
     ) -> Result<bool, MessageError> {
         validate_id(id)?;
         validate_agent(recipient)?;
@@ -628,7 +674,7 @@ impl MessageStore {
             params![now_text, now_ms, id, recipient, owner, now_ms],
         )?;
         if changed == 1 {
-            complete_task(&tx, id, &now_text)?;
+            complete_task(&tx, id, &now_text, outcome)?;
         }
         tx.commit()?;
         Ok(changed == 1)
@@ -729,7 +775,7 @@ impl MessageStore {
             params![now_text, now.timestamp_millis(), id, recipient],
         )?;
         if changed == 1 {
-            complete_task(&tx, id, &now_text)?;
+            complete_task(&tx, id, &now_text, TaskState::Completed)?;
         }
         tx.commit()?;
         Ok(changed == 1)
@@ -805,7 +851,7 @@ impl MessageStore {
         let finished: Vec<(String, String, String)> = {
             let mut statement = tx.prepare(
                 "SELECT sender, id, updated_at FROM relay_tasks
-                 WHERE state IN ('completed','failed','canceled')",
+                 WHERE state IN ('completed','failed','canceled','displayed')",
             )?;
             let rows =
                 statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
@@ -992,7 +1038,19 @@ fn task_state_in(
             |row| row.get(0),
         )
         .optional()?;
-    Ok(text.and_then(|value| TaskState::parse(&value)))
+    match text {
+        None => Ok(None),
+        Some(value) => match TaskState::parse(&value) {
+            Some(state) => Ok(Some(state)),
+            // A state this build does not know (for example one written by a newer build) is a
+            // storage error, not a missing task. Reporting it as missing would hide the row.
+            None => Err(rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown task state {value:?}").into(),
+            )),
+        },
+    }
 }
 
 /// Moves task `(sender, id)` to `next` when the state machine allows it, inside the caller's
@@ -1065,16 +1123,22 @@ fn fail_expired_finals(
     Ok(candidates.len())
 }
 
-/// Completes the task of an acknowledged message. Acknowledging implies delivery, so a task that is
-/// still `submitted` passes through `working` first.
-fn complete_task(conn: &Connection, id: &str, now: &str) -> Result<(), rusqlite::Error> {
+/// Finishes the task of an acknowledged message with `outcome` (`Completed`, or `Displayed` for a
+/// display ack). Acknowledging implies delivery, so a task that is still `submitted` passes through
+/// `working` first.
+fn complete_task(
+    conn: &Connection,
+    id: &str,
+    now: &str,
+    outcome: TaskState,
+) -> Result<(), rusqlite::Error> {
     let sender: String = conn.query_row(
         "SELECT sender FROM relay_messages WHERE id=?1",
         [id],
         |row| row.get(0),
     )?;
     advance_task(conn, &sender, id, TaskState::Working, now)?;
-    advance_task(conn, &sender, id, TaskState::Completed, now)
+    advance_task(conn, &sender, id, outcome, now)
 }
 
 fn validate_id(id: &str) -> Result<(), MessageError> {

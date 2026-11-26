@@ -106,6 +106,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Changed
 
+- Agent protocol: `plaesy chat` claims each incoming message for display (`plaesy relay claim --display`), shows it, and acknowledges it as displayed (`plaesy relay ack --displayed`). A display claim does not count as an attempt. The task ends in the new `displayed` state, not `completed`, so `completed` still means the agent did the work. Messages shown by chat no longer appear in `plaesy relay inbox` or `/agent inbox`, and they are not delivered again; read the task state (`displayed`) to see them. A task row with a state this build does not know is reported as a storage error, not as a missing task.
 - Move first-run setup to `plaesy onboard`; `plaesy memory onboard` now points to the new command.
 - Replace the memory TOML config with `settings.json`: user settings at `~/.plaesy/settings.json` (the same on every OS)
   (written by `plaesy onboard`) and project settings at `.plaesy/settings.json`. Both use the same

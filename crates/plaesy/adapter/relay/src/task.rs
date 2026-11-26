@@ -12,6 +12,8 @@ pub enum TaskState {
     Working,
     InputRequired,
     Completed,
+    /// The receiver showed the message to a person. The agent's work is not part of this state.
+    Displayed,
     Failed,
     Canceled,
 }
@@ -24,6 +26,7 @@ impl TaskState {
             Self::Working => "working",
             Self::InputRequired => "input-required",
             Self::Completed => "completed",
+            Self::Displayed => "displayed",
             Self::Failed => "failed",
             Self::Canceled => "canceled",
         }
@@ -36,6 +39,7 @@ impl TaskState {
             "working" => Self::Working,
             "input-required" => Self::InputRequired,
             "completed" => Self::Completed,
+            "displayed" => Self::Displayed,
             "failed" => Self::Failed,
             "canceled" => Self::Canceled,
             _ => return None,
@@ -44,16 +48,24 @@ impl TaskState {
 
     /// A terminal task never changes again.
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Completed | Self::Failed | Self::Canceled)
+        matches!(
+            self,
+            Self::Completed | Self::Displayed | Self::Failed | Self::Canceled
+        )
     }
 
     /// Whether the task may move from `self` to `next`.
     pub fn can_move_to(self, next: Self) -> bool {
-        use TaskState::{Canceled, Completed, Failed, InputRequired, Submitted, Working};
+        use TaskState::{
+            Canceled, Completed, Displayed, Failed, InputRequired, Submitted, Working,
+        };
         matches!(
             (self, next),
             (Submitted, Working | Canceled | Failed)
-                | (Working, InputRequired | Completed | Failed | Canceled)
+                | (
+                    Working,
+                    InputRequired | Completed | Displayed | Failed | Canceled
+                )
                 | (InputRequired, Working | Canceled | Failed)
         )
     }

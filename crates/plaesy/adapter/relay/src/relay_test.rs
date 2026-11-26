@@ -1358,3 +1358,197 @@ fn canceled_task_stays_canceled_when_its_last_attempt_is_released() {
         Some(TaskState::Canceled)
     );
 }
+
+#[test]
+fn display_claim_does_not_count_an_attempt() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("d-1", "alpha", "beta", "hi").expect("send");
+    for _ in 0..(MAX_ATTEMPTS * 2) {
+        let claimed = store
+            .claim_next_displayed("beta", 60)
+            .expect("claim")
+            .expect("message");
+        assert_eq!(claimed.attempts, 0);
+        expire_lease(&store, "d-1");
+    }
+    let message = store.find("d-1").expect("find").expect("message");
+    assert_eq!(message.attempts, 0);
+    assert_eq!(message.status, MessageStatus::Pending);
+    assert_eq!(
+        store.task_state("alpha", "d-1").expect("read"),
+        Some(TaskState::Working)
+    );
+}
+
+#[test]
+fn display_ack_marks_the_task_displayed_and_removes_the_message_from_delivery() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("d-2", "alpha", "beta", "hi").expect("send");
+    let claimed = store
+        .claim_next_displayed("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.clone().expect("lease");
+    assert!(store
+        .acknowledge_claim_displayed("d-2", "beta", &token)
+        .expect("ack"));
+    assert_eq!(
+        store.task_state("alpha", "d-2").expect("read"),
+        Some(TaskState::Displayed)
+    );
+    assert_eq!(
+        store.find("d-2").expect("find").expect("message").status,
+        MessageStatus::Done
+    );
+    assert!(store.inbox("beta", 10).expect("inbox").is_empty());
+    assert!(store.claim_next("beta", 60).expect("claim").is_none());
+}
+
+#[test]
+fn display_ack_refuses_a_stale_token() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("d-3", "alpha", "beta", "hi").expect("send");
+    let first = store
+        .claim_next_displayed("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let old_token = first.lease_owner.clone().expect("lease");
+    expire_lease(&store, "d-3");
+    let second = store
+        .claim_next_displayed("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let new_token = second.lease_owner.clone().expect("lease");
+    assert_ne!(old_token, new_token);
+    assert!(!store
+        .acknowledge_claim_displayed("d-3", "beta", &old_token)
+        .expect("ack"));
+    assert!(store
+        .acknowledge_claim_displayed("d-3", "beta", &new_token)
+        .expect("ack"));
+}
+
+#[test]
+fn displayed_task_is_terminal_and_only_reached_from_working() {
+    assert!(TaskState::Working.can_move_to(TaskState::Displayed));
+    assert!(!TaskState::Submitted.can_move_to(TaskState::Displayed));
+    assert!(!TaskState::Displayed.can_move_to(TaskState::Completed));
+    assert!(TaskState::Displayed.is_terminal());
+    assert_eq!(TaskState::parse("displayed"), Some(TaskState::Displayed));
+    assert_eq!(TaskState::Displayed.as_str(), "displayed");
+
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("d-4", "alpha", "beta", "hi").expect("send");
+    let claimed = store
+        .claim_next_displayed("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.clone().expect("lease");
+    assert!(store
+        .acknowledge_claim_displayed("d-4", "beta", &token)
+        .expect("ack"));
+    assert!(matches!(
+        store.set_task_state("alpha", "d-4", TaskState::Canceled),
+        Err(MessageError::TaskTransition(_))
+    ));
+    assert_eq!(
+        store.task_state("alpha", "d-4").expect("read"),
+        Some(TaskState::Displayed)
+    );
+}
+
+#[test]
+fn displayed_task_survives_reopen_on_an_existing_database() {
+    let dir = tempdir().expect("dir");
+    let path = dir.path().join("relay.sqlite");
+    {
+        let mut store = MessageStore::open(&path).expect("open");
+        store.send_task("d-5", "alpha", "beta", "hi").expect("send");
+        let claimed = store
+            .claim_next_displayed("beta", 60)
+            .expect("claim")
+            .expect("message");
+        let token = claimed.lease_owner.clone().expect("lease");
+        assert!(store
+            .acknowledge_claim_displayed("d-5", "beta", &token)
+            .expect("ack"));
+    }
+    let store = MessageStore::open(&path).expect("reopen");
+    assert_eq!(
+        store.task_state("alpha", "d-5").expect("read"),
+        Some(TaskState::Displayed)
+    );
+}
+
+#[test]
+fn unknown_task_state_is_a_typed_storage_error_not_a_missing_task() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("u-1", "alpha", "beta", "hi").expect("send");
+    store
+        .connection
+        .execute("UPDATE relay_tasks SET state='bogus' WHERE id='u-1'", [])
+        .expect("corrupt state");
+    assert!(matches!(
+        store.task_state("alpha", "u-1"),
+        Err(MessageError::Storage(_))
+    ));
+    // Other tasks in the same database are unaffected.
+    store.send_task("u-2", "alpha", "beta", "ok").expect("send");
+    assert_eq!(
+        store.task_state("alpha", "u-2").expect("read"),
+        Some(TaskState::Submitted)
+    );
+}
+
+#[test]
+fn displayed_task_is_not_counted_as_completed_and_retention_keeps_it_terminal() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("d-6", "alpha", "beta", "hi").expect("send");
+    let claimed = store
+        .claim_next_displayed("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.clone().expect("lease");
+    assert!(store
+        .acknowledge_claim_displayed("d-6", "beta", &token)
+        .expect("ack"));
+
+    let count = |state: &str| -> i64 {
+        store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM relay_tasks WHERE state=?1",
+                [state],
+                |row| row.get(0),
+            )
+            .expect("count")
+    };
+    assert_eq!(count("displayed"), 1);
+    assert_eq!(count("completed"), 0);
+
+    // Retention removes the finished message once it is old enough, like any acknowledged message.
+    let two_days_ms = 2 * 86_400_000_i64;
+    store
+        .connection
+        .execute(
+            "UPDATE relay_messages SET acked_at_epoch_ms=?1 WHERE id='d-6'",
+            params![chrono::Utc::now().timestamp_millis() - two_days_ms],
+        )
+        .expect("age");
+    assert_eq!(
+        store
+            .purge_completed(std::time::Duration::from_secs(86_400), false)
+            .expect("purge")
+            .messages,
+        1
+    );
+    // The task keeps its terminal state, and the purged id cannot be opened again.
+    assert_eq!(
+        store.task_state("alpha", "d-6").expect("read"),
+        Some(TaskState::Displayed)
+    );
+    assert!(matches!(
+        store.send_task("d-6", "alpha", "beta", "hi"),
+        Err(MessageError::IdempotencyConflict)
+    ));
+}
