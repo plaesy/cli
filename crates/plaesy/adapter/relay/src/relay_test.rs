@@ -758,13 +758,13 @@ fn canceled_task_after_input_required_is_never_claimed_or_acked() {
     store
         .set_task_state("alpha", "q-6", TaskState::Canceled)
         .expect("cancel");
-    // The parked message stays parked: no claim, and the legacy ack is refused.
+    // Terminal tasks are closed: no claim and no legacy acknowledgement.
     assert!(store.claim_next("beta", 60).expect("claim").is_none());
     assert!(!store.acknowledge("q-6", "beta").expect("legacy ack"));
-    assert_eq!(
-        store.find("q-6").expect("find").expect("message").status,
-        MessageStatus::AwaitingInput
-    );
+    let canceled = store.find("q-6").expect("find").expect("message");
+    assert_eq!(canceled.status, MessageStatus::Failed);
+    assert_eq!(canceled.input_prompt, None);
+    assert_eq!(canceled.input_reply, None);
     assert_eq!(
         store.task_state("alpha", "q-6").expect("read"),
         Some(TaskState::Canceled)
@@ -783,13 +783,12 @@ fn failed_task_after_input_required_is_never_claimed() {
         .set_task_state("alpha", "q-8", TaskState::Failed)
         .expect("fail");
     assert!(store.claim_next("beta", 60).expect("claim").is_none());
+    let failed = store.find("q-8").expect("find").expect("message");
+    assert_eq!(failed.status, MessageStatus::Failed);
+    assert_eq!(failed.input_prompt, None);
     assert_eq!(
         store.task_state("alpha", "q-8").expect("read"),
         Some(TaskState::Failed)
-    );
-    assert_eq!(
-        store.find("q-8").expect("find").expect("message").status,
-        MessageStatus::AwaitingInput
     );
 }
 

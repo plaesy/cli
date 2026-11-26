@@ -57,7 +57,7 @@ Batasan yang perlu diketahui:
 - Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.
-- Penerima meminta input lewat API store (`request_input`), bukan lewat HTTP, karena klaim tidak tersedia di HTTP.
+- Penerima meminta input melalui HTTP claim endpoint `POST /claims/{from}/{id}:request-input` dengan lease yang masih berlaku. Rute claim hanya tersedia untuk klien terautentikasi; mode terbuka menjawab `404`. Detailnya di `agent-input-claim-http-spec.md`.
 - Retensi 30 hari dan perintah `plaesy agent gc` belum diimplementasikan.
 
 ## Penyimpanan dan pengiriman
@@ -105,5 +105,5 @@ Keputusan default untuk permintaan input (bisa dicabut pemilik):
 
 1. Lease tidak diperpanjang selama menunggu jawaban. Penerima melepas lease saat meminta input, dan pesan tidak diklaim ulang sampai dijawab. Menunggu manusia tidak menghabiskan percobaan.
 2. Percobaan yang meminta input dikembalikan, sehingga pertanyaan tidak mendorong pesan ke `gagal`.
-3. Membatalkan atau menggagalkan tugas `input-required` membuat pesannya tetap tertahan (`menunggu-input`): tidak bisa diklaim atau di-ack. Tugas `canceled` yang pesannya sudah dikirim tetap bisa diklaim seperti sebelumnya; aturan itu tidak berubah.
+3. Membatalkan atau menggagalkan tugas `input-required` menghapus pertanyaan dan menutup pesan sebagai gagal. Pesan tidak bisa diklaim atau di-ack setelah tugas terminal.
 4. Jawaban disimpan di pesan dan dikirim bersama klaim berikutnya, bukan sebagai pesan relay baru.
