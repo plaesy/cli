@@ -43,6 +43,9 @@ toml = { workspace = true }
 ureq = { workspace = true }
 ratatui = "0.30.2"
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 plaesy-tasks = { path = "../../support/tasks", features = ["test-support"] }
 tempfile = { workspace = true }
