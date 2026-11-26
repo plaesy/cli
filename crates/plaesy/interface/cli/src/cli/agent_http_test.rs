@@ -105,3 +105,34 @@ fn send_claim_get_ack_get_walks_the_task_to_completed() {
     let (_, completed) = route(&mut store, "GET", "/tasks/alpha/t-5", b"");
     assert_eq!(json(&completed)["state"], "completed");
 }
+
+#[test]
+fn get_reports_failed_after_the_final_lease_expires() {
+    let mut store = MessageStore::in_memory().expect("store");
+    send(&mut store, "t-6");
+    for _ in 0..plaesy_adapter_relay::relay::MAX_ATTEMPTS - 1 {
+        let claimed = store
+            .claim_next("beta", 60)
+            .expect("claim")
+            .expect("message");
+        let token = claimed.lease_owner.expect("lease");
+        store
+            .release_claim("t-6", "beta", &token, "boom")
+            .expect("release")
+            .expect("token current");
+    }
+    store
+        .claim_next("beta", 1)
+        .expect("claim")
+        .expect("message");
+    let (_, working) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
+    assert_eq!(json(&working)["state"], "working");
+
+    std::thread::sleep(std::time::Duration::from_millis(1_200));
+    let (status, failed) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
+    assert_eq!(status, 200);
+    assert_eq!(json(&failed)["state"], "failed");
+    let (_, again) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
+    assert_eq!(json(&again)["state"], "failed");
+    assert!(store.inbox("beta", 10).expect("inbox").is_empty());
+}
