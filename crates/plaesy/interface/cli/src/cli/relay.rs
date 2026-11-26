@@ -51,6 +51,10 @@ enum Action {
         agent: String,
         #[arg(long, default_value_t = 300)]
         lease_seconds: u64,
+        /// Claim to show the message to a person: does not count as an attempt. Finish it with
+        /// `ack --displayed`.
+        #[arg(long)]
+        display: bool,
     },
     /// Acknowledge a pending message addressed to one agent.
     Ack {
@@ -61,6 +65,10 @@ enum Action {
         /// Opaque lease token returned by `claim`; required for claimed messages.
         #[arg(long = "lease-token")]
         lease_token: Option<String>,
+        /// Finish a display claim: the task becomes `displayed`, not `completed`. Needs
+        /// `--lease-token`.
+        #[arg(long)]
+        displayed: bool,
     },
 }
 
@@ -116,19 +124,28 @@ pub fn run(args: &Args) -> CliResult {
         Action::Claim {
             agent,
             lease_seconds,
+            display,
         } => {
-            let message = store.claim_next(agent, *lease_seconds)?;
+            let message = if *display {
+                store.claim_next_displayed(agent, *lease_seconds)?
+            } else {
+                store.claim_next(agent, *lease_seconds)?
+            };
             println!("{}", serde_json::to_string(&message)?);
         }
         Action::Ack {
             id,
             agent,
             lease_token,
+            displayed,
         } => {
-            let acknowledged = if let Some(token) = lease_token {
-                store.acknowledge_claim(id, agent, token)?
-            } else {
-                store.acknowledge(id, agent)?
+            let acknowledged = match (lease_token, displayed) {
+                (Some(token), true) => store.acknowledge_claim_displayed(id, agent, token)?,
+                (Some(token), false) => store.acknowledge_claim(id, agent, token)?,
+                (None, true) => {
+                    return Err("--displayed needs --lease-token from a display claim".into());
+                }
+                (None, false) => store.acknowledge(id, agent)?,
             };
             if !acknowledged {
                 return Err(

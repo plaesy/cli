@@ -155,6 +155,53 @@ pub fn ack_args(id: &str, agent: &str) -> Vec<String> {
     ]
 }
 
+/// Args for a display claim: the claim does not count as an attempt. The lease covers the time it
+/// takes to show the message.
+pub fn claim_display_args(agent: &str) -> Vec<String> {
+    vec![
+        "claim".to_owned(),
+        "--agent".to_owned(),
+        agent.to_owned(),
+        "--lease-seconds".to_owned(),
+        "60".to_owned(),
+        "--display".to_owned(),
+    ]
+}
+
+/// Args that finish a display claim, so the task becomes `displayed`.
+pub fn ack_displayed_args(id: &str, agent: &str, token: &str) -> Vec<String> {
+    vec![
+        "ack".to_owned(),
+        "--id".to_owned(),
+        id.to_owned(),
+        "--agent".to_owned(),
+        agent.to_owned(),
+        "--lease-token".to_owned(),
+        token.to_owned(),
+        "--displayed".to_owned(),
+    ]
+}
+
+/// A claimed message, as the relay CLI prints it: the fields the listener needs, plus the lease.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Claimed {
+    pub id: String,
+    pub sender: String,
+    pub body: String,
+    pub lease_owner: Option<String>,
+}
+
+/// Parses a claim reply: `null` when nothing is waiting, otherwise one message.
+pub fn parse_claim(raw: &str) -> Result<Option<Claimed>, String> {
+    let trimmed = raw.trim();
+    if trimmed == "null" {
+        return Ok(None);
+    }
+    serde_json::from_str::<Claimed>(trimmed)
+        .map(Some)
+        .map_err(|err| format!("relay claim: {err}"))
+}
+
 /// Shown to the person: sender, depth, and text, with the id needed to reply or acknowledge.
 pub fn render_incoming(items: &[Incoming]) -> String {
     if items.is_empty() {
@@ -214,21 +261,34 @@ where
     });
 }
 
-/// Reads the inbox once and passes the messages not seen before to `show`.
+/// Claims each waiting message for display, shows it once, and acknowledges it as `displayed`.
+/// A display claim does not count as an attempt, so showing a message never makes it fail. The
+/// task ends `displayed`, not `completed`: the agent's work is still open.
 fn show_new<F>(repo: &Path, agent: &str, seen: &mut HashSet<String>, show: &mut F)
 where
     F: FnMut(&str),
 {
-    let fetched = run_relay(repo, &inbox_args(agent))
-        .ok()
-        .and_then(|raw| parse_inbox(&raw).ok());
-    if let Some(items) = fetched {
-        let fresh: Vec<Incoming> = items
-            .into_iter()
-            .filter(|item| seen.insert(item.id.clone()))
-            .collect();
-        if !fresh.is_empty() {
-            show(&format!("[pesan baru]\n{}", render_incoming(&fresh)));
+    loop {
+        let claimed = run_relay(repo, &claim_display_args(agent))
+            .ok()
+            .and_then(|raw| parse_claim(&raw).ok())
+            .flatten();
+        let Some(claimed) = claimed else { break };
+        let Some(token) = claimed.lease_owner.clone() else {
+            break;
+        };
+        if seen.insert(claimed.id.clone()) {
+            let item = Incoming {
+                id: claimed.id.clone(),
+                sender: claimed.sender.clone(),
+                body: claimed.body.clone(),
+            };
+            show(&format!("[pesan baru]\n{}", render_incoming(&[item])));
+        }
+        // If the ack fails, the lease expires and the message is claimed again later; `seen`
+        // keeps it from showing twice. Stop here rather than loop on the same message.
+        if run_relay(repo, &ack_displayed_args(&claimed.id, agent, &token)).is_err() {
+            break;
         }
     }
 }

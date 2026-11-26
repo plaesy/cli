@@ -68,3 +68,42 @@ fn inbox_json_parses_and_renders_with_depth() {
     assert!(parse_inbox("bukan json").is_err());
     assert_eq!(render_incoming(&[]), "no messages");
 }
+
+#[test]
+fn display_claim_and_ack_arguments_match_the_relay_flags() {
+    assert_eq!(
+        claim_display_args("chat-b"),
+        [
+            "claim",
+            "--agent",
+            "chat-b",
+            "--lease-seconds",
+            "60",
+            "--display"
+        ]
+    );
+    assert_eq!(
+        ack_displayed_args("a2a-1", "chat-b", "tok-9"),
+        [
+            "ack",
+            "--id",
+            "a2a-1",
+            "--agent",
+            "chat-b",
+            "--lease-token",
+            "tok-9",
+            "--displayed"
+        ]
+    );
+}
+
+#[test]
+fn claim_reply_parses_null_as_nothing_waiting_and_a_message_with_its_lease() {
+    assert_eq!(parse_claim("null\n"), Ok(None));
+    let raw = r#"{"id":"a2a-2","sender":"chat-a","recipient":"chat-b","body":"{\"depth\":0,\"text\":\"hi\"}","created_at":"2026-11-27T00:00:00Z","acknowledged_at":null,"lease_owner":"tok-7","lease_expiry_epoch_ms":1,"status":"diambil","attempts":0,"last_error":null}"#;
+    let claimed = parse_claim(raw).expect("valid").expect("message");
+    assert_eq!(claimed.id, "a2a-2");
+    assert_eq!(claimed.sender, "chat-a");
+    assert_eq!(claimed.lease_owner.as_deref(), Some("tok-7"));
+    assert!(parse_claim("bukan json").is_err());
+}

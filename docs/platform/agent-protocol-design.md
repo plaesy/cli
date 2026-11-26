@@ -40,15 +40,19 @@ Lifecycle tugas yang diterapkan oleh relay:
 | Pesan dikirim | `submitted` |
 | Penerima mengklaim pesan (lease) | `working` |
 | Penerima mengakui pesan (ack) | `completed`; lewat `working` bila masih `submitted` |
+| Chat menampilkan pesan lalu mengakuinya sebagai tampilan (`ack --displayed`) | `displayed`; lewat `working` bila masih `submitted` |
 | Klaim dilepas dan masih ada percobaan | tetap `working` |
 | Klaim dilepas pada percobaan terakhir | `failed` |
 | Pengirim membatalkan | `canceled` |
+
+`displayed` terminal dan hanya bisa dicapai dari `working`. Artinya pesan sudah ditampilkan kepada orang, bukan pekerjaan yang diminta sudah selesai. Pekerjaan itu tetap dilaporkan lewat tugas atau pesan lain.
 
 Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
 - Tugas `canceled` tidak dikirim lagi: pesannya tidak bisa diklaim dan tidak muncul di inbox. Klaim yang sudah dipegang sebelum pembatalan boleh di-ack, dan state tetap `canceled`.
-- Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
+- Listener chat mengklaim pesan dengan `relay claim --display`, menampilkannya, lalu mengakuinya dengan `relay ack --displayed`. Klaim tampilan tidak memakai percobaan, jadi pesan yang ditampilkan tidak pernah gagal karena itu. Setelah ditampilkan, pesan tidak muncul lagi di `relay inbox` atau `/agent inbox`.
+- Kompatibilitas: skema database tidak berubah, jadi database lama dibuka tanpa migrasi. State `displayed` hanya ditulis oleh binary baru. Baris tugas dengan state yang tidak dikenal dilaporkan sebagai error penyimpanan (`500` lewat HTTP), bukan sebagai tugas yang tidak ada. Binary lama tidak mengenali `displayed` dan melaporkan error yang sama untuk tugas tersebut. Retensi (`purge_completed`) menghapus pesan `displayed` yang sudah tua seperti pesan selesai lainnya; state tugas tetap `displayed`, dan ID yang sudah dihapus tidak bisa dibuka lagi.
 - `input-required` ada di model state, tetapi belum ada transisi yang memakainya.
 - Retensi 30 hari dan perintah `plaesy agent gc` belum diimplementasikan.
 
