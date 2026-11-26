@@ -258,21 +258,32 @@ impl MessageStore {
     }
 
     /// Moves a task to `next` when the transition is allowed; the rules are in `task.rs`.
+    /// The read and the write happen in one immediate transaction, and the write only applies
+    /// to the state that was read. A terminal task therefore cannot be overwritten by a racing
+    /// writer on another connection.
     pub fn set_task_state(
         &mut self,
         sender: &str,
         id: &str,
         next: TaskState,
     ) -> Result<TaskState, MessageError> {
-        let current = self
-            .task_state(sender, id)?
+        let now = chrono::Utc::now().to_rfc3339();
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let current = task_state_in(&tx, sender, id)?
             .ok_or_else(|| MessageError::TaskNotFound(id.to_owned()))?;
         let target = task::transition(current, next).map_err(MessageError::TaskTransition)?;
-        let now = chrono::Utc::now().to_rfc3339();
-        self.connection.execute(
-            "UPDATE relay_tasks SET state = ?1, updated_at = ?2 WHERE sender = ?3 AND id = ?4",
-            rusqlite::params![target.as_str(), now, sender, id],
+        let changed = tx.execute(
+            "UPDATE relay_tasks SET state = ?1, updated_at = ?2 WHERE sender = ?3 AND id = ?4 AND state = ?5",
+            params![target.as_str(), now, sender, id, current.as_str()],
         )?;
+        if changed != 1 {
+            return Err(MessageError::TaskTransition(format!(
+                "task changed while it was being moved from {current}"
+            )));
+        }
+        tx.commit()?;
         Ok(target)
     }
 
@@ -375,6 +386,7 @@ impl MessageStore {
         let tx = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        sweep_expired_final_attempts(&tx, now_ms)?;
         let next: Option<String> = tx
             .query_row(
                 &format!(
@@ -492,6 +504,32 @@ impl MessageStore {
         } else {
             MessageStatus::Pending
         }))
+    }
+
+    /// Extends the lease of an active claim to `lease_seconds` from now and returns the new expiry
+    /// (epoch ms). The attempt count and the task state do not change. Only the current owner
+    /// of an unexpired lease can renew: an expired lease cannot be revived, even when nobody has
+    /// reclaimed the message yet. Returns `None` for a stale or expired token, or a finished message.
+    pub fn renew_claim(
+        &mut self,
+        id: &str,
+        recipient: &str,
+        owner: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<i64>, MessageError> {
+        validate_id(id)?;
+        validate_agent(recipient)?;
+        validate_id(owner)?;
+        if lease_seconds == 0 || lease_seconds > 86_400 {
+            return Err(MessageError::InvalidLease);
+        }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let expiry_ms = now_ms + (lease_seconds as i64 * 1_000);
+        let changed = self.connection.execute(
+            "UPDATE relay_messages SET lease_expiry_epoch_ms=?1 WHERE id=?2 AND recipient=?3 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND lease_owner=?4 AND lease_expiry_epoch_ms>?5",
+            params![expiry_ms, id, recipient, owner, now_ms],
+        )?;
+        Ok((changed == 1).then_some(expiry_ms))
     }
 
     /// Acknowledge only never-claimed messages for legacy callers; lease tokens cannot be bypassed.
@@ -685,6 +723,30 @@ fn complete_task(conn: &Connection, id: &str, now: &str) -> Result<(), rusqlite:
     )?;
     advance_task(conn, &sender, id, TaskState::Working, now)?;
     advance_task(conn, &sender, id, TaskState::Completed, now)
+}
+
+/// Fails the tasks whose message used its last attempt and whose lease then expired. Such a
+/// message is already `gagal` by its derived status, but nothing else writes the task, so it would
+/// stay `working` forever. Runs inside the claim transaction. Terminal tasks are skipped, and a
+/// move the state machine refuses is left alone by `advance_task`.
+fn sweep_expired_final_attempts(conn: &Connection, now_ms: i64) -> Result<(), MessageError> {
+    let stale: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT m.sender, m.id FROM relay_messages m \
+             JOIN relay_tasks t ON t.sender = m.sender AND t.id = m.id \
+             WHERE m.acknowledged_at IS NULL AND m.failed_at_epoch_ms IS NULL \
+               AND m.attempts >= ?1 AND m.lease_expiry_epoch_ms <= ?2 \
+               AND t.state IN ('submitted', 'working', 'input-required')",
+        )?
+        .query_map(params![i64::from(MAX_ATTEMPTS), now_ms], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<(String, String)>, rusqlite::Error>>()?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for (sender, id) in stale {
+        advance_task(conn, &sender, &id, TaskState::Failed, &now)?;
+    }
+    Ok(())
 }
 
 fn validate_id(id: &str) -> Result<(), MessageError> {

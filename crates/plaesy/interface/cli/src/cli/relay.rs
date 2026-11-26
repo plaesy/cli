@@ -52,6 +52,18 @@ enum Action {
         #[arg(long, default_value_t = 300)]
         lease_seconds: u64,
     },
+    /// Extend the lease of a claimed message that is still held by this token.
+    Renew {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        agent: String,
+        /// Lease token returned by `claim`; must not have expired.
+        #[arg(long = "lease-token")]
+        lease_token: String,
+        #[arg(long, default_value_t = 300)]
+        lease_seconds: u64,
+    },
     /// Acknowledge a pending message addressed to one agent.
     Ack {
         #[arg(long)]
@@ -119,6 +131,23 @@ pub fn run(args: &Args) -> CliResult {
         } => {
             let message = store.claim_next(agent, *lease_seconds)?;
             println!("{}", serde_json::to_string(&message)?);
+        }
+        Action::Renew {
+            id,
+            agent,
+            lease_token,
+            lease_seconds,
+        } => {
+            let Some(expiry) = store.renew_claim(id, agent, lease_token, *lease_seconds)? else {
+                return Err(
+                    "lease is missing, expired, already finished, or the lease token is stale"
+                        .into(),
+                );
+            };
+            println!(
+                "{}",
+                serde_json::json!({ "id": id, "lease_expiry_epoch_ms": expiry })
+            );
         }
         Action::Ack {
             id,

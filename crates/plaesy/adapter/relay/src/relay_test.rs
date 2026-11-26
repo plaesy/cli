@@ -585,3 +585,221 @@ fn send_task_reuses_an_orphan_task_row_only_when_it_is_still_submitted_to_the_sa
     ));
     assert!(store.inbox("gamma", 10).expect("inbox").is_empty());
 }
+
+#[test]
+fn expired_unreclaimed_lease_cannot_ack_and_task_stays_working() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("ex-1", "alpha", "beta", "hi")
+        .expect("send");
+    let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+    let token = claimed.lease_owner.clone().expect("lease");
+    expire_lease(&store, "ex-1");
+    assert!(!store
+        .acknowledge_claim("ex-1", "beta", &token)
+        .expect("ack"));
+    assert_eq!(
+        store.find("ex-1").expect("find").expect("msg").status,
+        MessageStatus::Pending
+    );
+    assert_eq!(
+        store.task_state("alpha", "ex-1").expect("read"),
+        Some(TaskState::Working)
+    );
+}
+
+#[test]
+fn renewal_extends_active_lease_without_touching_attempts_or_state() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("rn-1", "alpha", "beta", "hi")
+        .expect("send");
+    let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+    let token = claimed.lease_owner.clone().expect("lease");
+    let before = claimed.lease_expiry_epoch_ms.expect("expiry");
+    let renewed = store
+        .renew_claim("rn-1", "beta", &token, 600)
+        .expect("renew")
+        .expect("renewed");
+    assert!(renewed > before);
+    let message = store.find("rn-1").expect("find").expect("msg");
+    assert_eq!(message.lease_expiry_epoch_ms, Some(renewed));
+    assert_eq!(message.attempts, 1);
+    assert_eq!(message.status, MessageStatus::Claimed);
+    assert_eq!(
+        store.task_state("alpha", "rn-1").expect("read"),
+        Some(TaskState::Working)
+    );
+    assert!(store
+        .acknowledge_claim("rn-1", "beta", &token)
+        .expect("ack"));
+    assert_eq!(
+        store.task_state("alpha", "rn-1").expect("read"),
+        Some(TaskState::Completed)
+    );
+}
+
+#[test]
+fn renewal_is_refused_for_expired_stale_finished_or_foreign_claims() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send("rn-2", "a", "b", "payload").expect("send");
+    let first = store.claim_next("b", 60).expect("claim").expect("msg");
+    let first_token = first.lease_owner.clone().expect("lease");
+
+    // Wrong recipient cannot renew.
+    assert_eq!(
+        store
+            .renew_claim("rn-2", "a", &first_token, 60)
+            .expect("renew"),
+        None
+    );
+    // An expired lease cannot be revived, even before anyone reclaims it.
+    expire_lease(&store, "rn-2");
+    assert_eq!(
+        store
+            .renew_claim("rn-2", "b", &first_token, 60)
+            .expect("renew"),
+        None
+    );
+    // After a reclaim, the old token is stale and the new token owns the lease.
+    let second = store.claim_next("b", 60).expect("claim").expect("msg");
+    let second_token = second.lease_owner.clone().expect("lease");
+    assert_eq!(
+        store
+            .renew_claim("rn-2", "b", &first_token, 60)
+            .expect("renew"),
+        None
+    );
+    assert!(store
+        .renew_claim("rn-2", "b", &second_token, 60)
+        .expect("renew")
+        .is_some());
+    // A finished message cannot be renewed.
+    assert!(store
+        .acknowledge_claim("rn-2", "b", &second_token)
+        .expect("ack"));
+    assert_eq!(
+        store
+            .renew_claim("rn-2", "b", &second_token, 60)
+            .expect("renew"),
+        None
+    );
+}
+
+#[test]
+fn renewal_rejects_lease_lengths_outside_one_day() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send("rn-3", "a", "b", "payload").expect("send");
+    let claimed = store.claim_next("b", 60).expect("claim").expect("msg");
+    let token = claimed.lease_owner.expect("lease");
+    assert!(matches!(
+        store.renew_claim("rn-3", "b", &token, 0),
+        Err(MessageError::InvalidLease)
+    ));
+    assert!(matches!(
+        store.renew_claim("rn-3", "b", &token, 86_401),
+        Err(MessageError::InvalidLease)
+    ));
+}
+
+#[test]
+fn completed_and_failed_tasks_refuse_every_move() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("tm-1", "alpha", "beta", "hi")
+        .expect("send");
+    let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+    let token = claimed.lease_owner.expect("lease");
+    assert!(store
+        .acknowledge_claim("tm-1", "beta", &token)
+        .expect("ack"));
+    for next in [TaskState::Canceled, TaskState::Working, TaskState::Failed] {
+        assert!(matches!(
+            store.set_task_state("alpha", "tm-1", next),
+            Err(MessageError::TaskTransition(_))
+        ));
+    }
+    assert_eq!(
+        store.task_state("alpha", "tm-1").expect("read"),
+        Some(TaskState::Completed)
+    );
+
+    store
+        .send_task("tm-2", "alpha", "beta", "hi")
+        .expect("send");
+    for _ in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+        let token = claimed.lease_owner.expect("lease");
+        store
+            .release_claim("tm-2", "beta", &token, "boom")
+            .expect("release");
+    }
+    assert_eq!(
+        store.task_state("alpha", "tm-2").expect("read"),
+        Some(TaskState::Failed)
+    );
+    assert!(matches!(
+        store.set_task_state("alpha", "tm-2", TaskState::Canceled),
+        Err(MessageError::TaskTransition(_))
+    ));
+    assert_eq!(
+        store.task_state("alpha", "tm-2").expect("read"),
+        Some(TaskState::Failed)
+    );
+}
+
+#[test]
+fn canceled_task_stays_canceled_when_its_last_attempt_is_released() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("tc-1", "alpha", "beta", "hi")
+        .expect("send");
+    store
+        .set_task_state("alpha", "tc-1", TaskState::Canceled)
+        .expect("cancel");
+    for _ in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("beta", 60).expect("claim").expect("msg");
+        let token = claimed.lease_owner.expect("lease");
+        store
+            .release_claim("tc-1", "beta", &token, "boom")
+            .expect("release");
+    }
+    assert_eq!(
+        store.task_state("alpha", "tc-1").expect("read"),
+        Some(TaskState::Canceled)
+    );
+}
+
+#[test]
+fn expired_final_attempt_fails_its_task_on_the_next_claim() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("sw-1", "alpha", "beta", "hi")
+        .expect("send");
+    for _ in 0..MAX_ATTEMPTS - 1 {
+        store.claim_next("beta", 60).expect("claim").expect("msg");
+        expire_lease(&store, "sw-1");
+    }
+    // Final attempt still active: the task must not fail yet.
+    store.claim_next("beta", 60).expect("claim").expect("msg");
+    assert!(store.claim_next("beta", 60).expect("claim").is_none());
+    assert_eq!(
+        store.task_state("alpha", "sw-1").expect("read"),
+        Some(TaskState::Working)
+    );
+    // Final attempt expires: the next claim attempt fails the task.
+    expire_lease(&store, "sw-1");
+    assert!(store.claim_next("beta", 60).expect("claim").is_none());
+    assert_eq!(
+        store.find("sw-1").expect("find").expect("msg").status,
+        MessageStatus::Failed
+    );
+    assert_eq!(
+        store.task_state("alpha", "sw-1").expect("read"),
+        Some(TaskState::Failed)
+    );
+    assert!(matches!(
+        store.set_task_state("alpha", "sw-1", TaskState::Canceled),
+        Err(MessageError::TaskTransition(_))
+    ));
+}

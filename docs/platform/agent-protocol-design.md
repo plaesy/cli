@@ -42,12 +42,25 @@ Lifecycle tugas yang diterapkan oleh relay:
 | Penerima mengakui pesan (ack) | `completed`; lewat `working` bila masih `submitted` |
 | Klaim dilepas dan masih ada percobaan | tetap `working` |
 | Klaim dilepas pada percobaan terakhir | `failed` |
+| Lease terakhir kedaluwarsa, tanpa dilepas, pada percobaan terakhir | `failed` pada klaim berikutnya di relay (lihat batasan) |
+| Lease diperpanjang (`renew`) | tetap `working` |
 | Pengirim membatalkan | `canceled` |
+
+Aturan lease:
+
+- Ack, pelepasan, dan perpanjangan hanya berlaku untuk pemilik lease yang belum kedaluwarsa. Token lama setelah klaim ulang ditolak.
+- Perpanjangan (`renew`) mengganti waktu kedaluwarsa dengan `now + lease_seconds` (1..=86400). Perpanjangan tidak mengubah jumlah percobaan dan tidak mengubah state tugas. Lease yang sudah kedaluwarsa tidak bisa dihidupkan lagi lewat perpanjangan, meskipun belum ada klaim ulang.
+- Perpanjangan tidak otomatis. Penerima yang butuh waktu lebih harus memanggil `plaesy relay renew` sebelum lease habis.
+
+Aturan state terminal (`completed`, `failed`, `canceled`):
+
+- Tidak ada transisi keluar dari state terminal. Pembatalan tugas yang sudah `completed` atau `failed` ditolak `409`.
+- Perpindahan state dibaca dan ditulis dalam satu transaksi, sehingga dua penulis di koneksi berbeda tidak bisa menimpa state terminal.
 
 Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
-- Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal` tanpa menulis ke tabel, sehingga tugasnya tetap `working`. Tugas hanya menjadi `failed` lewat pelepasan klaim eksplisit.
+- Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal`. Tugasnya menjadi `failed` pada klaim berikutnya ke relay (klaim oleh penerima mana pun). `GET /tasks/...` tidak menulis, jadi sampai klaim berikutnya tugas tetap tampil `working`. Pelepasan klaim eksplisit pada percobaan terakhir langsung menjadikan tugas `failed`.
 - Tugas yang sudah `canceled` tetap bisa diklaim dan di-ack. Pembatalan tidak mencegah pengiriman, dan state tetap `canceled`.
 - Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - `input-required` ada di model state, tetapi belum ada transisi yang memakainya.
