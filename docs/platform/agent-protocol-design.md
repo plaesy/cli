@@ -45,14 +45,26 @@ Lifecycle tugas yang diterapkan oleh relay:
 | Penerima mengakui pesan (ack) | `completed`; lewat `working` bila masih `submitted` |
 | Klaim dilepas dan masih ada percobaan | tetap `working` |
 | Klaim dilepas pada percobaan terakhir | `failed` |
+| Lease diperpanjang (`renew`) | tetap `working` |
 | Pengirim membatalkan | `canceled` |
 | Penerima meminta input lewat lease yang masih berlaku | `input-required` |
 | Pengirim menjawab (`:input`) | `working`; pesan bisa diklaim lagi dan jawabannya ikut di klaim berikutnya |
 
+Aturan lease:
+
+- Ack, pelepasan, dan perpanjangan hanya berlaku untuk pemilik lease yang belum kedaluwarsa. Token lama setelah klaim ulang ditolak.
+- Perpanjangan (`renew`) mengganti waktu kedaluwarsa dengan `now + lease_seconds` (1..=86400). Perpanjangan tidak mengubah jumlah percobaan dan tidak mengubah state tugas. Lease yang sudah kedaluwarsa tidak bisa dihidupkan lagi lewat perpanjangan, meskipun belum ada klaim ulang.
+- Perpanjangan tidak otomatis. Penerima yang butuh waktu lebih harus memanggil `plaesy relay renew` sebelum lease habis.
+
+Aturan state terminal (`completed`, `failed`, `canceled`):
+
+- Tidak ada transisi keluar dari state terminal. Pembatalan tugas yang sudah `completed` atau `failed` ditolak `409`.
+- Perpindahan state dibaca dan ditulis dalam satu transaksi, sehingga dua penulis di koneksi berbeda tidak bisa menimpa state terminal.
+
 Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
-- Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal` tanpa menulis ke tabel, sehingga tugasnya tetap `working`. Tugas hanya menjadi `failed` lewat pelepasan klaim eksplisit.
+- Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal`, dan tugasnya menjadi `failed` saat tugas dibaca atau saat salah satu operasi relay berikutnya dijalankan. Hasil ini disimpan, sehingga pembacaan berikutnya tidak menulis ulang. Tugas `canceled` tetap `canceled` walau lease terakhirnya kedaluwarsa.
 - Tugas yang sudah `canceled` tetap bisa diklaim dan di-ack. Pembatalan tidak mencegah pengiriman, dan state tetap `canceled`.
 - Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
@@ -107,7 +119,7 @@ Aturannya, dengan `cutoff = sekarang - masa retensi`, berjalan dalam satu transa
 Catatan:
 
 - Tugas dengan `updated_at` yang tidak bisa dibaca dibiarkan dan dilaporkan.
-- Tugas `working` dari lease terakhir yang kedaluwarsa tidak pernah selesai, sehingga tidak pernah dihapus. Laporan `gc` menghitungnya sebagai tugas yang belum selesai.
+- Lease terakhir yang kedaluwarsa dicatat sebagai `failed`, untuk pesan dan tugasnya, saat direkonsiliasi: ketika tugas dibaca (`task_state`, `task_view`) atau ketika operasi relay pada penerima atau pesan itu berjalan. `plaesy agent gc` tidak merekonsiliasi lebih dulu. Tugas yang masih tersimpan `working` karena belum pernah dibaca atau disentuh tidak dihapus; baru setelah direkonsiliasi ke `failed` dan melewati masa retensi ia ikut terhapus.
 - ID yang sudah dihapus tidak lagi dideduplikasi. Pengiriman ulang dengan ID itu membuka tugas baru. Karena itu, masa retensi harus lebih panjang daripada jendela percobaan ulang pengirim mana pun.
 
 ## Keputusan default (didelegasikan, bisa dicabut pemilik)
@@ -122,7 +134,7 @@ Catatan:
 
 Keputusan default untuk permintaan input (bisa dicabut pemilik):
 
-4. Lease tidak diperpanjang selama menunggu jawaban. Penerima melepas lease saat meminta input, dan pesan tidak diklaim ulang sampai dijawab. Menunggu manusia tidak menghabiskan percobaan.
-5. Percobaan yang meminta input dikembalikan, sehingga pertanyaan tidak mendorong pesan ke `gagal`.
-6. Membatalkan tugas `input-required` menghapus pertanyaan. Pesan kembali bisa diklaim, sama seperti tugas `canceled` lainnya.
-7. Jawaban disimpan di pesan dan dikirim bersama klaim berikutnya, bukan sebagai pesan relay baru.
+1. Lease tidak diperpanjang selama menunggu jawaban. Penerima melepas lease saat meminta input, dan pesan tidak diklaim ulang sampai dijawab. Menunggu manusia tidak menghabiskan percobaan.
+2. Percobaan yang meminta input dikembalikan, sehingga pertanyaan tidak mendorong pesan ke `gagal`.
+3. Membatalkan tugas `input-required` menghapus pertanyaan. Pesan kembali bisa diklaim, sama seperti tugas `canceled` lainnya.
+4. Jawaban disimpan di pesan dan dikirim bersama klaim berikutnya, bukan sebagai pesan relay baru.
