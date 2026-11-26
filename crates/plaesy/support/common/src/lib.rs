@@ -9,6 +9,7 @@ pub mod expected;
 pub mod export;
 pub mod sse;
 pub mod files;
+pub mod harness;
 pub mod imagegen;
 pub mod installer;
 pub mod mcpserver;
