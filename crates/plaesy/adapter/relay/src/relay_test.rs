@@ -1343,3 +1343,61 @@ fn canceled_task_stays_canceled_when_its_last_attempt_is_released() {
         Some(TaskState::Canceled)
     );
 }
+
+#[test]
+fn gc_purges_finished_rows_of_a_pre_retention_database() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("pre-gc.sqlite");
+    // A database written before relay_tasks and the epoch columns existed: no task table at all.
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE relay_messages (
+               id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+               body TEXT NOT NULL, created_at TEXT NOT NULL, acknowledged_at TEXT,
+               UNIQUE(sender, id)
+             );
+             INSERT INTO relay_messages(id,sender,recipient,body,created_at,acknowledged_at)
+             VALUES ('old-acked','a','b','x','2000-01-01T00:00:00Z','2000-01-02T00:00:00Z');
+             INSERT INTO relay_messages(id,sender,recipient,body,created_at)
+             VALUES ('pending','a','b','y','2000-01-01T00:00:01Z');",
+        )
+        .unwrap();
+    drop(connection);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    // Opening migrates the file: the RFC 3339 ack time becomes an epoch column and relay_tasks exists.
+    let mut store = MessageStore::open(&path).unwrap();
+    let report = store
+        .purge_at(chrono::Utc::now(), RETENTION, false)
+        .unwrap();
+    assert_eq!(
+        report.messages, 1,
+        "only the old acknowledged row is removed"
+    );
+    assert_eq!(
+        (
+            report.tasks,
+            report.unfinished_tasks,
+            report.unreadable_tasks
+        ),
+        (0, 0, 0)
+    );
+    assert!(store.find("old-acked").unwrap().is_none());
+    assert_eq!(
+        store.find("pending").unwrap().unwrap().status,
+        MessageStatus::Pending
+    );
+    // The migrated file is purged the same way after a restart.
+    drop(store);
+    let mut reopened = MessageStore::open(&path).unwrap();
+    let again = reopened
+        .purge_at(chrono::Utc::now(), RETENTION, false)
+        .unwrap();
+    assert_eq!(again.messages, 0);
+    assert!(reopened.find("pending").unwrap().is_some());
+}
