@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use plaesy_adapter_relay::relay::MessageStore;
 
+use super::agent_auth::{self, AgentAuth};
 use super::agent_http::{self, MAX_BODY_BYTES};
 use super::CliResult;
 
@@ -64,43 +65,59 @@ pub fn run(args: &Args) -> CliResult {
     let token = std::env::var(TOKEN_ENV)
         .ok()
         .filter(|value| !value.is_empty());
+    let tokens_file = std::env::var(agent_auth::TOKENS_FILE_ENV)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let watch_dir = args.path.join(".plaesy");
+    // A configured token file that is missing or invalid stops the server before it listens.
+    let auth = AgentAuth::open(token.clone(), tokens_file, &watch_dir)?.map(Arc::new);
     eprintln!(
-        "agent: listening on 127.0.0.1:{} (token {})",
+        "agent: listening on 127.0.0.1:{} (auth {})",
         args.port,
-        if token.is_some() {
+        if auth.is_some() {
             "required"
         } else {
             "not set"
         }
     );
-    serve(
+    serve_with_auth(
         listener,
         Arc::new(Mutex::new(store)),
-        token,
-        args.path.join(".plaesy"),
+        auth,
+        watch_dir,
     );
     Ok(())
 }
 
-/// Accepts connections forever, one thread each.
+/// Accepts connections forever, one thread each. A single token authenticates the `default` client.
 pub fn serve(
     listener: TcpListener,
     store: Arc<Mutex<MessageStore>>,
     token: Option<String>,
     watch_dir: PathBuf,
 ) {
-    let token = token.map(Arc::new);
+    serve_with_auth(
+        listener,
+        store,
+        token.map(|token| Arc::new(AgentAuth::env_only(token))),
+        watch_dir,
+    );
+}
+
+/// Accepts connections forever with the given authentication; `None` is open mode.
+pub fn serve_with_auth(
+    listener: TcpListener,
+    store: Arc<Mutex<MessageStore>>,
+    auth: Option<Arc<AgentAuth>>,
+    watch_dir: PathBuf,
+) {
     for stream in listener.incoming().flatten() {
         let store = Arc::clone(&store);
-        let token = token.clone();
+        let auth = auth.clone();
         let watch_dir = watch_dir.clone();
         thread::spawn(move || {
-            let _ = handle(
-                stream,
-                &store,
-                token.as_deref().map(String::as_str),
-                &watch_dir,
-            );
+            let _ = handle(stream, &store, auth.as_deref(), &watch_dir);
         });
     }
 }
@@ -108,7 +125,7 @@ pub fn serve(
 fn handle(
     mut stream: TcpStream,
     store: &Mutex<MessageStore>,
-    token: Option<&str>,
+    auth: Option<&AgentAuth>,
     watch_dir: &Path,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
@@ -121,16 +138,22 @@ fn handle(
     let Some(request) = request else {
         return write_reply(&mut stream, 400, r#"{"error":"malformed request line"}"#);
     };
-    if let Some(expected) = token {
-        if request.authorization.as_deref() != Some(&format!("Bearer {expected}")) {
-            return write_reply(&mut stream, 401, r#"{"error":"missing or wrong token"}"#);
-        }
-    }
-    // A configured token authenticates one client, whose label is the env label; without a token
-    // the server is in open mode.
-    let caller = match token {
-        Some(_) => agent_http::Caller::Label(agent_http::ENV_TOKEN_LABEL.to_owned()),
+    // With authentication configured, the bearer token names the caller; without it, the server is
+    // in open mode and identities are declared by the request, as before.
+    let caller = match auth {
         None => agent_http::Caller::Open,
+        Some(auth) => {
+            let presented = request
+                .authorization
+                .as_deref()
+                .and_then(|value| value.strip_prefix("Bearer "));
+            match presented.and_then(|token| auth.authorize(token)) {
+                Some(label) => agent_http::Caller::Label(label),
+                None => {
+                    return write_reply(&mut stream, 401, r#"{"error":"missing or wrong token"}"#)
+                }
+            }
+        }
     };
     if request.method == "GET" {
         if let Some((sender, id)) = parse_events_path(&request.path) {
