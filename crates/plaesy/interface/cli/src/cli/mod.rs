@@ -3,7 +3,9 @@
 
 pub mod acp;
 pub mod advisor;
+pub mod agent_env;
 pub mod agent_http;
+pub mod agent_node;
 pub mod agent_serve;
 pub mod agent_task;
 pub mod analyze;
@@ -104,6 +106,8 @@ pub enum Command {
     Gateway(gateway::Args),
     /// Agent-to-agent protocol on loopback (`plaesy agent serve`).
     Agent(agent_serve::AgentArgs),
+    /// Multi-environment control: register nodes on VPS or devices and list or register sessions.
+    Env(agent_env::EnvArgs),
     /// Install the plaesy CLI to a well-known bin directory
     Install,
     /// Remove the installed plaesy binary and PATH entry while preserving user data
@@ -220,6 +224,7 @@ impl Command {
             Self::Remote(_) => "remote",
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
+            Self::Env(_) => "env",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
         })
@@ -282,6 +287,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Remote(args) => remote::run(&args),
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
+        Command::Env(args) => agent_env::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
         Command::Repair => install::repair(),

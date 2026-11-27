@@ -5,15 +5,17 @@ use std::thread;
 
 use plaesy_adapter_relay::relay::MessageStore;
 
+use super::agent_node::NodeRegistry;
 use super::serve;
 
 fn start(token: Option<&str>) -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     let store = Arc::new(Mutex::new(MessageStore::in_memory().expect("store")));
+    let nodes = Arc::new(Mutex::new(NodeRegistry::default()));
     let token = token.map(str::to_owned);
     let watch_dir = std::path::PathBuf::from("no-such-dir-for-tests");
-    thread::spawn(move || serve(listener, store, token, watch_dir));
+    thread::spawn(move || serve(listener, store, nodes, token, watch_dir));
     addr
 }
 

@@ -235,3 +235,11 @@ Runtime boleh memakai jaringan jika sebuah fitur membutuhkannya. Aturan offline 
 - Default: pesan antar agent tetap lewat relay lokal (`plaesy relay`) dengan listener di `plaesy chat` (mode line dan `--tui`). Relay dan listener sudah diuji dengan dua sesi chat dan dengan pseudo-terminal.
 - Plaesy tidak menjadi server A2A untuk sekarang. A2A (Agent Card, JSON-RPC/REST, task streaming) dicatat sebagai opsi untuk jalur antar-mesin. Belum ada keputusan untuk mengadopsinya.
 - Pemilik dapat mencabut default ini. Pembukaan A2A mengubah endpoint, autentikasi, dan Agent Card, jadi perlu keputusan terpisah.
+
+## Orkestrasi multi-lingkungan (didelegasikan, 2026-11-27, bisa dicabut pemilik)
+
+- Default: hub-and-spoke, satu control node dan satu `plaesy agent serve` per lingkungan (VPS atau device). Transport HTTP JSON dengan bearer token per node. Tidak ada provisioning lewat SSH. TLS berada di reverse proxy atau tunnel di depan node, bukan di server. Rincian dan batasan: [ADR 0012](../adr/0012-multi-environment-orchestration.md).
+- Instance tunggal dengan satu operator. Ini melewati gate tenant model di atas hanya untuk irisan pertama; multi-user tetap diblokir sampai gate itu diputuskan.
+- Kredensial hanya berupa nama variabel environment (`token_env`). Token tidak pernah ditulis ke profil.
+- Jaringan opt-in: lingkungan hanya dihubungi setelah ditambahkan dengan `env add` dan dipilih dengan `--env`.
+- Spawn pada irisan ini mendaftarkan sesi saja. Menjalankan harness di PTY menunggu adapter runtime. Pengujian dua node memakai loopback, bukan dua host nyata.

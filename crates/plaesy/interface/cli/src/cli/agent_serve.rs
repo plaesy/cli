@@ -16,6 +16,7 @@ use std::time::Instant;
 use plaesy_adapter_relay::relay::MessageStore;
 
 use super::agent_http::{self, MAX_BODY_BYTES};
+use super::agent_node::{self, NodeRegistry};
 use super::CliResult;
 
 /// Environment variable with the bearer token. Empty or unset means no token is required.
@@ -76,28 +77,33 @@ pub fn run(args: &Args) -> CliResult {
     serve(
         listener,
         Arc::new(Mutex::new(store)),
+        Arc::new(Mutex::new(NodeRegistry::default())),
         token,
         args.path.join(".plaesy"),
     );
     Ok(())
 }
 
-/// Accepts connections forever, one thread each.
+/// Accepts connections forever, one thread each. Paths under `/v1/` go to the node routes; the
+/// rest go to the message protocol. Both sit behind the same bearer-token check.
 pub fn serve(
     listener: TcpListener,
     store: Arc<Mutex<MessageStore>>,
+    nodes: Arc<Mutex<NodeRegistry>>,
     token: Option<String>,
     watch_dir: PathBuf,
 ) {
     let token = token.map(Arc::new);
     for stream in listener.incoming().flatten() {
         let store = Arc::clone(&store);
+        let nodes = Arc::clone(&nodes);
         let token = token.clone();
         let watch_dir = watch_dir.clone();
         thread::spawn(move || {
             let _ = handle(
                 stream,
                 &store,
+                &nodes,
                 token.as_deref().map(String::as_str),
                 &watch_dir,
             );
@@ -108,6 +114,7 @@ pub fn serve(
 fn handle(
     mut stream: TcpStream,
     store: &Mutex<MessageStore>,
+    nodes: &Mutex<NodeRegistry>,
     token: Option<&str>,
     watch_dir: &Path,
 ) -> io::Result<()> {
@@ -144,9 +151,16 @@ fn handle(
         body.extend_from_slice(&chunk[..read]);
     }
     body.truncate(request.content_length);
-    let (status, reply) = match store.lock() {
-        Ok(mut guard) => agent_http::route(&mut guard, &request.method, &request.path, &body),
-        Err(_) => (500, r#"{"error":"store unavailable"}"#.to_owned()),
+    let (status, reply) = if request.path.starts_with("/v1/") {
+        match nodes.lock() {
+            Ok(mut guard) => agent_node::route(&mut guard, &request.method, &request.path, &body),
+            Err(_) => (500, r#"{"error":"node registry unavailable"}"#.to_owned()),
+        }
+    } else {
+        match store.lock() {
+            Ok(mut guard) => agent_http::route(&mut guard, &request.method, &request.path, &body),
+            Err(_) => (500, r#"{"error":"store unavailable"}"#.to_owned()),
+        }
     };
     write_reply(&mut stream, status, &reply)
 }
