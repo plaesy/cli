@@ -37,7 +37,9 @@ fn token_file_label_default_is_refused() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("agent-tokens.toml");
     let mut file = TokenFile::default();
-    file.add("default", tokens::now_unix()).expect("add");
+    file.add("worker-a", tokens::now_unix()).expect("add");
+    // `add` itself refuses the reserved label, so the entry is renamed on disk instead.
+    file.tokens[0].label = "default".to_owned();
     tokens::save(&path, &file).expect("save");
     let error = AgentAuth::open(None, Some(path), &dir.path().join("vault"))
         .err()

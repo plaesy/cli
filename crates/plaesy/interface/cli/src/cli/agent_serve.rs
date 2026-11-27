@@ -81,12 +81,7 @@ pub fn run(args: &Args) -> CliResult {
             "not set"
         }
     );
-    serve_with_auth(
-        listener,
-        Arc::new(Mutex::new(store)),
-        auth,
-        watch_dir,
-    );
+    serve_with_auth(listener, Arc::new(Mutex::new(store)), auth, watch_dir);
     Ok(())
 }
 
