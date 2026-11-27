@@ -66,18 +66,20 @@ fn removed_token_file_denies_its_tokens_and_keeps_the_environment_token() {
     let mut file = TokenFile::default();
     let token = file.add("worker-a", tokens::now_unix()).expect("add");
     tokens::save(&path, &file).expect("save");
-    let auth = AgentAuth::open(Some("env-secret".to_owned()), Some(path.clone()), &dir.path().join("vault"))
-        .expect("open")
-        .expect("auth");
+    let auth = AgentAuth::open(
+        Some("env-secret".to_owned()),
+        Some(path.clone()),
+        &dir.path().join("vault"),
+    )
+    .expect("open")
+    .expect("auth");
     std::fs::remove_file(&path).expect("remove");
     // Look two seconds ahead, so the reload interval has passed.
     let later = Instant::now() + Duration::from_secs(3);
+    assert_eq!(auth.authorize_at(&token, tokens::now_unix(), later), None);
     assert_eq!(
-        auth.authorize_at(&token, tokens::now_unix(), later),
-        None
-    );
-    assert_eq!(
-        auth.authorize_at("env-secret", tokens::now_unix(), later).as_deref(),
+        auth.authorize_at("env-secret", tokens::now_unix(), later)
+            .as_deref(),
         Some("default")
     );
 }
