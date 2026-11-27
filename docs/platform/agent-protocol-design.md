@@ -111,7 +111,7 @@ Yang masih terbuka: artefak.
 
 ## Retensi dan `plaesy agent gc`
 
-`plaesy agent gc` menghapus tugas dan pesan yang sudah selesai dan lebih tua dari masa retensi. Masa retensinya 30 hari (`--older-than-days` mengubahnya, minimal 1). `--dry-run` hanya menghitung. Perintah ini dijalankan manual; `agent serve` tidak menghapus apa pun. Perintah ini tidak punya route HTTP. Penghapusan lewat jaringan, meski ber-token, tidak dibuat.
+`plaesy agent gc` menghapus tugas dan pesan yang sudah selesai dan lebih tua dari masa retensi. Masa retensinya 30 hari (`--older-than-days` mengubahnya, minimal 1). `--dry-run` hanya menghitung, dan selain itu melaporkan jumlah pesan belum selesai yang lebih tua dari 30 hari sebagai observasi. Laporan itu hanya membaca dan tidak mengubah apa pun. Perintah ini dijalankan manual; `agent serve` tidak menghapus apa pun. Perintah ini tidak punya route HTTP. Penghapusan lewat jaringan, meski ber-token, tidak dibuat.
 
 Aturannya, dengan `cutoff = sekarang - masa retensi`, berjalan dalam satu transaksi:
 
@@ -135,8 +135,14 @@ Catatan:
 - Artefak pada balasan tugas belum dibangun. Siapa yang boleh menghasilkan artefak, lewat route mana, dan disimpan di mana belum diputuskan, jadi `artifacts` pada Agent Card tetap `false`.
 
 1. Server berjalan satu per repo, bukan per sesi chat.
-2. Pesan dan riwayat tugas disimpan 30 hari, lalu dihapus saat `plaesy agent gc`.
+2. Pesan dan riwayat tugas yang sudah selesai disimpan 30 hari, lalu dihapus saat `plaesy agent gc`. Pesan dan tugas yang belum selesai (`submitted`, `working`, `input-required`, menunggu, atau diklaim) tidak dihapus oleh retensi.
 3. Perintah baru `plaesy agent serve` dibuat, bukan memakai `plaesy remote serve`, karena `remote` hanya read-only.
+
+Keputusan sementara untuk pesan belum selesai yang tua (pemilik, bisa direvisi):
+
+- Opsi C dipilih sementara: pesan belum selesai dibiarkan tersimpan. `plaesy agent gc --dry-run` melaporkan jumlahnya sebagai observasi, dengan ambang 30 hari. Ambang ini bukan TTL: tidak ada pesan yang ditandai gagal atau dihapus karenanya.
+- Opsi A belum dipilih: menandai gagal atau menghapus pesan menunggu yang lebih tua dari N hari. Opsi ini dibahas hanya setelah laporan observasi memberi data jumlah dan umur, dan setelah ada rencana notifikasi pengirim serta percobaan ulang.
+- Opsi B (tanpa laporan) adalah perilaku sebelumnya dan sudah tidak berlaku.
 
 Keputusan default untuk permintaan input (bisa dicabut pemilik):
 

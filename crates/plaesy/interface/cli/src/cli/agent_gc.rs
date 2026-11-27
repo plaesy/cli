@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use plaesy_adapter_relay::relay::{MessageStore, PurgeReport, RETENTION};
+use plaesy_adapter_relay::relay::{MessageStore, PurgeReport, PENDING_OBSERVATION, RETENTION};
 
 use super::CliResult;
 
@@ -48,6 +48,14 @@ pub fn run(args: &GcArgs) -> CliResult {
         "agent gc: kept {} unfinished tasks and {} finished tasks with unreadable timestamps",
         report.unfinished_tasks, report.unreadable_tasks
     );
+    if args.dry_run {
+        // Observation only: a read of the database, with no write and no state change.
+        let store = MessageStore::open(&db)?;
+        let old = store.old_pending_messages(PENDING_OBSERVATION)?;
+        println!(
+            "agent gc: observation, nothing changed: {old} unfinished messages older than 30 days (kept, not failed)"
+        );
+    }
     Ok(())
 }
 

@@ -1586,3 +1586,108 @@ fn inbox_and_wait_style_reads_peek_and_leave_the_task_submitted() {
         Some(TaskState::Working)
     );
 }
+
+/// Every row of a table as text, so a test can prove that a read or a dry run changed nothing.
+fn table_snapshot(store: &MessageStore, sql: &str) -> Vec<String> {
+    let mut statement = store.connection.prepare(sql).expect("prepare");
+    let columns = statement.column_count();
+    let rows = statement
+        .query_map([], |row| {
+            let mut cells = Vec::new();
+            for index in 0..columns {
+                cells.push(format!(
+                    "{:?}",
+                    row.get::<_, rusqlite::types::Value>(index)?
+                ));
+            }
+            Ok(cells.join("|"))
+        })
+        .expect("query");
+    rows.collect::<Result<Vec<_>, _>>().expect("rows")
+}
+
+#[test]
+fn dry_run_gc_changes_nothing_and_old_unfinished_messages_are_never_failed_or_removed() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store
+        .send_task("old-pending", "alpha", "beta", "x")
+        .expect("send");
+    store
+        .send_task("old-done", "alpha", "beta", "y")
+        .expect("send");
+    assert!(store.acknowledge("old-done", "beta").expect("ack"));
+
+    // Age the two messages 40 days, and age the finished pair fully (ack time and task time),
+    // so a real purge would remove the finished pair and nothing else.
+    let forty_days_ago = chrono::Utc::now() - chrono::Duration::days(40);
+    for id in ["old-pending", "old-done"] {
+        store
+            .connection
+            .execute(
+                "UPDATE relay_messages SET created_at=?1 WHERE id=?2",
+                params![forty_days_ago.to_rfc3339(), id],
+            )
+            .expect("age message");
+    }
+    store
+        .connection
+        .execute(
+            "UPDATE relay_messages SET acked_at_epoch_ms=?1 WHERE id='old-done'",
+            params![forty_days_ago.timestamp_millis()],
+        )
+        .expect("age ack");
+    store
+        .connection
+        .execute(
+            "UPDATE relay_tasks SET updated_at=?1 WHERE id='old-done'",
+            params![forty_days_ago.to_rfc3339()],
+        )
+        .expect("age task");
+
+    let snapshot = |store: &MessageStore| {
+        let mut rows = table_snapshot(store, "SELECT * FROM relay_messages ORDER BY id");
+        rows.extend(table_snapshot(
+            store,
+            "SELECT * FROM relay_tasks ORDER BY sender, id",
+        ));
+        rows
+    };
+    let before = snapshot(&store);
+
+    // Dry run reports what a real purge would remove, and writes nothing.
+    let dry = store.purge_completed(RETENTION, true).expect("dry run");
+    assert_eq!((dry.messages, dry.tasks), (1, 1));
+    assert_eq!(
+        snapshot(&store),
+        before,
+        "a dry run must not change the database"
+    );
+
+    // The observation counts only the unfinished message, and does not change it.
+    assert_eq!(
+        store
+            .old_pending_messages(PENDING_OBSERVATION)
+            .expect("observe"),
+        1
+    );
+    assert_eq!(snapshot(&store), before);
+
+    // A real purge removes the finished pair. The old pending message is neither failed nor removed.
+    let real = store.purge_completed(RETENTION, false).expect("purge");
+    assert_eq!((real.messages, real.tasks), (1, 1));
+    let pending = store
+        .find("old-pending")
+        .expect("find")
+        .expect("still present");
+    assert_eq!(pending.status, MessageStatus::Pending);
+    assert_eq!(
+        store.task_state("alpha", "old-pending").expect("read"),
+        Some(TaskState::Submitted)
+    );
+    assert_eq!(
+        store
+            .old_pending_messages(PENDING_OBSERVATION)
+            .expect("observe"),
+        1
+    );
+}

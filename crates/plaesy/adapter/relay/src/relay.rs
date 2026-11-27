@@ -24,6 +24,11 @@ pub const MAX_ATTEMPTS: u32 = 5;
 /// This is the 30-day default in `docs/platform/agent-protocol-design.md`, which the owner can revoke.
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
+/// Age after which `plaesy agent gc --dry-run` reports an unfinished message. This is an observation
+/// threshold, not a time-to-live: nothing is failed or removed at this age. It stays until the owner
+/// decides an expiry policy from the numbers that the report shows.
+pub const PENDING_OBSERVATION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
 /// Columns added after the first schema. Each one is added on open when missing.
 const MIGRATED_COLUMNS: [(&str, &str); 9] = [
     ("lease_owner", "TEXT"),
@@ -802,6 +807,24 @@ impl MessageStore {
         dry_run: bool,
     ) -> Result<PurgeReport, MessageError> {
         self.purge_at(chrono::Utc::now(), older_than, dry_run)
+    }
+
+    /// Counts unfinished messages (pending, claimed, or waiting for input) created at or before
+    /// `now - older_than`. This is an observation only: it reads the database and changes nothing.
+    /// Such messages are never failed or removed by retention; see [`PENDING_OBSERVATION`].
+    pub fn old_pending_messages(&self, older_than: Duration) -> Result<usize, MessageError> {
+        let age_ms = i64::try_from(older_than.as_millis()).unwrap_or(i64::MAX);
+        let cutoff_ms = chrono::Utc::now().timestamp_millis().saturating_sub(age_ms);
+        let mut statement = self.connection.prepare(
+            "SELECT created_at FROM relay_messages WHERE acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL",
+        )?;
+        let created: Vec<String> = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(created
+            .iter()
+            .filter(|text| timestamp_ms(text).is_some_and(|ms| ms <= cutoff_ms))
+            .count())
     }
 
     /// `purge_completed` with an explicit clock, so tests do not depend on wall time.
