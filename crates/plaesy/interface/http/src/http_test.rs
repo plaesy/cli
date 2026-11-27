@@ -166,3 +166,105 @@ async fn http_codegen_flow_invalid_or_unknown_language_is_refused() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn http_body_over_limit_is_rejected_with_413() {
+    let (_dir, app) = app();
+    let big = "x".repeat(MAX_BODY_BYTES + 1);
+    let request = Request::builder()
+        .method("PUT")
+        .uri("/v1/documents/flow-ir%2F1/besar")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "isi": big }).to_string()))
+        .expect("request");
+    let response = app.clone().oneshot(request).await.expect("response");
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn http_request_id_is_echoed_when_safe_and_generated_otherwise() {
+    let (_dir, app) = app();
+    let safe = Request::builder()
+        .uri("/v1/health")
+        .header(REQUEST_ID_HEADER, "abc-123_X")
+        .body(Body::empty())
+        .expect("request");
+    let response = app.clone().oneshot(safe).await.expect("response");
+    assert_eq!(
+        response.headers()[REQUEST_ID_HEADER].to_str().expect("ascii"),
+        "abc-123_X"
+    );
+
+    let unsafe_id = Request::builder()
+        .uri("/v1/health")
+        .header(REQUEST_ID_HEADER, "a b")
+        .body(Body::empty())
+        .expect("request");
+    let response = app.clone().oneshot(unsafe_id).await.expect("response");
+    let generated = response.headers()[REQUEST_ID_HEADER]
+        .to_str()
+        .expect("ascii")
+        .to_owned();
+    assert!(!generated.is_empty() && generated != "a b", "{generated}");
+}
+
+#[tokio::test]
+async fn ready_is_ok_when_store_reads() {
+    let (_dir, app) = app();
+    let (status, body) = send(&app, "GET", "/v1/ready", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "ok": true }));
+}
+
+fn broken() -> StoreError {
+    StoreError::Backend("gagal di /var/lib/plaesy/docs.sqlite".to_owned())
+}
+
+struct FailingStore;
+
+impl DocumentStore for FailingStore {
+    fn put(&self, _: &str, _: &str, _: &Value) -> Result<(), StoreError> {
+        Err(broken())
+    }
+    fn get(&self, _: &str, _: &str) -> Result<Option<Value>, StoreError> {
+        Err(broken())
+    }
+    fn list(&self, _: &str) -> Result<Vec<String>, StoreError> {
+        Err(broken())
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<bool, StoreError> {
+        Err(broken())
+    }
+}
+
+#[tokio::test]
+async fn store_failures_hide_detail_and_ready_reports_unavailable() {
+    let shared: SharedStore = Arc::new(FailingStore);
+    let app = router(shared);
+    let (status, body) = send(&app, "GET", "/v1/ready", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body, json!({ "error": "penyimpanan belum siap" }));
+
+    let (status, body) = send(&app, "GET", "/v1/documents/flow-ir%2F1", None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body, json!({ "error": "kesalahan internal" }));
+    assert!(!body.to_string().contains("/var/lib"));
+}
+
+async fn slow() -> &'static str {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    "terlambat"
+}
+
+#[tokio::test]
+async fn timeout_layer_answers_408_for_a_slow_handler() {
+    let app = Router::new()
+        .route("/lambat", get(slow))
+        .layer(middleware::from_fn_with_state(
+            Duration::from_millis(20),
+            enforce_timeout,
+        ));
+    let (status, body) = send(&app, "GET", "/lambat", None).await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(body, json!({ "error": "permintaan melewati batas waktu" }));
+}
