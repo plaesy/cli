@@ -1,7 +1,6 @@
 use super::*;
 use plaesy_domain_identity::devices::{
-    enroll, new_pairing, DeviceStore, Permission, Scope, DEFAULT_TOKEN_TTL_SECS,
-    PAIRING_TTL_SECS,
+    enroll, new_pairing, DeviceStore, Permission, Scope, DEFAULT_TOKEN_TTL_SECS, PAIRING_TTL_SECS,
 };
 
 fn open_temp() -> (tempfile::TempDir, SqliteStore) {
@@ -46,11 +45,15 @@ fn pairing_redeems_once_and_only_within_its_window() {
     let pairing = new_pairing("PAIR-ABCDEFGHJKMN", scope(), 100);
     store.put_pairing(&pairing).expect("put");
     assert_eq!(
-        store.redeem_pairing(&pairing.code_hash, 101).expect("redeem"),
+        store
+            .redeem_pairing(&pairing.code_hash, 101)
+            .expect("redeem"),
         Some(scope())
     );
     assert_eq!(
-        store.redeem_pairing(&pairing.code_hash, 102).expect("second"),
+        store
+            .redeem_pairing(&pairing.code_hash, 102)
+            .expect("second"),
         None
     );
 

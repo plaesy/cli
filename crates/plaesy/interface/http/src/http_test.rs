@@ -191,7 +191,9 @@ async fn http_request_id_is_echoed_when_safe_and_generated_otherwise() {
         .expect("request");
     let response = app.clone().oneshot(safe).await.expect("response");
     assert_eq!(
-        response.headers()[REQUEST_ID_HEADER].to_str().expect("ascii"),
+        response.headers()[REQUEST_ID_HEADER]
+            .to_str()
+            .expect("ascii"),
         "abc-123_X"
     );
 

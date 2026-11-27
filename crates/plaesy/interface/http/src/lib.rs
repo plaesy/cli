@@ -130,14 +130,13 @@ async fn validate_ir(Json(doc): Json<Value>) -> Response {
 }
 
 async fn openapi(Json(doc): Json<Value>) -> Response {
-    let outcome = match tokio::task::spawn_blocking(move || {
-        plaesy_domain_api::openapi::to_openapi(&doc)
-    })
-    .await
-    {
-        Ok(outcome) => outcome,
-        Err(_) => return internal_error(),
-    };
+    let outcome =
+        match tokio::task::spawn_blocking(move || plaesy_domain_api::openapi::to_openapi(&doc))
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(_) => return internal_error(),
+        };
     match outcome {
         Ok(spec) => Json(spec).into_response(),
         Err(errors) => (
@@ -150,11 +149,10 @@ async fn openapi(Json(doc): Json<Value>) -> Response {
 
 async fn codegen_flow(Path(lang): Path<String>, Json(doc): Json<Value>) -> Response {
     let language = lang.clone();
-    let outcome =
-        match tokio::task::spawn_blocking(move || generate_flow(&language, &doc)).await {
-            Ok(outcome) => outcome,
-            Err(_) => return internal_error(),
-        };
+    let outcome = match tokio::task::spawn_blocking(move || generate_flow(&language, &doc)).await {
+        Ok(outcome) => outcome,
+        Err(_) => return internal_error(),
+    };
     match outcome {
         None => error_json(
             StatusCode::NOT_FOUND,
@@ -218,7 +216,10 @@ async fn enforce_timeout(
 ) -> Response {
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
-        Err(_) => error_json(StatusCode::REQUEST_TIMEOUT, "permintaan melewati batas waktu"),
+        Err(_) => error_json(
+            StatusCode::REQUEST_TIMEOUT,
+            "permintaan melewati batas waktu",
+        ),
     }
 }
 
@@ -259,9 +260,7 @@ fn new_request_id() -> String {
 /// dicatat di stderr dan dijawab generik, supaya path atau detail DB tidak bocor ke klien.
 fn error_response(error: &StoreError) -> Response {
     match error {
-        StoreError::InvalidKey(_) => {
-            error_json(StatusCode::BAD_REQUEST, &error.to_string())
-        }
+        StoreError::InvalidKey(_) => error_json(StatusCode::BAD_REQUEST, &error.to_string()),
         StoreError::Backend(_) | StoreError::UnsupportedSchema { .. } => {
             log_store_error(error);
             internal_error()

@@ -22,7 +22,10 @@ fn pairing_exchange_then_revoke_stops_the_token() {
 
     let token = exchange_code(&db, &code, NOW + 1).expect("exchange");
     assert!(token.starts_with(devices::TOKEN_PREFIX));
-    assert!(exchange_code(&db, &code, NOW + 2).is_err(), "code is single use");
+    assert!(
+        exchange_code(&db, &code, NOW + 2).is_err(),
+        "code is single use"
+    );
 
     let store = SqliteStore::open(&db).expect("open");
     let listed = store.list_devices().expect("list");
@@ -38,7 +41,10 @@ fn pairing_exchange_then_revoke_stops_the_token() {
     revoke(&db, &device.id, NOW + 4).expect("revoke");
     let store = SqliteStore::open(&db).expect("reopen");
     let revoked = store.get_device(&device.id).expect("get").expect("exists");
-    assert_eq!(authenticate(&revoked, &token, NOW + 5), Err(AuthError::Revoked));
+    assert_eq!(
+        authenticate(&revoked, &token, NOW + 5),
+        Err(AuthError::Revoked)
+    );
     assert_eq!(status(&revoked, NOW + 5), "dicabut");
 }
 

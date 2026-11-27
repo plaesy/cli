@@ -24,7 +24,8 @@ fn from_stored(value: i64) -> u64 {
 }
 
 fn encode_scopes(scopes: &[Scope]) -> Result<String, DeviceStoreError> {
-    serde_json::to_string(scopes).map_err(|e| DeviceStoreError(format!("cakupan tidak bisa ditulis: {e}")))
+    serde_json::to_string(scopes)
+        .map_err(|e| DeviceStoreError(format!("cakupan tidak bisa ditulis: {e}")))
 }
 
 fn decode_scopes(raw: &str) -> Result<Vec<Scope>, DeviceStoreError> {

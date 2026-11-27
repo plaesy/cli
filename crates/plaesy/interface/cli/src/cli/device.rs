@@ -92,7 +92,11 @@ pub fn run(args: &Args) -> CliResult {
 /// # Errors
 ///
 /// Cakupan tidak valid, entropi OS tidak tersedia, atau penyimpanan gagal.
-pub fn issue_pairing(db: &Path, scopes: &[String], now: u64) -> Result<String, Box<dyn std::error::Error>> {
+pub fn issue_pairing(
+    db: &Path,
+    scopes: &[String],
+    now: u64,
+) -> Result<String, Box<dyn std::error::Error>> {
     let parsed = scopes
         .iter()
         .map(|text| Scope::parse(text))
@@ -111,7 +115,11 @@ pub fn issue_pairing(db: &Path, scopes: &[String], now: u64) -> Result<String, B
 /// # Errors
 ///
 /// Kode ditolak, entropi OS tidak tersedia, atau penyimpanan gagal.
-pub fn exchange_code(db: &Path, code: &str, now: u64) -> Result<String, Box<dyn std::error::Error>> {
+pub fn exchange_code(
+    db: &Path,
+    code: &str,
+    now: u64,
+) -> Result<String, Box<dyn std::error::Error>> {
     let store = open(db)?;
     let id_entropy = random::<6>()?;
     let token_entropy = random::<32>()?;
@@ -207,8 +215,7 @@ fn now() -> u64 {
 /// Entropi dari sistem operasi. Galatnya dibawa sebagai teks.
 fn random<const N: usize>() -> Result<[u8; N], Box<dyn std::error::Error>> {
     let mut buffer = [0u8; N];
-    getrandom::fill(&mut buffer)
-        .map_err(|error| format!("entropi OS tidak tersedia: {error}"))?;
+    getrandom::fill(&mut buffer).map_err(|error| format!("entropi OS tidak tersedia: {error}"))?;
     Ok(buffer)
 }
 

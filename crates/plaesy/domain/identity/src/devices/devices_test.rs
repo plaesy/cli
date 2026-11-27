@@ -70,7 +70,10 @@ fn wrong_token_is_unknown_and_revoked_device_is_refused() {
         Err(AuthError::Unknown)
     );
     revoke(&mut record, NOW + 5);
-    assert_eq!(authenticate(&record, &token, NOW + 6), Err(AuthError::Revoked));
+    assert_eq!(
+        authenticate(&record, &token, NOW + 6),
+        Err(AuthError::Revoked)
+    );
 }
 
 #[test]

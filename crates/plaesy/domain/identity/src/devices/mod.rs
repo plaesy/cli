@@ -332,7 +332,14 @@ pub fn exchange(
     };
     let id = device_id_from_entropy(id_entropy);
     let token = token_from_entropy(token_entropy);
-    let device = enroll(&id, "perangkat", scopes, &token, now, DEFAULT_TOKEN_TTL_SECS);
+    let device = enroll(
+        &id,
+        "perangkat",
+        scopes,
+        &token,
+        now,
+        DEFAULT_TOKEN_TTL_SECS,
+    );
     store.put_device(&device)?;
     Ok(Some((device, token)))
 }
