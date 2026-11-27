@@ -49,11 +49,12 @@ pub fn run(args: &GcArgs) -> CliResult {
         report.unfinished_tasks, report.unreadable_tasks
     );
     if args.dry_run {
-        // Observation only: a read of the database, with no write and no state change.
+        // Observation only: reads message rows and changes no message or task. Opening an older
+        // database can still run the existing schema migration (see `MessageStore::open`).
         let store = MessageStore::open(&db)?;
         let old = store.old_pending_messages(PENDING_OBSERVATION)?;
         println!(
-            "agent gc: observation, nothing changed: {old} unfinished messages older than 30 days (kept, not failed)"
+            "agent gc: observation, no message or task changed: {old} unfinished messages older than 30 days (kept, not failed)"
         );
     }
     Ok(())

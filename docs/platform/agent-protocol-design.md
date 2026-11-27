@@ -111,7 +111,7 @@ Yang masih terbuka: artefak.
 
 ## Retensi dan `plaesy agent gc`
 
-`plaesy agent gc` menghapus tugas dan pesan yang sudah selesai dan lebih tua dari masa retensi. Masa retensinya 30 hari (`--older-than-days` mengubahnya, minimal 1). `--dry-run` hanya menghitung, dan selain itu melaporkan jumlah pesan belum selesai yang lebih tua dari 30 hari sebagai observasi. Laporan itu hanya membaca dan tidak mengubah apa pun. Perintah ini dijalankan manual; `agent serve` tidak menghapus apa pun. Perintah ini tidak punya route HTTP. Penghapusan lewat jaringan, meski ber-token, tidak dibuat.
+`plaesy agent gc` menghapus tugas dan pesan yang sudah selesai dan lebih tua dari masa retensi. Masa retensinya 30 hari (`--older-than-days` mengubahnya, minimal 1). `--dry-run` hanya menghitung, dan selain itu melaporkan jumlah pesan belum selesai yang lebih tua dari 30 hari sebagai observasi. Laporan itu tidak mengubah data pesan atau tugas. Membuka database lama yang belum punya kolom baru dapat menjalankan migrasi skema yang sudah ada, jadi `--dry-run` tidak sepenuhnya read-only pada database seperti itu. Perintah ini dijalankan manual; `agent serve` tidak menghapus apa pun. Perintah ini tidak punya route HTTP. Penghapusan lewat jaringan, meski ber-token, tidak dibuat.
 
 Aturannya, dengan `cutoff = sekarang - masa retensi`, berjalan dalam satu transaksi:
 

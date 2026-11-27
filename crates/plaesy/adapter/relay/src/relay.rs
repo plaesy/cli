@@ -810,7 +810,7 @@ impl MessageStore {
     }
 
     /// Counts unfinished messages (pending, claimed, or waiting for input) created at or before
-    /// `now - older_than`. This is an observation only: it reads the database and changes nothing.
+    /// `now - older_than`. This is an observation only: it changes no message or task. Opening an older database can still run the existing schema migration.
     /// Such messages are never failed or removed by retention; see [`PENDING_OBSERVATION`].
     pub fn old_pending_messages(&self, older_than: Duration) -> Result<usize, MessageError> {
         let age_ms = i64::try_from(older_than.as_millis()).unwrap_or(i64::MAX);
