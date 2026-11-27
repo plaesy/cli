@@ -33,6 +33,16 @@ fn load_settings() -> ClientSettings {
         .unwrap_or_default()
 }
 
+/// Status awal dari token yang tersimpan untuk pengaturan ini. Token tidak ditampilkan.
+fn initial_status(settings: &ClientSettings) -> String {
+    let account = token::account_for(&settings.base_url, &settings.project);
+    match token::load(&account) {
+        Ok(Some(_)) => "Token tersimpan di keychain".to_owned(),
+        Ok(None) => "Belum dipasangkan".to_owned(),
+        Err(error) => format!("Gagal membaca keychain: {error}"),
+    }
+}
+
 fn save_settings(settings: &ClientSettings) -> Result<(), String> {
     let path = settings_path().ok_or("folder konfigurasi tidak ditemukan")?;
     if let Some(parent) = path.parent() {
@@ -48,7 +58,7 @@ fn App() -> Element {
     let mut project = use_signal(|| initial.project.clone());
     let mut device = use_signal(|| initial.device_name.clone());
     let mut code = use_signal(String::new);
-    let mut status = use_signal(|| "Belum dipasangkan".to_owned());
+    let mut status = use_signal(|| initial_status(&initial));
 
     rsx! {
         main { class: "desktop-main",
