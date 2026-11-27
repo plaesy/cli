@@ -81,6 +81,19 @@ pub fn nav(guard: &Guard) -> Vec<Page> {
         .collect()
 }
 
+/// Path URL untuk halaman; kebalikan dari [`route`]. Id diasumsikan aman untuk segmen path.
+#[must_use]
+pub fn path_for(page: &Page) -> String {
+    match page {
+        Page::FlowList => "/flows".to_owned(),
+        Page::FlowEditor(id) => format!("/flows/{id}"),
+        Page::DataList => "/data".to_owned(),
+        Page::DataEditor(id) => format!("/data/{id}"),
+        Page::Document { kind, id } => format!("/documents/{}/{id}", kind.replace('/', "%2F")),
+        Page::NotFound => "/".to_owned(),
+    }
+}
+
 /// Jejak navigasi untuk halaman: nama bagian, lalu id halaman bila ada.
 #[must_use]
 pub fn breadcrumb(page: &Page) -> Vec<String> {

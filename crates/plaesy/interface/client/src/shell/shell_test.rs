@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn path_for_round_trips_through_route() {
+    let pages = [
+        Page::FlowList,
+        Page::FlowEditor("flw_1".to_owned()),
+        Page::DataList,
+        Page::DataEditor("dat_1".to_owned()),
+        Page::Document {
+            kind: "flow-ir/1".to_owned(),
+            id: "x".to_owned(),
+        },
+    ];
+    for page in pages {
+        assert_eq!(route(&path_for(&page)), page);
+    }
+    assert_eq!(path_for(&Page::FlowList), "/flows");
+}
+
+#[test]
 fn breadcrumb_names_the_section_then_the_item() {
     assert_eq!(breadcrumb(&Page::FlowList), vec!["Flow".to_owned()]);
     assert_eq!(
