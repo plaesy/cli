@@ -9,6 +9,7 @@ description = "Penyimpanan dokumen SQLite dengan migrasi saat dibuka (adapter un
 
 [dependencies]
 plaesy-service = { path = "../../service" }
+plaesy-domain-identity = { path = "../../domain/identity" }
 rusqlite = { workspace = true }
 serde_json = { workspace = true }
 

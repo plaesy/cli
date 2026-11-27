@@ -44,6 +44,7 @@ pub mod loop_cmd;
 pub mod mcp;
 pub mod memory;
 pub mod server;
+pub mod device;
 pub mod openapi_cmd;
 pub mod output;
 pub mod projects;
@@ -107,6 +108,8 @@ pub enum Command {
     Agent(agent_serve::AgentArgs),
     /// Document API over HTTP for the web client; loopback by default (`plaesy server --help`).
     Server(server::Args),
+    /// Device pairing, tokens, rotation, and revocation for the document API.
+    Device(device::Args),
     /// Install the plaesy CLI to a well-known bin directory
     Install,
     /// Remove the installed plaesy binary and PATH entry while preserving user data
@@ -224,6 +227,7 @@ impl Command {
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
             Self::Server(_) => "server",
+            Self::Device(_) => "device",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
         })
@@ -287,6 +291,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
         Command::Server(args) => server::run(&args),
+        Command::Device(args) => device::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
         Command::Repair => install::repair(),
