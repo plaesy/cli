@@ -235,3 +235,11 @@ Runtime boleh memakai jaringan jika sebuah fitur membutuhkannya. Aturan offline 
 - Default: pesan antar agent tetap lewat relay lokal (`plaesy relay`) dengan listener di `plaesy chat` (mode line dan `--tui`). Relay dan listener sudah diuji dengan dua sesi chat dan dengan pseudo-terminal.
 - Plaesy tidak menjadi server A2A untuk sekarang. A2A (Agent Card, JSON-RPC/REST, task streaming) dicatat sebagai opsi untuk jalur antar-mesin. Belum ada keputusan untuk mengadopsinya.
 - Pemilik dapat mencabut default ini. Pembukaan A2A mengubah endpoint, autentikasi, dan Agent Card, jadi perlu keputusan terpisah.
+
+## Aturan local-only dicabut (disetujui pemilik, 2026-11-27)
+
+- **Yang berubah:** aturan "local-only" di CLAUDE.md dihapus. Plaesy tidak lagi dibatasi hanya lokal. Fitur boleh memakai jaringan, termasuk telemetri opsional, integrasi SCM dan tracker, deployment cloud atau self-host, dan mobile. Keputusan ini menggantikan aturan jaringan 2026-11-23 di bagian atas, termasuk kalimat "Fitur lokal (memori, task, board, ekspor) tetap lokal secara default".
+- **Dasar:** keputusan pemilik, 2026-11-27.
+- **Yang tetap berlaku:** setiap jalur jaringan baru tetap dicatat di dokumen ini (sebagai dokumentasi, bukan izin), secret hanya lewat domain `secrets`, dan data pribadi tidak dikirim ke layanan luar tanpa tujuan yang jelas.
+- **Telemetri (AOR-015):** telemetri di `docs/platform/feature-inventory/agent-orchestrator.md` tidak lagi dihalangi aturan local-only. Tetapi telemetri tetap perlu desain privasi dan konfigurasi (isi yang dikirim, tujuan, retensi, opt-out) sebelum diimplementasikan.
+- **Belum diubah:** kode dan dokumen lain yang masih menyatakan offline (`CONTRIBUTING.md` "Keep the runtime offline", pesan `plaesy update --check` di `install.rs`) menunggu keputusan terpisah.

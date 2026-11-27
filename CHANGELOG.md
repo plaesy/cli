@@ -106,6 +106,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 - The schedule snapshot is now `<config dir>/plaesy/schedule/settings.json`.
 - Read `PLAESY_MCP_TOKEN` from `<root>/.plaesy/.env` (same `KEY=VALUE` format as Hermes) when the
   environment variable is not set. The environment variable still wins.
+- The project rule that kept features local-only is revoked (owner decision, 2026-11-27). Networked features are now allowed, with each path recorded in `docs/platform/decisions.md`.
 
 ### Removed
 
