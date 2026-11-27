@@ -83,9 +83,7 @@ impl AgentAuth {
                         path.display()
                     ))
                 }
-                Err(_) => {
-                    return Err(format!("agent token file {} is not valid", path.display()))
-                }
+                Err(_) => return Err(format!("agent token file {} is not valid", path.display())),
             },
             None => Vec::new(),
         };
@@ -107,7 +105,10 @@ impl AgentAuth {
     }
 
     fn authorize_at(&self, presented: &str, now_unix: u64, now: Instant) -> Option<String> {
-        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         self.refresh(&mut state, now);
         match state.set.authorize(presented, now_unix) {
             Verdict::Allowed(label) => Some(label),
@@ -165,7 +166,9 @@ fn checked_entries(entries: Vec<TokenEntry>) -> Result<Vec<TokenEntry>, String> 
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
         if !usable {
-            return Err(format!("agent token file label {label} is not a valid agent id"));
+            return Err(format!(
+                "agent token file label {label} is not a valid agent id"
+            ));
         }
         if label == DEFAULT_LABEL || label == ENV_TOKEN_LABEL {
             return Err("agent token file may not use the label `default`".to_owned());
