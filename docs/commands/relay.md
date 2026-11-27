@@ -24,7 +24,7 @@ plaesy relay inbox --agent <recipient-agent> [--limit <n>]
 plaesy relay ack --id <message-id> --agent <recipient-agent>
 ```
 
-Inbox reads are non-destructive; a message stays pending until its addressed recipient acknowledges it. Acknowledgment is explicit and only valid for the recipient.
+Inbox reads are peeks. They never claim a message, acknowledge it, or move its task, so a task read only through `inbox` stays `submitted`. A message stays pending until its addressed recipient acknowledges it. Official delivery is `claim`, described below. Acknowledging without a lease token is the legacy path; it works only for a message that was never claimed. Acknowledgment is explicit and only valid for the recipient.
 
 ## Wait for a message
 
@@ -32,7 +32,7 @@ Inbox reads are non-destructive; a message stays pending until its addressed rec
 plaesy relay wait --agent <recipient-agent> [--timeout <seconds>] [--poll-interval <milliseconds>]
 ```
 
-`wait` blocks while checking the local SQLite inbox and emits the first pending message as one JSON object without acknowledging it. A finite timeout emits `null`; `--timeout 0` waits indefinitely. The default timeout is 60 seconds and the default polling interval is 500 ms. Set a positive polling interval. The caller remains responsible for acknowledging the message after successful delivery to its agent session.
+`wait` blocks while checking the local SQLite inbox and emits the first pending message as one JSON object without acknowledging it. A finite timeout emits `null`; `--timeout 0` waits indefinitely. The default timeout is 60 seconds and the default polling interval is 500 ms. Set a positive polling interval. `wait` is a peek, like `inbox`: it does not move the task. The caller remains responsible for acknowledging the message after successful delivery to its agent session. For official delivery, use `claim`.
 
 This provides a bounded blocking primitive for a local supervisor or integration; it is polling, not push. It does not itself wake or inject into an idle agent session. Ctrl-C terminates the waiting CLI process; any pending message remains in the queue.
 

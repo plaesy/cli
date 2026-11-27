@@ -1563,3 +1563,26 @@ fn displayed_task_is_not_counted_as_completed_and_retention_keeps_it_terminal() 
         TaskState::Submitted
     );
 }
+
+#[test]
+fn inbox_and_wait_style_reads_peek_and_leave_the_task_submitted() {
+    let mut store = MessageStore::in_memory().expect("store");
+    store.send_task("p-1", "alpha", "beta", "hi").expect("send");
+    // A peek (inbox) shows the message but does not claim it or move its task.
+    assert_eq!(store.inbox("beta", 10).expect("inbox").len(), 1);
+    assert_eq!(store.inbox("beta", 10).expect("inbox").len(), 1);
+    assert_eq!(
+        store.task_state("alpha", "p-1").expect("read"),
+        Some(TaskState::Submitted)
+    );
+    // The message stays claimable; delivery is the claim, and the task moves to working then.
+    let claimed = store
+        .claim_next("beta", 60)
+        .expect("claim")
+        .expect("message");
+    assert!(claimed.lease_owner.is_some());
+    assert_eq!(
+        store.task_state("alpha", "p-1").expect("read"),
+        Some(TaskState::Working)
+    );
+}

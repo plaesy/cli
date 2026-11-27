@@ -27,14 +27,16 @@ enum Action {
         to: String,
         body: String,
     },
-    /// List pending messages for one agent; fetching does not acknowledge.
+    /// List pending messages for one agent. Read-only: it does not claim the message, acknowledge it,
+    /// or move its task. Use `claim` to take delivery.
     Inbox {
         #[arg(long)]
         agent: String,
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
-    /// Wait for the next pending message; does not acknowledge it.
+    /// Wait until a message is pending, then print it. Read-only, like `inbox`: it does not claim
+    /// or acknowledge the message, and its task does not move. Use `claim` to take delivery.
     Wait {
         #[arg(long)]
         agent: String,
