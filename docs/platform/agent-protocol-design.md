@@ -52,11 +52,12 @@ Batasan yang perlu diketahui:
 
 - Ack berarti penerima sudah menerima dan menangani pesan. Ack tidak berarti pekerjaan yang diminta berhasil.
 - Lease terakhir yang kedaluwarsa membuat pesan berstatus `gagal` tanpa menulis ke tabel, sehingga tugasnya tetap `working`. Tugas hanya menjadi `failed` lewat pelepasan klaim eksplisit.
-- Tugas yang sudah `canceled` tetap bisa diklaim dan di-ack. Pembatalan tidak mencegah pengiriman, dan state tetap `canceled`.
+- Membatalkan atau menggagalkan tugas menutup pesannya yang belum di-ack sebagai `gagal` (dengan alasan `task canceled` atau `task failed`). Pesan itu keluar dari inbox dan tidak bisa diklaim. Klaim melewati tugas yang sudah `completed` atau `input-required`. Pesan yang dikirim tanpa tugas (lewat `relay send`) tetap bisa diklaim.
+- Selesai, lepas, dan minta input hanya diterima saat tugas `working`. Tugas lain menghasilkan `409 task_transition`.
 - Listener chat membaca inbox tanpa mengklaim pesan. Akibatnya, tugas yang dikirim dari chat tetap `submitted` sampai pesannya di-ack.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.
-- Penerima meminta input lewat API store (`request_input`), bukan lewat HTTP, karena klaim tidak tersedia di HTTP.
+- Penerima mengklaim dan menyelesaikan pesan lewat HTTP (`POST /claims:next`, `GET /claims/{from}/{id}`, `POST /claims/{from}/{id}:complete|:release|:request-input`). Rute ini hanya ada untuk klien yang terautentikasi; mode terbuka menjawab `404`. Detailnya di `agent-input-claim-http-spec.md`.
 - Retensi 30 hari dan perintah `plaesy agent gc` belum diimplementasikan.
 
 ## Penyimpanan dan pengiriman

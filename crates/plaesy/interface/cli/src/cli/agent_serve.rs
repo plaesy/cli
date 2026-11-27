@@ -126,8 +126,21 @@ fn handle(
             return write_reply(&mut stream, 401, r#"{"error":"missing or wrong token"}"#);
         }
     }
+    // A configured token authenticates one client, whose label is the env label; without a token
+    // the server is in open mode.
+    let caller = match token {
+        Some(_) => agent_http::Caller::Label(agent_http::ENV_TOKEN_LABEL.to_owned()),
+        None => agent_http::Caller::Open,
+    };
     if request.method == "GET" {
         if let Some((sender, id)) = parse_events_path(&request.path) {
+            if !agent_http::may_act_as(&caller, &sender) {
+                return write_reply(
+                    &mut stream,
+                    404,
+                    r#"{"error":"not found","code":"not_found"}"#,
+                );
+            }
             return stream_task(&mut stream, store, &sender, &id, watch_dir);
         }
     }
@@ -145,7 +158,9 @@ fn handle(
     }
     body.truncate(request.content_length);
     let (status, reply) = match store.lock() {
-        Ok(mut guard) => agent_http::route(&mut guard, &request.method, &request.path, &body),
+        Ok(mut guard) => {
+            agent_http::route_as(&mut guard, &caller, &request.method, &request.path, &body)
+        }
         Err(_) => (500, r#"{"error":"store unavailable"}"#.to_owned()),
     };
     write_reply(&mut stream, status, &reply)
@@ -294,13 +309,23 @@ fn write_reply(stream: &mut impl Write, status: u16, body: &str) -> io::Result<(
         200 => "OK",
         201 => "Created",
         400 => "Bad Request",
+        204 => "No Content",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
         413 => "Payload Too Large",
         _ => "Internal Server Error",
     };
+    // A `204` carries no body, so its Content-Type is left out.
+    if status == 204 {
+        write!(
+            stream,
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )?;
+        return stream.flush();
+    }
     write!(
         stream,
         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
