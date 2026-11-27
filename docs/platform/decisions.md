@@ -235,3 +235,15 @@ Runtime boleh memakai jaringan jika sebuah fitur membutuhkannya. Aturan offline 
 - Default: pesan antar agent tetap lewat relay lokal (`plaesy relay`) dengan listener di `plaesy chat` (mode line dan `--tui`). Relay dan listener sudah diuji dengan dua sesi chat dan dengan pseudo-terminal.
 - Plaesy tidak menjadi server A2A untuk sekarang. A2A (Agent Card, JSON-RPC/REST, task streaming) dicatat sebagai opsi untuk jalur antar-mesin. Belum ada keputusan untuk mengadopsinya.
 - Pemilik dapat mencabut default ini. Pembukaan A2A mengubah endpoint, autentikasi, dan Agent Card, jadi perlu keputusan terpisah.
+
+## Backend server: jalur jaringan (usulan, menunggu persetujuan pemilik)
+
+Status: usulan. Rencana dan threat model ada di `.plaesy/plan/plaesy-backend-server/`. Belum ada kode yang membuka listener.
+
+- Default bind `127.0.0.1:8790` (D6). Bind non-loopback hanya bila config memuat `allow_non_loopback = true` DAN `tls_terminated_upstream = true`. Tanpa keduanya, server menolak start. Pola ini sama dengan relay.
+- TLS dihentikan di Caddy (D3). Caddy juga mengirim HSTS. Rustls di dalam proses ditunda.
+- CORS default kosong. Origin hanya masuk allowlist eksplisit di config. Wildcard `*` tidak diizinkan bersama kredensial.
+- `X-Forwarded-For` hanya dipercaya bila peer adalah loopback dan terdaftar di `trusted_proxies`.
+- Autentikasi: token perangkat (bearer di header), disimpan sebagai hash SHA-256. OIDC ditunda. Secret dibaca dari `$CREDENTIALS_DIRECTORY`, bukan dari config.
+- Deployment: unit systemd dengan `DynamicUser` dan `StateDirectory`. Unit dan snippet Caddy hanya dibuat di repo. Tidak dipasang di server tanpa persetujuan pemilik.
+- Keputusan D1 sampai D5 di `plan.md` belum disetujui. Entri ini diperbarui setelah pemilik memutuskan.
