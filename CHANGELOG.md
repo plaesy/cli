@@ -99,6 +99,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Changed
 
+- `docs/commands/mcp.md` documents `plaesy mcp memory serve` (Streamable HTTP on loopback, optional bearer token and Origin check, the difference from the project stdio server) and notes that its `start`, `stop`, `status`, and `uninstall` subcommands are not available in this build.
 - Move first-run setup to `plaesy onboard`; `plaesy memory onboard` now points to the new command.
 - Replace the memory TOML config with `settings.json`: user settings at `~/.plaesy/settings.json` (the same on every OS)
   (written by `plaesy onboard`) and project settings at `.plaesy/settings.json`. Both use the same
