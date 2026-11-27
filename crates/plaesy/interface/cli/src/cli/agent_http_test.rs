@@ -382,3 +382,92 @@ fn cancel_of_a_completed_task_is_409_and_the_task_stays_completed() {
     let (_, body) = route(&mut store, "GET", "/tasks/alpha/t-6", b"");
     assert_eq!(json(&body)["state"], "completed");
 }
+
+#[test]
+fn request_input_route_moves_a_claimed_task_to_input_required_and_resumes_on_answer() {
+    let mut store = MessageStore::in_memory().expect("store");
+    send(&mut store, "t-rq-1");
+    let claimed = store
+        .claim_next("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.expect("lease");
+    let body = json!({ "agent": "beta", "leaseToken": token, "text": "which branch?" }).to_string();
+
+    let (status, reply) = route(
+        &mut store,
+        "POST",
+        "/tasks/alpha/t-rq-1:request-input",
+        body.as_bytes(),
+    );
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(json(&reply)["state"], "input-required");
+
+    let (_, task) = route(&mut store, "GET", "/tasks/alpha/t-rq-1", b"");
+    assert_eq!(json(&task)["state"], "input-required");
+    assert_eq!(json(&task)["prompt"], "which branch?");
+
+    let (answered, _) = route(
+        &mut store,
+        "POST",
+        "/tasks/alpha/t-rq-1:input",
+        br#"{"text":"main"}"#,
+    );
+    assert_eq!(answered, 200);
+}
+
+#[test]
+fn request_input_route_refuses_bad_input_without_changing_the_task() {
+    let mut store = MessageStore::in_memory().expect("store");
+    send(&mut store, "t-rq-2");
+    let claimed = store
+        .claim_next("beta", 60)
+        .expect("claim")
+        .expect("message");
+    let token = claimed.lease_owner.expect("lease");
+    let path = "/tasks/alpha/t-rq-2:request-input";
+
+    let stale = json!({ "agent": "beta", "leaseToken": "not-the-token", "text": "why?" });
+    let (status, _) = route(&mut store, "POST", path, stale.to_string().as_bytes());
+    assert_eq!(status, 409);
+
+    let missing = json!({ "agent": "beta", "text": "why?" });
+    let (status, _) = route(&mut store, "POST", path, missing.to_string().as_bytes());
+    assert_eq!(status, 400);
+
+    let empty = json!({ "agent": "beta", "leaseToken": token, "text": "   " });
+    let (status, _) = route(&mut store, "POST", path, empty.to_string().as_bytes());
+    assert_eq!(status, 400);
+
+    let (status, _) = route(&mut store, "POST", path, b"not json");
+    assert_eq!(status, 400);
+
+    // The path names a sender that does not own this task, so nothing may change.
+    let valid = json!({ "agent": "beta", "leaseToken": token, "text": "why?" });
+    let (status, _) = route(
+        &mut store,
+        "POST",
+        "/tasks/gamma/t-rq-2:request-input",
+        valid.to_string().as_bytes(),
+    );
+    assert_eq!(status, 404);
+
+    let (_, task) = route(&mut store, "GET", "/tasks/alpha/t-rq-2", b"");
+    assert_eq!(json(&task)["state"], "working");
+    assert!(json(&task).get("prompt").is_none(), "{task}");
+
+    // The lease survived every refusal, so the worker can still ask.
+    let (status, _) = route(&mut store, "POST", path, valid.to_string().as_bytes());
+    assert_eq!(status, 200);
+}
+
+#[test]
+fn agent_card_advertises_the_request_input_skill() {
+    let mut store = MessageStore::in_memory().expect("store");
+    let (_, body) = route(&mut store, "GET", "/.well-known/agent.json", b"");
+    let card = json(&body);
+    let skills = card["skills"].as_array().expect("skills");
+    assert!(skills
+        .iter()
+        .any(|skill| skill["id"] == "task.request-input"));
+}

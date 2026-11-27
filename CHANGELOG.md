@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- A worker can ask its sender for input: `plaesy relay request-input --id <id> --agent <name> --lease-token <token> --question <text>`, or `POST /tasks/{from}/{id}:request-input` with `{"agent","leaseToken","text"}`. Both need the lease from `plaesy relay claim`, because claims are not exposed over HTTP. The task moves to `input-required`, and a stale token or a task the path's sender does not own leaves it unchanged.
 - The agent protocol's `POST /message:send` accepts `parts` (text and data kinds) in place of `text`, up to 16 parts, with a text part required. The stored envelope keeps `text`, so existing readers are unaffected, and a `text` send stores the same bytes as before.
 - `plaesy relay renew --id <message-id> --agent <agent> --lease-token <token> [--lease-seconds <n>]` extends the lease of a claim that has not expired. It does not change the attempt count or the task state, and it refuses an expired, stale, or finished claim.
 - `plaesy agent gc` removes finished agent tasks and messages older than 30 days (`--older-than-days <n>` changes the window, `--dry-run` only counts). Tasks that are still `submitted`, `working`, or `input-required` are never removed, and neither are pending messages whose task was canceled. Purging is explicit: `agent serve` never removes anything. A purged ID is not deduplicated afterwards, so a later send with that ID opens a new task.

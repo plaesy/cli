@@ -21,6 +21,7 @@ Nama dan bentuk mengikuti pola yang sama dengan A2A supaya pemetaan nanti mudah.
 - **Tugas**: `GET /tasks/{from}/{id}` mengembalikan `{ "id", "from", "state" }`. Tugas diidentifikasi oleh pengirim dan ID, bukan ID saja, karena ID hanya unik per pengirim.
 - **Push**: `GET /tasks/{from}/{id}/events` sebagai SSE, dengan event `task` setiap state berubah. Stream ditutup saat state terminal, dan `event: error` dikirim jika tugas tidak ada.
 - **Batal**: `POST /tasks/{from}/{id}:cancel`. Mengembalikan `409` jika state tidak boleh berpindah ke `canceled`.
+- **Minta input**: `POST /tasks/{from}/{id}:request-input` dengan `{ "agent", "leaseToken", "text" }`. Pekerja harus memegang lease dari klaim (`plaesy relay claim`), dan token itu dikirim ke rute ini. Balasan `200` berisi state `input-required`. Token basi, body tidak valid, atau tugas yang tidak dimiliki pengirim pada path mengembalikan error tanpa mengubah tugas, dan lease tetap berlaku. Klaim tidak tersedia lewat HTTP.
 - **Jawaban input**: `POST /tasks/{from}/{id}:input` dengan `{ "text" }`. Hanya tugas `input-required` yang menerimanya; state lain mengembalikan `409`, teks kosong `400`, tugas tidak ada `404`. Balasan `200` berisi `{ "id", "from", "state" }` dengan state `working`.
 - **Pertanyaan**: `GET` dan event SSE menyertakan `prompt` selama tugas `input-required`. Event SSE dikirim ulang bila seluruh isinya berubah, termasuk pertanyaan baru pada state yang sama.
 
@@ -71,7 +72,7 @@ Batasan yang perlu diketahui:
 - Tugas `canceled` tidak dikirim lagi: pesannya tidak bisa diklaim dan tidak muncul di inbox. Klaim yang sudah dipegang sebelum pembatalan boleh di-ack, dan state tetap `canceled`.
 - Selama `input-required`, pesan berstatus `menunggu-input` dan tidak bisa diklaim atau di-ack. Lease dilepas saat meminta input.
 - Ack lewat jalur lama (`acknowledge`) tidak menerima pesan yang sedang menunggu input.
-- Penerima meminta input lewat API store (`request_input`), bukan lewat HTTP, karena klaim tidak tersedia di HTTP.
+- Penerima meminta input lewat `plaesy relay request-input` atau `:request-input`, dengan lease dari `plaesy relay claim`. Klaim tidak tersedia lewat HTTP, jadi pekerja yang memakai HTTP tetap perlu CLI untuk klaim.
 - Retensi tidak otomatis. Tugas dan pesan selesai dihapus hanya saat `plaesy agent gc` dijalankan (lihat "Retensi dan `plaesy agent gc`"). Setelah dihapus, `GET /tasks/{from}/{id}` memberi `404`, dan stream SSE untuk tugas itu ditutup dengan `event: error`.
 - Listener chat mengklaim pesan dengan `relay claim --display`, menampilkannya, lalu mengakuinya dengan `relay ack --displayed`. Klaim tampilan tidak memakai percobaan, jadi pesan yang ditampilkan tidak pernah gagal karena itu. Setelah ditampilkan, pesan tidak muncul lagi di `relay inbox` atau `/agent inbox`.
 - Kompatibilitas: skema database tidak berubah, jadi database lama dibuka tanpa migrasi. State `displayed` hanya ditulis oleh binary baru. Baris tugas dengan state yang tidak dikenal dilaporkan sebagai error penyimpanan (`500` lewat HTTP), bukan sebagai tugas yang tidak ada. Binary lama tidak mengenali `displayed` dan melaporkan error yang sama untuk tugas tersebut. Retensi (`purge_completed`) menghapus pesan `displayed` yang sudah tua seperti pesan selesai lainnya; state tugas tetap `displayed`, dan ID yang sudah dihapus tidak bisa dibuka lagi.

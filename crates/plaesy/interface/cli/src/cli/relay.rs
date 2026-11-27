@@ -68,6 +68,20 @@ enum Action {
         #[arg(long, default_value_t = 300)]
         lease_seconds: u64,
     },
+    /// Ask the sender for input while holding a claim: the task moves to `input-required`, the
+    /// lease is released, and the attempt is not counted. Answers come back with the next claim.
+    RequestInput {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        agent: String,
+        /// Lease token returned by `claim`; must not have expired.
+        #[arg(long = "lease-token")]
+        lease_token: String,
+        /// The question for the sender.
+        #[arg(long)]
+        question: String,
+    },
     /// Acknowledge a pending message addressed to one agent.
     Ack {
         #[arg(long)]
@@ -144,6 +158,15 @@ pub fn run(args: &Args) -> CliResult {
                 store.claim_next(agent, *lease_seconds)?
             };
             println!("{}", serde_json::to_string(&message)?);
+        }
+        Action::RequestInput {
+            id,
+            agent,
+            lease_token,
+            question,
+        } => {
+            store.request_input(id, agent, lease_token, question)?;
+            println!("input requested for {id}");
         }
         Action::Renew {
             id,

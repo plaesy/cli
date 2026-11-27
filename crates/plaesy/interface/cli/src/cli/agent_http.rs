@@ -6,11 +6,13 @@
 //!   opens a task and queues the message.
 //! - `GET /tasks/{from}/{id}` returns the task state.
 //! - `POST /tasks/{from}/{id}:cancel` moves the task to `canceled` when the state allows it.
+//! - `POST /tasks/{from}/{id}:request-input` with `{"agent","leaseToken","text"}` asks the sender for
+//!   input and moves the task to `input-required`. The worker must hold the lease from a claim.
 //! - `POST /tasks/{from}/{id}:input` with `{"text"}` answers a task that is `input-required`.
 //! - `GET /.well-known/agent.json` returns the Agent Card: name, description, version, capabilities, skills.
 //!
-//! A worker asks for input through the store (`MessageStore::request_input`), which needs the lease
-//! token from a claim. No HTTP route raises `input-required`, because claims are not exposed over HTTP.
+//! Claims are not exposed over HTTP. A worker takes its lease with `plaesy relay claim` and passes
+//! the token it gets to `:request-input`.
 //!
 //! Replies are `(status, json body)`. Nothing here reads files or environment variables; the card's
 //! version comes from the build-time `CARGO_PKG_VERSION`.
@@ -39,6 +41,8 @@ pub fn route(store: &mut MessageStore, method: &str, path: &str, body: &[u8]) ->
         ("POST", _) => {
             if let Some((sender, id)) = parse_action_path(path, ":cancel") {
                 cancel_task(store, &sender, &id)
+            } else if let Some((sender, id)) = parse_action_path(path, ":request-input") {
+                request_input_task(store, &sender, &id, body)
             } else if let Some((sender, id)) = parse_action_path(path, ":input") {
                 answer_task(store, &sender, &id, body)
             } else {
@@ -84,6 +88,13 @@ fn agent_card() -> (u16, String) {
                 "name": "Cancel task",
                 "description": "Move a task to canceled when its state allows it. POST /tasks/{from}/{id}:cancel.",
                 "inputModes": [],
+                "outputModes": ["application/json"]
+            },
+            {
+                "id": "task.request-input",
+                "name": "Request input",
+                "description": "Ask the sender for input while holding a claim, which moves the task to input-required. POST /tasks/{from}/{id}:request-input with {\"agent\",\"leaseToken\",\"text\"}.",
+                "inputModes": ["text"],
                 "outputModes": ["application/json"]
             },
             {
@@ -245,6 +256,46 @@ fn answer_task(store: &mut MessageStore, sender: &str, id: &str, body: &[u8]) ->
             200,
             json!({ "id": id, "from": sender, "state": state.as_str() }).to_string(),
         ),
+        Err(err) => map_error(err),
+    }
+}
+
+/// `:request-input` with `{"agent","leaseToken","text"}`. The worker must hold the lease from a claim;
+/// a stale or missing lease is a 409, and a task that cannot take input is a 409 too. The task is
+/// checked under the path's sender first, so a refused request changes nothing.
+fn request_input_task(
+    store: &mut MessageStore,
+    sender: &str,
+    id: &str,
+    body: &[u8],
+) -> (u16, String) {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return error(400, "body must be JSON");
+    };
+    let field = |key: &str| value.get(key).and_then(Value::as_str);
+    let (Some(agent), Some(token), Some(text)) =
+        (field("agent"), field("leaseToken"), field("text"))
+    else {
+        return error(400, "agent, leaseToken, and text are required");
+    };
+    if text.trim().is_empty() {
+        return error(400, "text must not be empty");
+    }
+    // The store addresses the message by id alone, so check that this sender owns the task first.
+    match store.task_state(sender, id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return error(404, "no such task"),
+        Err(err) => return map_error(err),
+    }
+    if let Err(err) = store.request_input(id, agent, token, text) {
+        return map_error(err);
+    }
+    match store.task_state(sender, id) {
+        Ok(Some(state)) => (
+            200,
+            json!({ "id": id, "from": sender, "state": state.as_str() }).to_string(),
+        ),
+        Ok(None) => error(404, "no such task"),
         Err(err) => map_error(err),
     }
 }
