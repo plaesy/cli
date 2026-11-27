@@ -158,6 +158,10 @@ fn checked_entries(entries: Vec<TokenEntry>) -> Result<Vec<TokenEntry>, String> 
     let mut seen = HashSet::new();
     for entry in &entries {
         let label = entry.label.as_str();
+        // The reserved label is named first, because the MCP label check also refuses it.
+        if label == DEFAULT_LABEL || label == ENV_TOKEN_LABEL {
+            return Err("agent token file may not use the label `default`".to_owned());
+        }
         if tokens::validate_label(label).is_err() {
             return Err("agent token file has an invalid label".to_owned());
         }
@@ -169,9 +173,6 @@ fn checked_entries(entries: Vec<TokenEntry>) -> Result<Vec<TokenEntry>, String> 
             return Err(format!(
                 "agent token file label {label} is not a valid agent id"
             ));
-        }
-        if label == DEFAULT_LABEL || label == ENV_TOKEN_LABEL {
-            return Err("agent token file may not use the label `default`".to_owned());
         }
         if !seen.insert(label) {
             return Err(format!("agent token file repeats the label {label}"));
