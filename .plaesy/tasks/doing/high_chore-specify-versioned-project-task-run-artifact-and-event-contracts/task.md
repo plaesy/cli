@@ -25,6 +25,7 @@ Definisikan kontrak domain versioned untuk project/task/run/artifact/event dan t
 ## Deliverables
 
 - Schema/ADR kontrak, lifecycle state machine, compatibility dan error semantics.
+- Proposal kontrak: `docs/platform/contracts/project-task-run-artifact-event-v1.md` (draft; unresolved behavior remains UNKNOWN).
 
 ## Dependencies
 
