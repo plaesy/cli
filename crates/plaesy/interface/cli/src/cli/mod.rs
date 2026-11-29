@@ -44,6 +44,7 @@ pub mod install;
 pub mod loop_cmd;
 pub mod mcp;
 pub mod memory;
+pub mod notify;
 pub mod openapi_cmd;
 pub mod output;
 pub mod projects;
@@ -106,6 +107,8 @@ pub enum Command {
     Gateway(gateway::Args),
     /// Agent-to-agent protocol on loopback (`plaesy agent serve`).
     Agent(agent_serve::AgentArgs),
+    /// Durable local notifications: input needed, ready to merge, merged, closed
+    Notify(notify::Args),
     /// Install the plaesy CLI to a well-known bin directory
     Install,
     /// Remove the installed plaesy binary and PATH entry while preserving user data
@@ -228,6 +231,7 @@ impl Command {
             Self::Remote(_) => "remote",
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
+            Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
         })
@@ -290,6 +294,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Remote(args) => remote::run(&args),
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
+        Command::Notify(args) => notify::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
         Command::Repair => install::repair(),

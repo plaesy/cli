@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy notify` keeps notifications for four events (input needed, ready to merge, merged, closed) in `.plaesy/notifications.jsonl`. `add` records one, `ls [--unread]` lists them, `read --id <id>` or `read --all` marks them as read without deleting them, and `clear --id <id>` or `clear --all` removes them.
 - `plaesy sessions list` shows each session's git branch (the branch checked out at its project root) and its age since first report, as `branch=` and `age=`. Records written before this change show `age=-` until they are reported again. Session status is still self-reported.
 - `plaesy chat-history --page <n> --size <m>` lists the saved chat sessions one page at a time, newest first, with the turn count and first line of each. `--size` takes 1 to 100 (default 20). Nothing is sent anywhere; the files stay local.
 - `plaesy doctor` checks `git` and `tmux` on `PATH`. A missing or broken `git` fails the run; `tmux` is optional, is checked only on Unix, and never fails the run.
