@@ -24,8 +24,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 const FIXTURE: &str = include_str!("kirim-faktur.json");
-/// Default server base URL untuk penyimpanan dokumen lewat HTTP.
-const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8790";
 
 pub fn run() {
     dioxus::launch(App);
