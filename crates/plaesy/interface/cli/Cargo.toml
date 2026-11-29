@@ -21,6 +21,8 @@ plaesy-domain-api = { path = "../../domain/api" }
 rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
+plaesy-interface-http = { path = "../http" }
+axum = { workspace = true }
 plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }
 plaesy-adapter-memory = { path = "../../adapter/memory" }
@@ -43,6 +45,12 @@ tokio = { workspace = true }
 toml = { workspace = true }
 ureq = { workspace = true }
 ratatui = "0.30.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libc = { workspace = true }
 
 [dev-dependencies]
 plaesy-tasks = { path = "../../support/tasks", features = ["test-support"] }
