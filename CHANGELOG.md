@@ -86,7 +86,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
   and durations in `.plaesy/telemetry.jsonl`; `plaesy telemetry summary` prints the totals. Nothing is sent over the network.
 - Add `plaesy tasks board`, a text board with one section per status, a count per status, and task titles cut to 60 characters.
 - Add `plaesy export tasks|runs --format md|csv [--out <file>]` to write the task list or the delegate run summary per provider as local Markdown or CSV. CSV fields that start with a formula character are prefixed with `'`.
-- Save a local version of a task's `task.md` and `issue.json` under `.plaesy/history/<task>/` before `plaesy tasks`
   start, complete, block, unblock, move, next, and update-issue change it; list them with `plaesy tasks history <task>`
   and restore one with `plaesy tasks restore <task> <version>`, which saves the current state first.
 - Let a delegate provider list `fallback_models`, tried in order on the same endpoint after a transient or rate-limit error; a terminal error stops at once.
@@ -128,5 +127,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Removed
 
+- Remove task-specific snapshot history and the `plaesy tasks history` / `restore` commands; Git tracks task versions. Move a retained task to the `archive` status instead of deleting it.
 - Remove the unused Spec-Kit commands and standalone Hermes Python plugin; Hermes can use the
   built-in JSON service or MCP integration.

@@ -174,7 +174,7 @@ pub enum Command {
     Memory(memory::Args),
     /// First-run setup: vault folder, settings.json, model download, first index
     Onboard(memory::OnboardArgs),
-    /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/done/blocked)
+    /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/review/done/blocked/archive)
     Tasks(tasks::Args),
     /// Scheduled agent prompts under .plaesy/automations/, queued by `automation run-due`
     Automation(automation::Args),
