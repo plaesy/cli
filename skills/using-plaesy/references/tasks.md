@@ -1,6 +1,6 @@
 # plaesy tasks
 
-Task lifecycle under `.plaesy/tasks/<status>/<task>/`. A task is a folder with `task.md` (front matter names the spec and topic), `issue.json` (type, parent, dependencies, labels, assignee, milestone), and `contracts.json` (the checklist). The spec and plan for a topic live in `.plaesy/spec/<topic>/` and `.plaesy/plan/<topic>/`.
+Task lifecycle under `.plaesy/tasks/<status>/<task>/`. A task is a folder with `task.md` (front matter names the spec and topic), `issue.json` (type, parent, dependencies, labels, assignee, milestone), and `contracts.json` (the checklist). Git tracks task changes; there are no task-specific snapshot/restore commands. Move an unwanted task to status `archive` to retain it without deleting it. The spec and plan for a topic live in `.plaesy/spec/<topic>/` and `.plaesy/plan/<topic>/`.
 
 ## Contents
 
@@ -18,7 +18,7 @@ Every subcommand takes `--spec <NAME>`. The default is the current git branch na
 
 ## Lifecycle
 
-Statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`.
+Statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`, `archive`. `archive` retains a task without deleting it; it is not an active workflow state. Task-specific `history` and `restore` commands have been removed; Git is the version history for task files.
 
 ```text
 create -> backlog --next--> todo --start--> doing --validate--> review --complete--> done
@@ -31,7 +31,7 @@ create -> backlog --next--> todo --start--> doing --validate--> review --complet
 - `validate` moves a task to `review` only when every check passes. It never moves a task to `done`.
 - `complete` is the reviewer's step: it refuses any task that is not in `review`.
 - `blocked` is for a task waiting on something outside the work; give a reason.
-- `move <TASK> <FROM> <TO>` moves between arbitrary statuses. Prefer the named transitions.
+- `move <TASK> <FROM> <TO>` moves between arbitrary statuses, including `archive`. Use it to retain an unwanted or inactive task without deleting it.
 
 ## Subcommands
 
@@ -53,7 +53,6 @@ create -> backlog --next--> todo --start--> doing --validate--> review --complet
 | `check` | `<TASK>`: missing paths and links in the topic's spec.md and plan.md |
 | `validate` | `[TASK]`: run checklists of unfinished tasks |
 | `run` | Hand todo tasks to a delegate provider or chain (see below) |
-| `history`, `restore` | `<TASK>` / `<TASK> <VERSION>`: saved versions of task.md and issue.json; restore saves the current state first |
 
 ## Examples
 

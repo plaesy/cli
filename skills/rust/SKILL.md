@@ -27,10 +27,12 @@ Use this skill for Rust code, Cargo projects, and Rust reviews. Follow the [Rust
 
 ## Workflow and verification
 
-1. Inspect relevant code, callers, tests, and project CI; for a reported failure, reproduce it before editing.
-2. Make the narrowest change that addresses the behavior, updating all affected call sites and regression tests.
-3. Run focused tests first, then the relevant workspace/target/feature checks, formatting, Clippy, and docs as applicable. Respect restricted Cargo ownership and do not run prohibited commands.
-4. Review the diff and report exactly what ran and passed. A timeout is not a pass; identify skipped platforms/features and unavailable tools.
+1. Inspect relevant code, callers, tests, and project CI; reproduce the reported failure before editing. For CI, inspect the named job’s completed step and retrieve its full log when the supplied tail lacks the compiler/linter diagnostics; don’t infer the cause from the final summary line.
+2. Make the narrowest change that addresses the behavior, updating all affected call sites and regression tests. For platform-specific implementations, cfg-gate private helpers/constants/imports to the platforms that use them; keep cross-platform public stubs if callers need a stable API, and scope platform-specific unit tests to the target they exercise.
+3. Run focused tests first, then the relevant workspace/target/feature checks, formatting, Clippy, and docs as applicable. Mirror the failing CI command and target when practical; distinguish a target-toolchain/setup limitation from a code diagnostic. Respect restricted Cargo ownership and do not run prohibited commands. If workspace formatting fails on unrelated files, do not run a formatter that rewrites the workspace; format/check only touched Rust files and report the pre-existing drift separately.
+4. Before adding a CLI subcommand beside a trailing catch-all argument, inspect the parser derive and existing invocation forms. Add parser regression tests for the new command and legacy forwarding, and search for struct literals affected by new fields. Clap trailing arguments can consume a would-be subcommand before it is parsed; verify actual token results rather than assuming derive attributes establish precedence.
+5. When a crate check fails, trace each diagnostic and distinguish changed-code failures from unrelated compile/API drift. Do not broaden the task to repair unrelated call sites; report blockers and what verification could still complete.
+6. Review the diff and report exactly what ran and passed. A timeout is not a pass; identify skipped platforms/features and unavailable tools.
 
 Read references on demand:
 
