@@ -1,4 +1,4 @@
-//! `plaesy tasks`: the task lifecycle under `.plaesy/tasks/` (backlog, todo, doing, done, blocked).
+//! `plaesy tasks`: the task lifecycle under `.plaesy/tasks/`.
 
 use std::fs;
 use std::io::{self, Write};
@@ -71,7 +71,7 @@ pub enum TasksCommand {
     },
     /// Move a task from blocked back to todo
     Unblock { task: String },
-    /// Move a task file between status directories
+    /// Move a task file between status directories (including archive; does not delete it)
     Move {
         task: String,
         from_status: String,
@@ -88,10 +88,6 @@ pub enum TasksCommand {
     Run(super::tasks_run::Args),
     /// Run each task's checklist and record the results; passing tasks move to review
     Validate(super::tasks_validate::Args),
-    /// List the saved versions of a task's task.md and issue.json
-    History { task: String },
-    /// Restore one saved version of a task; the state before the restore is saved first
-    Restore { task: String, version: u32 },
 }
 
 /// The `.plaesy/tasks` folder of the project above the working directory.
@@ -109,29 +105,6 @@ pub fn current_spec(spec_flag: &str) -> String {
 
 fn parse_status(text: &str) -> Result<Status, Box<dyn std::error::Error>> {
     Status::from_str(text).map_err(|_| format!("unknown status {text:?}").into())
-}
-
-/// Saves a task's current files before a command changes them. Fails when the
-/// snapshot cannot be written, so the change never happens unrecorded.
-fn snapshot_before(tasks_dir: &Path, task: &str, verb: &str) -> CliResult {
-    tasks::history::snapshot_task(&tasks::project_root_of(tasks_dir), task, verb)?;
-    Ok(())
-}
-
-fn print_history(tasks_dir: &Path, task: &str) -> CliResult {
-    let versions = tasks::history::list_versions(&tasks::project_root_of(tasks_dir), task)?;
-    if versions.is_empty() {
-        println!("[!] No saved versions of {task}");
-        return Ok(());
-    }
-    println!("History of {task} ({} version(s))", versions.len());
-    for version in versions {
-        println!(
-            "  v{:<4} {:<8} {:<12} {}",
-            version.version, version.status, version.created_unix, version.label
-        );
-    }
-    Ok(())
 }
 
 fn print_task_list(tasks_dir: &Path, status: Status) -> CliResult {
@@ -294,7 +267,6 @@ pub fn run(args: &Args) -> CliResult {
         },
         TasksCommand::UpdateIssue(update) => {
             let dir = tasks_dir()?;
-            snapshot_before(&dir, &update.issue, "update-issue")?;
             super::tasks_issue::update(update, &dir)
         }
         TasksCommand::Label(label) => super::tasks_label::run(label, &tasks_dir()?),
@@ -320,9 +292,6 @@ pub fn run(args: &Args) -> CliResult {
         }
         TasksCommand::Next => {
             let dir = tasks_dir()?;
-            if let Some(task) = tasks::next_backlog_task(&dir, &spec)? {
-                snapshot_before(&dir, &task, "next")?;
-            }
             match tasks::pop_next_task(&dir, &spec)? {
                 Some(file) => println!("[✓] Moved: {file} (backlog → todo)"),
                 None => println!("[!] No tasks in backlog"),
@@ -331,14 +300,12 @@ pub fn run(args: &Args) -> CliResult {
         }
         TasksCommand::Start { task } => {
             let dir = tasks_dir()?;
-            snapshot_before(&dir, task, "start")?;
             tasks::start_task(&dir, task)?;
             println!("[✓] Moved: {task} (todo → doing)");
             Ok(())
         }
         TasksCommand::Complete { task } => {
             let dir = tasks_dir()?;
-            snapshot_before(&dir, task, "complete")?;
             // A task with no checklist items has nothing `validate` could verify.
             let unverified = match tasks::find_task(&dir, task) {
                 Some((_, path)) => match crate::checklist::load(&path.join(tasks::CONTRACT_FILE)) {
@@ -359,14 +326,12 @@ pub fn run(args: &Args) -> CliResult {
         }
         TasksCommand::Block { task, reason } => {
             let dir = tasks_dir()?;
-            snapshot_before(&dir, task, "block")?;
             tasks::block_task(&dir, task, reason.as_deref().unwrap_or(""))?;
             println!("[✓] Moved: {task} (doing → blocked)");
             Ok(())
         }
         TasksCommand::Unblock { task } => {
             let dir = tasks_dir()?;
-            snapshot_before(&dir, task, "unblock")?;
             tasks::unblock_task(&dir, task)?;
             println!("[✓] Moved: {task} (blocked → todo)");
             println!("[✓] Task unblocked: {task}");
@@ -379,7 +344,6 @@ pub fn run(args: &Args) -> CliResult {
         } => {
             let (from, to) = (parse_status(from_status)?, parse_status(to_status)?);
             let dir = tasks_dir()?;
-            snapshot_before(&dir, task, "move")?;
             tasks::move_task(&dir, task, from, to)?;
             println!("[✓] Moved: {task} ({from_status} → {to_status})");
             Ok(())
@@ -405,16 +369,6 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Run(run_args) => super::tasks_run::run(run_args, &spec),
         TasksCommand::Validate(validate_args) => {
             super::tasks_validate::run(validate_args, &args.spec)
-        }
-        TasksCommand::History { task } => print_history(&tasks_dir()?, task),
-        TasksCommand::Restore { task, version } => {
-            let root = tasks::project_root_of(&tasks_dir()?);
-            let restored = tasks::history::restore_version(&root, task, *version)?;
-            println!(
-                "[✓] Restored: {task} to v{} (state before restore saved as v{})",
-                restored.version, restored.preserved_as
-            );
-            Ok(())
         }
     }
 }

@@ -33,6 +33,24 @@ fn status_round_trips_and_rejects_unknown() {
     ));
 }
 
+#[test]
+fn archive_status_retains_task_and_can_be_reversed() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "keep-task", "Keep task").unwrap();
+    move_task(&tasks, &name, Status::Backlog, Status::Archive).unwrap();
+
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Archive);
+    assert!(tasks.join("archive").join(&name).join(TASK_FILE).is_file());
+    assert!(list_tasks(&tasks, Status::Archive)
+        .unwrap()
+        .unwrap()
+        .contains(&name));
+
+    move_task(&tasks, &name, Status::Archive, Status::Done).unwrap();
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Done);
+    assert!(tasks.join("done").join(&name).join(TASK_FILE).is_file());
+}
+
 #[cfg(unix)]
 #[test]
 fn list_tasks_rejects_symlinked_ancestor_of_tasks_root() {
