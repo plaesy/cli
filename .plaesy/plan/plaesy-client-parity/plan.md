@@ -105,7 +105,6 @@ Dugaan (tidak diverifikasi di kode): fitur mobile dan remote butuh keputusan ars
 - S0: Verifikasi commit yang sudah ada - **SELESAI** 
 - S1: Editor lengkap di sesi (Connect di inspector, tanda modul di kanvas) - **SELESAI** (PR #7)
 - S2a: Server dokumen - **DALAM PERENCANAAN** (backend server plan di PR #27)
-- S2b: Transport HTTP web dan simpan/muat - **SELESAI** (HTTP client async via gloo-net, server availability check)
-- S3–S9: Belum dimulai
-- S10: Desktop Dioxus - **SELESAI** (PR #19)
-- S11: Mobile scaffolding - **SELESAI** (PR #22)
+- S2b: Transport HTTP web dan simpan/muat - **SELESAI** (PR #36: HTTP client async via gloo-net, server availability check, Cargo.lock gloo-net entries, Archive status test fixes)
+- S9: Messaging model dan state MVP - **SELESAI** (PR #37: messaging model, state store, 10 unit tests, Cargo.lock fix, Archive status test fixes)
+- S3–S8, S10, S11: Status tidak diubah

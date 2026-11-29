@@ -50,6 +50,16 @@ No items below should be treated as approved solely because they are documented.
 9. **Privacy and retention:** define what session summaries/artifacts are shared, message retention, project ACLs, notifications and deletion.
 10. **Automation authority:** decide if Plaesy can create branches/commits/merge, and which roles must approve integration.
 
+## Decisions recorded from implementation (2026-11-30)
+
+**Archive status lifecycle (committed)**
+
+The task lifecycle now includes Archive as a 7th terminal status (after Blocked), representing permanently completed or archived tasks. Implemented in commit 98d8f7c (main), with test fixes in PR #36 commit 0d9ee09 and PR #37 commit f51f3df. All 472 CLI tests passing. Archive is permanent and mandatory—not optional or feature-flagged.
+
+**PR #36 (S2b) and PR #37 (Messaging) merge coordination**
+
+Both PRs depend on Archive status being present and touch the same HTTP/platform files (adapter/http/mod.rs, adapter/http/web.rs, platform/web/mod.rs). PR #36 must merge first, then PR #37. Both include Cargo.lock gloo-net entries (commit 541d2e9 / e06a190) and Archive test fixes.
+
 ## Direction recorded from product owner (2026-11-16)
 
 The owner wants Plaesy to be better than, and ultimately able to replace, Hermes Agent, Claude Code, Codex, Paperclip, Orca, and similar agent/coding/orchestration products. The owner explicitly permits Plaesy to use Claude Code, Codex, and comparable agent harnesses as execution backends. This establishes product direction and a provider/harness-integration permission, not an implementation claim, approved release scope, or permission to terminate existing services before replacement capability and migration are verified.
