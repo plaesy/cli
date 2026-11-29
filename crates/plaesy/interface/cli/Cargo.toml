@@ -8,6 +8,7 @@ publish = false
 description = "Antarmuka baris perintah (ADR 0003: interface/cli)."
 
 [dependencies]
+libc = { workspace = true }
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
 plaesy-adapter-runstore = { path = "../../adapter/runstore" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
@@ -17,9 +18,12 @@ plaesy-adapter-import-sql = { path = "../../adapter/import-sql" }
 plaesy-adapter-import-code-rust = { path = "../../adapter/import-code-rust" }
 plaesy-adapter-import-code-python = { path = "../../adapter/import-code-python" }
 plaesy-domain-api = { path = "../../domain/api" }
+plaesy-domain-identity = { path = "../../domain/identity" }
 rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
+plaesy-interface-http = { path = "../http" }
+axum = { workspace = true }
 plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }
 plaesy-adapter-memory = { path = "../../adapter/memory" }
@@ -42,6 +46,12 @@ tokio = { workspace = true }
 toml = { workspace = true }
 ureq = { workspace = true }
 ratatui = "0.30.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libc = { workspace = true }
 
 [dev-dependencies]
 plaesy-tasks = { path = "../../support/tasks", features = ["test-support"] }

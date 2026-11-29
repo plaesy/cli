@@ -13,7 +13,7 @@ pub fn available_bytes(path: &Path) -> std::io::Result<u64> {
 }
 
 #[cfg(unix)]
-#[allow(clippy::useless_conversion)] // statvfs field widths differ by target (u32 on some, u64 on others).
+#[allow(clippy::useless_conversion, clippy::unnecessary_fallible_conversions)] // statvfs field widths differ by target (u32 on some, u64 on others).
 fn available_bytes_impl(path: &Path) -> std::io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
 
@@ -27,8 +27,9 @@ fn available_bytes_impl(path: &Path) -> std::io::Result<u64> {
     if rc != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let blocks = u64::try_from(stats.f_bavail).unwrap_or(u64::MAX);
-    let block_size = u64::try_from(stats.f_frsize).unwrap_or(u64::MAX);
+    // `f_bavail` is u32 on some Unix targets (macOS) and u64 on others; `u64::from` is lossless for both.
+    let blocks = u64::from(stats.f_bavail);
+    let block_size = u64::from(stats.f_frsize);
     Ok(blocks.saturating_mul(block_size))
 }
 

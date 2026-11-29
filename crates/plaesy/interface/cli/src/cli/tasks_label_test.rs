@@ -8,7 +8,7 @@ use crate::tasks::{
 use std::fs;
 
 fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let tasks = tasks_dir(root.path());
     for status in STATUSES {
         fs::create_dir_all(tasks.join(status.as_str())).unwrap();
@@ -27,6 +27,10 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
             labels: vec!["keep".into()],
             assignee: None,
             milestone: None,
+            start_date: None,
+            due_date: None,
+            estimate_minutes: None,
+            time_entries: Vec::new(),
         },
     )
     .unwrap();

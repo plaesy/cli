@@ -8,10 +8,10 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Instant;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use plaesy_adapter_relay::relay::MessageStore;
 
@@ -61,13 +61,24 @@ pub fn run(args: &Args) -> CliResult {
     let db = args.path.join(".plaesy").join("relay.sqlite");
     let store = MessageStore::open(&db)?;
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, args.port)))?;
-    let token = std::env::var(TOKEN_ENV).ok().filter(|value| !value.is_empty());
+    let token = std::env::var(TOKEN_ENV)
+        .ok()
+        .filter(|value| !value.is_empty());
     eprintln!(
         "agent: listening on 127.0.0.1:{} (token {})",
         args.port,
-        if token.is_some() { "required" } else { "not set" }
+        if token.is_some() {
+            "required"
+        } else {
+            "not set"
+        }
     );
-    serve(listener, Arc::new(Mutex::new(store)), token, args.path.join(".plaesy"));
+    serve(
+        listener,
+        Arc::new(Mutex::new(store)),
+        token,
+        args.path.join(".plaesy"),
+    );
     Ok(())
 }
 
@@ -84,7 +95,12 @@ pub fn serve(
         let token = token.clone();
         let watch_dir = watch_dir.clone();
         thread::spawn(move || {
-            let _ = handle(stream, &store, token.as_deref().map(String::as_str), &watch_dir);
+            let _ = handle(
+                stream,
+                &store,
+                token.as_deref().map(String::as_str),
+                &watch_dir,
+            );
         });
     }
 }
@@ -172,33 +188,39 @@ Connection: close
     })
     .ok();
     let started = Instant::now();
+    // Compares the whole payload, not only the state, so a new question in the same state is sent.
     let mut last: Option<String> = None;
     loop {
-        let state = match store.lock() {
-            Ok(guard) => guard.task_state(sender, id),
+        let view = match store.lock() {
+            Ok(guard) => guard.task_view(sender, id),
             Err(_) => return Ok(()),
         };
-        match state {
-            Ok(Some(state)) => {
-                let name = state.as_str();
-                if last.as_deref() != Some(name) {
-                    let data = serde_json::json!({ "id": id, "from": sender, "state": name });
-                    write!(stream, "event: task
+        match view {
+            Ok(Some(view)) => {
+                let data = agent_http::task_json(id, sender, &view).to_string();
+                if last.as_deref() != Some(data.as_str()) {
+                    write!(
+                        stream,
+                        "event: task
 data: {data}
 
-")?;
+"
+                    )?;
                     stream.flush()?;
-                    last = Some(name.to_owned());
+                    last = Some(data);
                 }
-                if state.is_terminal() {
+                if view.state.is_terminal() {
                     return Ok(());
                 }
             }
             _ => {
-                write!(stream, "event: error
+                write!(
+                    stream,
+                    "event: error
 data: {{\"error\":\"no such task\"}}
 
-")?;
+"
+                )?;
                 return stream.flush();
             }
         }

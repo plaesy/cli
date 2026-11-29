@@ -10,6 +10,7 @@ pub(super) async fn dispatch(
     match command {
         Command::Config { sub: _ }
         | Command::Serve { .. }
+        | Command::Token { .. }
         | Command::Onboard { .. }
         | Command::CodeFind { .. }
         | Command::CodeAudit { .. } => {
@@ -32,7 +33,12 @@ pub(super) async fn dispatch(
                 }
                 ScheduleMode::List => {
                     for job in &jobs {
-                        println!("{}	every {}s	{:?}", job.name, job.every.num_seconds(), job.action);
+                        println!(
+                            "{}	every {}s	{:?}",
+                            job.name,
+                            job.every.num_seconds(),
+                            job.action
+                        );
                     }
                 }
                 ScheduleMode::Run => {
