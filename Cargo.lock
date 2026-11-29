@@ -5437,6 +5437,7 @@ dependencies = [
  "dioxus",
  "dioxus-shadcn",
  "dioxus-signals",
+ "gloo-net",
  "playwright-rs",
  "serde_json",
  "tokio",
