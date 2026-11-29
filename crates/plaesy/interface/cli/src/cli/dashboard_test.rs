@@ -72,6 +72,7 @@ fn count_tasks_reports_every_status_in_lifecycle_order() {
             (Status::Review, 0),
             (Status::Done, 1),
             (Status::Blocked, 1),
+            (Status::Archive, 0),
         ]
     );
 }

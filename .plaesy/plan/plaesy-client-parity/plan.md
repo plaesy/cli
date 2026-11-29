@@ -102,6 +102,10 @@ Dugaan (tidak diverifikasi di kode): fitur mobile dan remote butuh keputusan ars
 
 ## Status
 
-- S0: menunggu hasil cli-113 untuk `3ffa70e` (`235a789` dan `a1e2d80` adalah perbaikan format).
-- S1: kode selesai (Connect di inspector, tanda modul di kanvas lewat `features/flow/inspect.rs`, tes di `inspect_test.rs`). Menunggu verifikasi cli-113.
-- S2a–S11: belum dimulai. S10 dan S11 menunggu keputusan pemilik.
+- S0: Verifikasi commit yang sudah ada - **SELESAI** 
+- S1: Editor lengkap di sesi (Connect di inspector, tanda modul di kanvas) - **SELESAI** (PR #7)
+- S2a: Server dokumen - **DALAM PERENCANAAN** (backend server plan di PR #27)
+- S2b: Transport HTTP web dan simpan/muat - **SELESAI** (HTTP client async via gloo-net, server availability check)
+- S3–S9: Belum dimulai
+- S10: Desktop Dioxus - **SELESAI** (PR #19)
+- S11: Mobile scaffolding - **SELESAI** (PR #22)
