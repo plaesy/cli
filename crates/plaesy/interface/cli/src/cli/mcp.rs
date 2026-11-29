@@ -3,7 +3,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use super::{CliResult, mcp_service, memory};
+use super::{mcp_service, memory, CliResult};
 use crate::mcpserver::Server;
 
 /// Without a subcommand, keep the original project-scoped stdio behavior.
