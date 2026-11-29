@@ -97,6 +97,23 @@ fn an_interval_is_queued_once_per_period() {
 }
 
 #[test]
+fn a_failed_history_append_restores_the_due_schedule() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "inbox-check");
+    fs::create_dir(runs_for(&dir, "inbox-check")).expect("block history file");
+
+    assert!(run_due(&dir, at(10, 0)).is_err());
+    assert_eq!(load(&dir, "inbox-check").expect("load").last_run, None);
+
+    fs::remove_dir(runs_for(&dir, "inbox-check")).expect("remove history blocker");
+    let retried = run_due(&dir, at(10, 0))
+        .expect("retry pass")
+        .expect("lock free");
+    assert_eq!(retried.len(), 1, "the failed run remains due");
+}
+
+#[test]
 fn a_cron_job_is_queued_only_at_its_occurrence() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());

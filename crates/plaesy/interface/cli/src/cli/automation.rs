@@ -416,6 +416,7 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<Vec<(String, Run
             continue;
         }
         // Claim before anything else, so a later pass does not queue the same run again.
+        let previous_last_run = automation.last_run;
         automation.last_run = Some(now);
         save(dir, &automation)?;
         let run = Run {
@@ -424,7 +425,15 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<Vec<(String, Run
             role: automation.role.clone(),
             status: "queued".into(),
         };
-        append_run(dir, &automation.name, &run)?;
+        if let Err(error) = append_run(dir, &automation.name, &run) {
+            automation.last_run = previous_last_run;
+            if let Err(rollback_error) = save(dir, &automation) {
+                return Err(format!(
+                    "{error}; additionally failed to restore automation schedule: {rollback_error}"
+                ));
+            }
+            return Err(error);
+        }
         queued.push((automation.name.clone(), run));
     }
     Ok(Some(queued))
