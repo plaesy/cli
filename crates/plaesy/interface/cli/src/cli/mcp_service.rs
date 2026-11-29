@@ -4,13 +4,18 @@
 //! (`Restart=on-failure`), so watchers that depend on the memory server are available after login
 //! without a separate process manager. Linux only; other platforms return a clear error.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 type Res<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[cfg(target_os = "linux")]
 const UNIT_NAME: &str = "plaesy-memory-mcp";
+#[cfg(target_os = "linux")]
 const DEFAULT_PORT: u16 = 9123;
 
+#[cfg(target_os = "linux")]
 fn unit_path() -> Res<PathBuf> {
     let base = dirs::config_dir().ok_or("could not resolve the user configuration directory")?;
     Ok(base
@@ -19,17 +24,20 @@ fn unit_path() -> Res<PathBuf> {
         .join(format!("{UNIT_NAME}.service")))
 }
 
+#[cfg(target_os = "linux")]
 fn settings_path() -> Res<PathBuf> {
     let base = dirs::config_dir().ok_or("could not resolve the user configuration directory")?;
     Ok(base.join("plaesy").join("memory-mcp").join("settings.json"))
 }
 
+#[cfg(target_os = "linux")]
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 struct Settings {
     vault: PathBuf,
     port: u16,
 }
 
+#[cfg(target_os = "linux")]
 fn read_settings() -> Res<Option<Settings>> {
     let path = settings_path()?;
     if !path.exists() {
@@ -42,6 +50,7 @@ fn read_settings() -> Res<Option<Settings>> {
     Ok(Some(settings))
 }
 
+#[cfg(target_os = "linux")]
 fn write_settings(settings: &Settings) -> Res<()> {
     let path = settings_path()?;
     if let Some(parent) = path.parent() {
@@ -55,6 +64,7 @@ fn write_settings(settings: &Settings) -> Res<()> {
 }
 
 /// Quote one `ExecStart=` argument for systemd (double quotes, escape `\` and `"`, `%` as `%%`).
+#[cfg(target_os = "linux")]
 fn quote_systemd(arg: &str) -> String {
     let escaped = arg
         .replace('\\', "\\\\")
@@ -63,6 +73,7 @@ fn quote_systemd(arg: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+#[cfg(target_os = "linux")]
 fn render_unit(exe: &Path, vault: &Path, port: u16) -> String {
     let exec = [
         quote_systemd(&exe.to_string_lossy()),
@@ -93,6 +104,7 @@ fn render_unit(exe: &Path, vault: &Path, port: u16) -> String {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn systemctl(args: &[&str]) -> Res<String> {
     let output = std::process::Command::new("systemctl")
         .arg("--user")
@@ -231,6 +243,6 @@ pub fn uninstall() -> Res {
     Err("background memory MCP service is supported on Linux (systemd user) only".into())
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[path = "mcp_service_test.rs"]
 mod mcp_service_test;
