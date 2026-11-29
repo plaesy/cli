@@ -3,6 +3,7 @@
 
 pub mod acp;
 pub mod advisor;
+pub mod agent_auth;
 pub mod agent_http;
 pub mod agent_serve;
 pub mod agent_task;

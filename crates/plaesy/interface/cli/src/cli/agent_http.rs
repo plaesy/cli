@@ -8,9 +8,13 @@
 //! - `POST /tasks/{from}/{id}:cancel` moves the task to `canceled` when the state allows it.
 //! - `POST /tasks/{from}/{id}:input` with `{"text"}` answers a task that is `input-required`.
 //! - `GET /.well-known/agent.json` returns the Agent Card: name, description, version, capabilities, skills.
+//! - `POST /claims:next`, `GET /claims/{from}/{id}`, and `POST /claims/{from}/{id}:complete|:release|:request-input`
+//!   let the addressee of a message claim it and settle it. They exist only for an authenticated
+//!   caller (see [`Caller`]); in open mode they answer `404`.
 //!
-//! A worker asks for input through the store (`MessageStore::request_input`), which needs the lease
-//! token from a claim. No HTTP route raises `input-required`, because claims are not exposed over HTTP.
+//! The caller decides who may act: a [`Caller::Label`] may send only as its own label, and may read,
+//! cancel, or answer only the tasks it sent. Anything else answers `404` (or `403` for a send), so an
+//! identity that is not the caller's is never revealed.
 //!
 //! Replies are `(status, json body)`. Nothing here reads files or environment variables; the card's
 //! version comes from the build-time `CARGO_PKG_VERSION`.
@@ -24,29 +28,136 @@ pub const MAX_BODY_BYTES: usize = 64 * 1024;
 /// Most parts one message may carry.
 pub const MAX_PARTS: usize = 16;
 
-/// Routes one request. Returns the HTTP status and a JSON body.
+/// Label of the single client that `PLAESY_AGENT_TOKEN` authenticates.
+pub const ENV_TOKEN_LABEL: &str = "default";
+
+/// Who is calling, decided by the server before routing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// No token is configured. Identities are declared by the caller, as before, and the claim
+    /// routes are not offered.
+    Open,
+    /// An authenticated client. The label is its identity: it sends as `from = label`, and it
+    /// claims the messages addressed to `label`.
+    Label(String),
+}
+
+/// Whether `caller` may act as the sender `from`: read, cancel, or answer that sender's tasks.
+pub fn may_act_as(caller: &Caller, from: &str) -> bool {
+    match caller {
+        Caller::Open => true,
+        Caller::Label(label) => label == from,
+    }
+}
+
+/// Routes one request from an unauthenticated caller. Equivalent to [`route_as`] with `Open`.
 pub fn route(store: &mut MessageStore, method: &str, path: &str, body: &[u8]) -> (u16, String) {
+    route_as(store, &Caller::Open, method, path, body)
+}
+
+/// Routes one request for `caller`. Returns the HTTP status and a JSON body; `204` has no body.
+pub fn route_as(
+    store: &mut MessageStore,
+    caller: &Caller,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> (u16, String) {
     if body.len() > MAX_BODY_BYTES {
-        return error(413, "request body is too large");
+        return coded(413, "body_too_large", "request body is too large");
+    }
+    if let Some(rest) = path.strip_prefix("/claims") {
+        return match caller {
+            Caller::Open => not_found(),
+            Caller::Label(label) => claim_route(store, label, method, rest, body),
+        };
     }
     match (method, path) {
-        ("POST", "/message:send") => send_message(store, body),
+        ("POST", "/message:send") => send_message(store, caller, body),
         ("GET", "/.well-known/agent.json") => agent_card(),
         ("GET", _) => match parse_task_path(path) {
-            Some((sender, id)) => get_task(store, &sender, &id),
-            None => error(404, "not found"),
+            Some((sender, id)) if may_act_as(caller, &sender) => get_task(store, &sender, &id),
+            _ => not_found(),
         },
         ("POST", _) => {
             if let Some((sender, id)) = parse_action_path(path, ":cancel") {
-                cancel_task(store, &sender, &id)
+                if may_act_as(caller, &sender) {
+                    cancel_task(store, &sender, &id)
+                } else {
+                    not_found()
+                }
             } else if let Some((sender, id)) = parse_action_path(path, ":input") {
-                answer_task(store, &sender, &id, body)
+                if may_act_as(caller, &sender) {
+                    answer_task(store, &sender, &id, body)
+                } else {
+                    not_found()
+                }
             } else {
-                error(404, "not found")
+                not_found()
             }
         }
         _ => error(405, "method not allowed"),
     }
+}
+
+/// `/claims` routes for an authenticated `label`. `rest` is the path after `/claims`: `:next`,
+/// or `/{from}/{id}` with an optional settling action.
+fn claim_route(
+    store: &mut MessageStore,
+    label: &str,
+    method: &str,
+    rest: &str,
+    body: &[u8],
+) -> (u16, String) {
+    if rest == ":next" {
+        return match method {
+            "POST" => claim_next(store, label, body),
+            _ => error(405, "method not allowed"),
+        };
+    }
+    let Some(path) = rest.strip_prefix('/') else {
+        return not_found();
+    };
+    match (method, settle_action(path)) {
+        ("GET", None) => match parse_pair(path) {
+            Some((from, id)) => claim_view(store, label, &from, &id),
+            None => not_found(),
+        },
+        ("POST", Some((action, core))) => match parse_pair(core) {
+            Some((from, id)) => match action {
+                Settle::Complete => complete_claim(store, label, &from, &id, body),
+                Settle::Release => release_claim(store, label, &from, &id, body),
+                Settle::RequestInput => request_input(store, label, &from, &id, body),
+            },
+            None => not_found(),
+        },
+        _ => error(405, "method not allowed"),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Settle {
+    Complete,
+    Release,
+    RequestInput,
+}
+
+/// Splits `{core}:{action}` for the three settling actions.
+fn settle_action(path: &str) -> Option<(Settle, &str)> {
+    [
+        (":complete", Settle::Complete),
+        (":release", Settle::Release),
+        (":request-input", Settle::RequestInput),
+    ]
+    .into_iter()
+    .find_map(|(suffix, action)| path.strip_suffix(suffix).map(|core| (action, core)))
+}
+
+/// `{from}/{id}` with two non-empty segments.
+fn parse_pair(path: &str) -> Option<(String, String)> {
+    let (from, id) = path.split_once('/')?;
+    (!from.is_empty() && !id.is_empty() && !id.contains('/'))
+        .then(|| (from.to_owned(), id.to_owned()))
 }
 
 /// The Agent Card. Static except for the version. It names only what the protocol does today, and
@@ -98,7 +209,7 @@ fn agent_card() -> (u16, String) {
     (200, card.to_string())
 }
 
-fn send_message(store: &mut MessageStore, body: &[u8]) -> (u16, String) {
+fn send_message(store: &mut MessageStore, caller: &Caller, body: &[u8]) -> (u16, String) {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return error(400, "body must be JSON");
     };
@@ -110,6 +221,9 @@ fn send_message(store: &mut MessageStore, body: &[u8]) -> (u16, String) {
         Ok(body_json) => body_json,
         Err(reason) => return error(400, &reason),
     };
+    if !may_act_as(caller, &from) {
+        return coded(403, "forbidden", "from must be the label of this client");
+    }
     // One transaction opens the task and queues the message. A repeat with the same content returns
     // the task's current state, not an error.
     match store.send_task(&id, &from, &to, &body_json) {
@@ -265,17 +379,244 @@ fn parse_action_path(path: &str, action: &str) -> Option<(String, String)> {
 
 fn map_error(err: MessageError) -> (u16, String) {
     match err {
-        MessageError::TaskNotFound(_) => error(404, "no such task"),
-        MessageError::TaskTransition(message) => error(409, &message),
-        MessageError::IdempotencyConflict => error(409, "id already used with different content"),
-        MessageError::LeaseConflict => error(409, "message is not leased by this owner"),
-        MessageError::Invalid(reason) => error(400, reason),
-        _ => error(500, "storage error"),
+        MessageError::TaskNotFound(_) => coded(404, "not_found", "no such task"),
+        MessageError::TaskTransition(message) => coded(409, "task_transition", &message),
+        MessageError::IdempotencyConflict => coded(
+            409,
+            "idempotency_conflict",
+            "id already used with different content",
+        ),
+        MessageError::LeaseConflict => {
+            coded(409, "lease_conflict", "message is not leased by this owner")
+        }
+        MessageError::InvalidLease => {
+            coded(400, "invalid_lease", "lease_seconds must be 1..=86400")
+        }
+        MessageError::Invalid(reason) => coded(400, "invalid_body", reason),
+        _ => coded(500, "storage_error", "storage error"),
     }
 }
 
+/// Error reply with the code that matches the status, for routes that need no finer code.
 fn error(status: u16, message: &str) -> (u16, String) {
-    (status, json!({ "error": message }).to_string())
+    let code = match status {
+        400 => "invalid_body",
+        404 => "not_found",
+        405 => "method_not_allowed",
+        409 => "conflict",
+        413 => "body_too_large",
+        _ => "error",
+    };
+    coded(status, code, message)
+}
+
+/// Error reply with a stable, machine-readable `code` next to the human `error` text.
+fn coded(status: u16, code: &str, message: &str) -> (u16, String) {
+    (
+        status,
+        json!({ "error": message, "code": code }).to_string(),
+    )
+}
+
+/// The same answer for every resource that is missing or not addressed to this caller, so the
+/// reply never reveals whether an ID exists for someone else.
+fn not_found() -> (u16, String) {
+    coded(404, "not_found", "not found")
+}
+
+/// Text of a message body. Bodies written by `POST /message:send` are JSON with `text`; any other
+/// body is returned raw, with `body_format` telling the two apart.
+fn body_text(body: &str) -> (String, &'static str) {
+    match serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|value| value.get("text").and_then(Value::as_str).map(str::to_owned))
+    {
+        Some(text) => (text, "text"),
+        None => (body.to_owned(), "raw"),
+    }
+}
+
+/// The `lease` field of a settling request. Its absence is a malformed request.
+fn lease_field(value: &Value) -> Option<&str> {
+    value
+        .get("lease")
+        .and_then(Value::as_str)
+        .filter(|lease| !lease.is_empty())
+}
+
+fn parse_json_object(body: &[u8]) -> Result<Value, (u16, String)> {
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice::<Value>(body).map_err(|_| error(400, "body must be JSON"))
+}
+
+/// `POST /claims:next`: claims the oldest message for `label`. `204` when none is waiting.
+fn claim_next(store: &mut MessageStore, label: &str, body: &[u8]) -> (u16, String) {
+    let value = match parse_json_object(body) {
+        Ok(value) => value,
+        Err(reply) => return reply,
+    };
+    let lease_seconds = match value.get("lease_seconds") {
+        None => 300,
+        Some(raw) => match raw.as_u64() {
+            Some(seconds) => seconds,
+            None => return coded(400, "invalid_lease", "lease_seconds must be 1..=86400"),
+        },
+    };
+    match store.claim_next(label, lease_seconds) {
+        Ok(None) => (204, String::new()),
+        Ok(Some(message)) => {
+            let state = store
+                .task_state(&message.sender, &message.id)
+                .ok()
+                .flatten()
+                .map(|state| state.as_str());
+            let (text, body_format) = body_text(&message.body);
+            let input_reply = message.input_reply.clone();
+            let mut reply = json!({
+                "id": message.id,
+                "from": message.sender,
+                "text": text,
+                "body_format": body_format,
+                "attempts": message.attempts,
+                "lease": {
+                    "token": message.lease_owner,
+                    "expires_at_epoch_ms": message.lease_expiry_epoch_ms,
+                },
+                "state": state,
+            });
+            if let Some(reply_text) = input_reply {
+                reply["input_reply"] = json!(reply_text);
+            }
+            (200, reply.to_string())
+        }
+        Err(err) => map_error(err),
+    }
+}
+
+/// `GET /claims/{from}/{id}`: state of a message addressed to `label`. Carries no lease token.
+fn claim_view(store: &MessageStore, label: &str, from: &str, id: &str) -> (u16, String) {
+    let message = match store.find_for_recipient(label, from, id) {
+        Ok(Some(message)) => message,
+        Ok(None) => return not_found(),
+        Err(err) => return map_error(err),
+    };
+    let state = store
+        .task_state(from, id)
+        .ok()
+        .flatten()
+        .map(|state| state.as_str());
+    let status = serde_json::to_value(message.status).unwrap_or(Value::Null);
+    (
+        200,
+        json!({ "id": id, "from": from, "state": state, "status": status }).to_string(),
+    )
+}
+
+/// Shared checks for the three settling routes: the message must be addressed to `label`, and the
+/// `lease` field must be present. A missing message is `404` before any lease is inspected.
+fn settle_request(
+    store: &MessageStore,
+    label: &str,
+    from: &str,
+    id: &str,
+    body: &[u8],
+) -> Result<(String, Value), (u16, String)> {
+    let value = parse_json_object(body)?;
+    let Some(token) = lease_field(&value) else {
+        return Err(coded(400, "invalid_body", "lease is required"));
+    };
+    match store.find_for_recipient(label, from, id) {
+        Ok(Some(_)) => Ok((token.to_owned(), value)),
+        Ok(None) => Err(not_found()),
+        Err(err) => Err(map_error(err)),
+    }
+}
+
+fn state_of(store: &MessageStore, from: &str, id: &str) -> Option<&'static str> {
+    store
+        .task_state(from, id)
+        .ok()
+        .flatten()
+        .map(|state| state.as_str())
+}
+
+/// `POST /claims/{from}/{id}:complete`.
+fn complete_claim(
+    store: &mut MessageStore,
+    label: &str,
+    from: &str,
+    id: &str,
+    body: &[u8],
+) -> (u16, String) {
+    let token = match settle_request(store, label, from, id, body) {
+        Ok((token, _)) => token,
+        Err(reply) => return reply,
+    };
+    match store.acknowledge_claim(from, id, label, &token) {
+        Ok(true) => (
+            200,
+            json!({ "id": id, "from": from, "state": state_of(store, from, id) }).to_string(),
+        ),
+        Ok(false) => coded(409, "lease_conflict", "message is not leased by this owner"),
+        Err(err) => map_error(err),
+    }
+}
+
+/// `POST /claims/{from}/{id}:release` with an optional `error`.
+fn release_claim(
+    store: &mut MessageStore,
+    label: &str,
+    from: &str,
+    id: &str,
+    body: &[u8],
+) -> (u16, String) {
+    let (token, value) = match settle_request(store, label, from, id, body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    let error_text = value.get("error").and_then(Value::as_str).unwrap_or("");
+    match store.release_claim(from, id, label, &token, error_text) {
+        Ok(Some(status)) => {
+            let status = serde_json::to_value(status).unwrap_or(Value::Null);
+            (
+                200,
+                json!({
+                    "id": id,
+                    "status": status,
+                    "state": state_of(store, from, id),
+                })
+                .to_string(),
+            )
+        }
+        Ok(None) => coded(409, "lease_conflict", "message is not leased by this owner"),
+        Err(err) => map_error(err),
+    }
+}
+
+/// `POST /claims/{from}/{id}:request-input` with a `question`. Gives up the lease.
+fn request_input(
+    store: &mut MessageStore,
+    label: &str,
+    from: &str,
+    id: &str,
+    body: &[u8],
+) -> (u16, String) {
+    let (token, value) = match settle_request(store, label, from, id, body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    let Some(question) = value.get("question").and_then(Value::as_str) else {
+        return coded(400, "invalid_question", "question is required");
+    };
+    match store.request_input(from, id, label, &token, question) {
+        Ok(()) => (
+            200,
+            json!({ "id": id, "from": from, "state": "input-required" }).to_string(),
+        ),
+        Err(err) => map_error(err),
+    }
 }
 
 #[cfg(test)]
