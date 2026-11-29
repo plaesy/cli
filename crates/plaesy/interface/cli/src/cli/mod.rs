@@ -44,6 +44,7 @@ pub mod init;
 pub mod install;
 pub mod loop_cmd;
 pub mod mcp;
+pub mod mcp_service;
 pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
