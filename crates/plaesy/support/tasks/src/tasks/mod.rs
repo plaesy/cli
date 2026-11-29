@@ -119,16 +119,18 @@ pub enum Status {
     Review,
     Done,
     Blocked,
+    Archive,
 }
 
-/// All statuses, in lifecycle order.
-pub const STATUSES: [Status; 6] = [
+/// All statuses, in lifecycle order, including terminal archive.
+pub const STATUSES: [Status; 7] = [
     Status::Backlog,
     Status::Todo,
     Status::Doing,
     Status::Review,
     Status::Done,
     Status::Blocked,
+    Status::Archive,
 ];
 
 impl Status {
@@ -142,6 +144,7 @@ impl Status {
             Self::Review => "review",
             Self::Done => "done",
             Self::Blocked => "blocked",
+            Self::Archive => "archive",
         }
     }
 }
