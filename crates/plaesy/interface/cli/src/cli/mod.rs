@@ -51,6 +51,7 @@ pub mod projects;
 pub mod reach;
 pub mod relay;
 pub mod remote;
+pub mod server;
 pub mod sessions;
 pub mod skills;
 pub mod status;
@@ -107,6 +108,8 @@ pub enum Command {
     Gateway(gateway::Args),
     /// Agent-to-agent protocol on loopback (`plaesy agent serve`).
     Agent(agent_serve::AgentArgs),
+    /// Document API over HTTP for the web client; loopback by default (`plaesy server --help`).
+    Server(server::Args),
     /// Durable local notifications: input needed, ready to merge, merged, closed
     Notify(notify::Args),
     /// Install the plaesy CLI to a well-known bin directory
@@ -231,6 +234,7 @@ impl Command {
             Self::Remote(_) => "remote",
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
+            Self::Server(_) => "server",
             Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
@@ -294,6 +298,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Remote(args) => remote::run(&args),
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
+        Command::Server(args) => server::run(&args),
         Command::Notify(args) => notify::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
