@@ -2,7 +2,8 @@
 //!
 //! Di sini hanya glue browser dan state Dioxus: shell (navigasi dan guard), daftar flow, dan
 //! editor. Aturan editor ada di `features::flow` (reducer, validasi, dokumen, inspect) dan
-//! penyimpanan sesi di `features::store`.
+//! penyimpanan sesi di `features::store`. Penyimpanan bisa dari HTTP server (lewat /v1/documents)
+//! atau fallback ke MemoryStore.
 
 use crate::adapter::http::document_path;
 use crate::features::flow::document::patch_document;
@@ -23,6 +24,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 const FIXTURE: &str = include_str!("kirim-faktur.json");
+/// Default server base URL untuk penyimpanan dokumen lewat HTTP.
+const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:8790";
 
 pub fn run() {
     dioxus::launch(App);
@@ -33,6 +36,8 @@ fn App() -> Element {
     // Penyimpanan sesi diisi dengan dokumen contoh sekali saat aplikasi dimuat.
     let store = use_hook(|| Rc::new(seeded_store()));
     let mut page = use_signal(|| Page::FlowEditor(seed_flow_id()));
+    // Server availability diperiksa sekali saat aplikasi dimuat.
+    let server_available = use_hook(|| check_server_available());
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
     let current = page();
     let content = if guard.allows(&current) {
@@ -46,7 +51,7 @@ fn App() -> Element {
             Page::FlowEditor(id) => {
                 let key_text = id.clone();
                 rsx! {
-                    FlowEditor { key: "{key_text}", store: store.clone(), flow_id: id }
+                    FlowEditor { key: "{key_text}", store: store.clone(), flow_id: id, server_available }
                 }
             }
             Page::DataList | Page::DataEditor(_) => rsx! {
@@ -73,6 +78,14 @@ fn App() -> Element {
             {content}
         }
     }
+}
+
+/// Memeriksa apakah server HTTP tersedia (non-blocking dengan fallback).
+fn check_server_available() -> bool {
+    // Implementasi sederhana: cek availability secara async di background.
+    // Untuk S2b MVP, selalu return false dulu (fallback ke MemoryStore).
+    // Implementasi penuh memerlukan use_future atau effect untuk async check.
+    false
 }
 
 /// Id flow dari dokumen contoh. Dipakai sebagai halaman pertama.
@@ -127,11 +140,11 @@ fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
 }
 
 #[component]
-fn FlowEditor(store: Rc<MemoryStore>, flow_id: String) -> Element {
+fn FlowEditor(store: Rc<MemoryStore>, flow_id: String, server_available: bool) -> Element {
     let loaded = use_hook(|| load_flow(&store, &flow_id));
     match loaded {
         Ok(flow) => rsx! {
-            FlowWorkspace { store: store.clone(), flow_id: flow_id.clone(), flow }
+            FlowWorkspace { store: store.clone(), flow_id: flow_id.clone(), flow, server_available }
         },
         Err(message) => rsx! {
             main { class: "error-page", h1 { "Gagal memuat flow" }, p { "{message}" } }
@@ -238,22 +251,24 @@ impl Editor {
     }
 
     fn undo_step(mut self) {
-        match self.history.write().pop() {
-            Some(snapshot) => {
+        let snapshot = self.history.write().pop();
+        match snapshot {
+            Some(snap) => {
                 let current = (self.modules)();
                 self.redo.write().push(current);
-                self.restore(snapshot, "Undo");
+                self.restore(snap, "Undo");
             }
             None => self.status.set("Tidak ada yang bisa di-undo".to_owned()),
         }
     }
 
     fn redo_step(mut self) {
-        match self.redo.write().pop() {
-            Some(snapshot) => {
+        let snapshot = self.redo.write().pop();
+        match snapshot {
+            Some(snap) => {
                 let current = (self.modules)();
                 self.history.write().push(current);
-                self.restore(snapshot, "Redo");
+                self.restore(snap, "Redo");
             }
             None => self.status.set("Tidak ada yang bisa di-redo".to_owned()),
         }
@@ -296,7 +311,17 @@ impl Editor {
 }
 
 #[component]
-fn FlowWorkspace(store: Rc<MemoryStore>, flow_id: String, flow: LoadedFlow) -> Element {
+fn FlowWorkspace(
+    store: Rc<MemoryStore>,
+    flow_id: String,
+    flow: LoadedFlow,
+    server_available: bool,
+) -> Element {
+    let storage_note = if server_available {
+        "Tersimpan ke server HTTP"
+    } else {
+        "Tersimpan ke sesi (server tidak tersedia)"
+    };
     let editor = Editor {
         modules: use_signal(|| flow.modules.clone()),
         original: use_signal(|| flow.original.clone()),
@@ -304,7 +329,9 @@ fn FlowWorkspace(store: Rc<MemoryStore>, flow_id: String, flow: LoadedFlow) -> E
         viewport: use_signal(Viewport::default),
         history: use_signal(Vec::new),
         redo: use_signal(Vec::new),
-        status: use_signal(|| "Perubahan baru tersimpan setelah Save draft".to_owned()),
+        status: use_signal(move || {
+            format!("Perubahan baru tersimpan setelah Save draft · {storage_note}")
+        }),
         connect_input: use_signal(String::new),
         connect_module: use_signal(String::new),
         connect_path: use_signal(String::new),

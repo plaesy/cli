@@ -1,8 +1,13 @@
 //! Klien HTTP murni untuk rute `plaesy-interface-http`. Membangun [`Request`] dan
 //! menerjemahkan [`Response`]. Pengiriman sebenarnya dilakukan [`Transport`] milik platform.
+//!
+//! Fitur `web` aktif: modul [`web`] menyediakan async fetch-based client terpisah.
 
 use serde_json::Value;
 use std::fmt;
+
+#[cfg(feature = "web")]
+pub mod web;
 
 /// Satu permintaan HTTP yang akan dikirim.
 #[derive(Debug, Clone, PartialEq)]

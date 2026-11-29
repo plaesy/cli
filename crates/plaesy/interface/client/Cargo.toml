@@ -9,8 +9,8 @@ description = "Permukaan klien (ADR 0011): adapter HTTP/WS, router shell, dan gu
 default = []
 # Komponen rsx! yang dipakai semua platform (ADR 0011). Tanpa renderer tertentu.
 ui = ["dep:dioxus", "dep:dioxus-signals", "dep:dioxus-shadcn"]
-# Renderer web: fitur `ui` plus peluncuran dan logger browser.
-web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger"]
+# Renderer web: fitur `ui` plus peluncuran, logger browser, dan transport HTTP.
+web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net"]
 desktop = []
 mobile = []
 
@@ -22,6 +22,8 @@ dioxus = { version = "0.7", optional = true, default-features = false, features 
 dioxus-signals = { version = "0.7", optional = true }
 # shadcn/ui-style components for Dioxus (diaktifkan dengan fitur `web`).
 dioxus-shadcn = { workspace = true, optional = true }
+# HTTP transport di browser: fetch lewat gloo-net (diaktifkan dengan fitur `web`).
+gloo-net = { version = "0.6", optional = true }
 
 [[example]]
 name = "web"
