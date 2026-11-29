@@ -124,6 +124,23 @@ fn validate_label_accepts_lowercase_tokens_up_to_the_limit() {
 }
 
 #[test]
+fn validate_stored_labels_accept_legacy_uppercase_tokens_without_normalizing() {
+    for label in ["lane-A", "LANE_2", "Lane-X"] {
+        assert_eq!(validate_stored_label(label), Ok(()), "{label:?}");
+        assert!(
+            validate_label(label).is_err(),
+            "new labels remain lowercase-only"
+        );
+    }
+
+    let mut item = issue("item", None, &[]);
+    item.labels = vec!["lane-A".into(), "lane-a".into()];
+    assert_eq!(item.labels, vec!["lane-A", "lane-a"]);
+    assert!(item.has_labels(&["lane-A".into()]));
+    assert!(!item.has_labels(&["LANE-A".into()]));
+}
+
+#[test]
 fn validate_label_rejects_empty_long_spaced_and_uppercase_labels() {
     assert_eq!(validate_label(""), Err(LabelError::Empty));
 
@@ -189,6 +206,22 @@ fn has_labels_requires_every_requested_label() {
 }
 
 #[test]
+fn collection_validation_accepts_legacy_uppercase_lane_labels() {
+    let root = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let tasks = tasks_dir(root.path());
+    fs::create_dir_all(tasks.join("todo")).unwrap();
+    let folder = tasks.join("todo/item");
+    fs::create_dir_all(&folder).unwrap();
+    let mut item = issue("item", None, &[]);
+    item.labels = vec!["lane-A".into()];
+    write_metadata_unlocked(&folder, &item).unwrap();
+
+    assert!(Issue::validate_collection(&tasks).unwrap().is_empty());
+    let reread = Issue::read(&tasks, Status::Todo, "item").unwrap();
+    assert_eq!(reread.labels, vec!["lane-A"]);
+}
+
+#[test]
 fn collection_validation_reports_labels_that_break_the_rule() {
     let root = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let tasks = tasks_dir(root.path());
@@ -198,7 +231,7 @@ fn collection_validation_reports_labels_that_break_the_rule() {
     let folder = tasks.join("todo/item");
     fs::create_dir_all(&folder).unwrap();
     let mut item = issue("item", None, &[]);
-    item.labels = vec!["Bad".into(), "ok".into()];
+    item.labels = vec!["Bad label".into(), "ok".into()];
     write_metadata_unlocked(&folder, &item).unwrap();
 
     let problems = Issue::validate_collection(&tasks).unwrap();
@@ -206,7 +239,7 @@ fn collection_validation_reports_labels_that_break_the_rule() {
         problems,
         vec![format!(
             "item: invalid label: {}",
-            LabelError::InvalidCharacter("Bad".into())
+            LabelError::InvalidCharacter("Bad label".into())
         )]
     );
 }
