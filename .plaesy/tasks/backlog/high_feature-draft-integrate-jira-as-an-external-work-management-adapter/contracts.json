@@ -1,0 +1,32 @@
+{
+  "id": "high_feature-draft-integrate-jira-as-an-external-work-management-adapter",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance section",
+      "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    },
+    {
+      "id": "owner-decision-recorded",
+      "check": "Draft owner decision on scope, sync, mapping, and auth is recorded",
+      "run": "grep -q '## Owner decision (draft assumption; confirm provider details before implementation)' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    }
+  ]
+}
