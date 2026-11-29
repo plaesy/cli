@@ -9,6 +9,7 @@ pub mod agent_task;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
+pub mod automation;
 pub mod chat;
 pub mod chat_agents;
 pub mod chat_history;
@@ -43,6 +44,7 @@ pub mod install;
 pub mod loop_cmd;
 pub mod mcp;
 pub mod memory;
+pub mod notify;
 pub mod openapi_cmd;
 pub mod output;
 pub mod projects;
@@ -60,6 +62,7 @@ pub mod tasks_create;
 pub mod tasks_issue;
 pub mod tasks_label;
 pub mod tasks_run;
+pub mod tasks_time;
 pub mod tasks_validate;
 pub mod telemetry;
 pub mod trim;
@@ -107,6 +110,8 @@ pub enum Command {
     Agent(agent_serve::AgentArgs),
     /// Document API over HTTP for the web client; loopback by default (`plaesy server --help`).
     Server(server::Args),
+    /// Durable local notifications: input needed, ready to merge, merged, closed
+    Notify(notify::Args),
     /// Install the plaesy CLI to a well-known bin directory
     Install,
     /// Remove the installed plaesy binary and PATH entry while preserving user data
@@ -145,6 +150,8 @@ pub enum Command {
     Chat(chat::Args),
     /// Install and operate OS timers for persisted chat goals
     ChatSchedule(chat_schedule::Args),
+    /// List saved chat sessions one page at a time, newest first
+    ChatHistory(chat_history::Args),
     /// Generated image assets through a provider API
     Images(images::Args),
     /// Durable, acknowledged direct messaging between agents
@@ -165,6 +172,8 @@ pub enum Command {
     Onboard(memory::OnboardArgs),
     /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/done/blocked)
     Tasks(tasks::Args),
+    /// Scheduled agent prompts under .plaesy/automations/, queued by `automation run-due`
+    Automation(automation::Args),
     /// Export the task list or the delegate run summary as Markdown or CSV
     Export(export::Args),
     /// Validate a constitution, memory, Markdown, local links, or an OOXML document
@@ -199,6 +208,7 @@ impl Command {
             Self::Skills(_) => "skills",
             Self::Chat(_) => "chat",
             Self::ChatSchedule(_) => "chat-schedule",
+            Self::ChatHistory(_) => "chat-history",
             Self::Images(_) => "images",
             Self::Relay(_) => "relay",
             Self::Files(_) => "files",
@@ -206,6 +216,7 @@ impl Command {
             Self::Sessions(_) => "sessions",
             Self::Memory(_) => "memory",
             Self::Tasks(_) => "tasks",
+            Self::Automation(_) => "automation",
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
             Self::Dashboard(_) => "dashboard",
@@ -224,6 +235,7 @@ impl Command {
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
             Self::Server(_) => "server",
+            Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
         })
@@ -287,6 +299,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
         Command::Server(args) => server::run(&args),
+        Command::Notify(args) => notify::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
         Command::Repair => install::repair(),
@@ -306,6 +319,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Skills(args) => skills::run(&args),
         Command::Chat(args) => chat::run(&args),
         Command::ChatSchedule(args) => chat_schedule::run(&args),
+        Command::ChatHistory(args) => chat_history::run(&args),
         Command::Images(args) => images::run(&args),
         Command::Relay(args) => relay::run(&args),
         Command::Audit(args) => audit::run(&args),
@@ -317,6 +331,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Memory(args) => memory::run(&args),
         Command::Onboard(args) => memory::run_onboard(&args),
         Command::Tasks(args) => tasks::run(&args),
+        Command::Automation(args) => automation::run(&args),
         Command::Export(args) => export::run(&args),
         Command::Validate(args) => validate::run(&args),
         Command::Telemetry(args) => telemetry::run(&args),
