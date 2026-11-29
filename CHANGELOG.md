@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy sessions list` shows each session's git branch (the branch checked out at its project root) and its age since first report, as `branch=` and `age=`. Records written before this change show `age=-` until they are reported again. Session status is still self-reported.
 - `plaesy chat-history --page <n> --size <m>` lists the saved chat sessions one page at a time, newest first, with the turn count and first line of each. `--size` takes 1 to 100 (default 20). Nothing is sent anywhere; the files stay local.
 - `plaesy doctor` checks `git` and `tmux` on `PATH`. A missing or broken `git` fails the run; `tmux` is optional, is checked only on Unix, and never fails the run.
 - `plaesy automation` keeps scheduled agent prompts under `.plaesy/automations/`: `create` (a prompt of at most 4,096 bytes, an agent, a role, and one cron or interval schedule), `ls`, `pause`, `resume`, `rm`, and `runs`. `plaesy automation run-due` queues each enabled automation that is due, records the run before queuing so it is not queued twice, and skips when another pass holds the lock. It runs on demand, not as a daemon. Cron is evaluated in UTC, and starting the agent for a queued run is not part of this command yet.
