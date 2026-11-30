@@ -27,12 +27,12 @@ pub enum SecurityCommand {
 }
 
 #[derive(Debug, Serialize)]
-struct Finding {
-    severity: &'static str,
-    rule_id: &'static str,
-    path: String,
-    line: usize,
-    message: &'static str,
+pub struct Finding {
+    pub severity: &'static str,
+    pub rule_id: &'static str,
+    pub path: String,
+    pub line: usize,
+    pub message: &'static str,
 }
 
 pub fn run(args: &SecurityArgs) -> CliResult {
@@ -40,18 +40,44 @@ pub fn run(args: &SecurityArgs) -> CliResult {
         return super::print_group_help("security");
     };
     let root = root.clone().unwrap_or(std::env::current_dir()?);
+    let findings = scan(&root)?;
+    if *json {
+        println!("{}", serde_json::to_string_pretty(&findings)?);
+    } else if findings.is_empty() {
+        println!("No agent configuration findings.");
+    } else {
+        for f in &findings {
+            println!(
+                "{} {} {}:{}: {}",
+                f.severity.to_uppercase(),
+                f.rule_id,
+                f.path,
+                f.line,
+                f.message
+            );
+        }
+    }
+    if findings
+        .iter()
+        .any(|f| f.severity == "critical" || f.severity == "high")
+    {
+        return Err("security policy violations found".into());
+    }
+    Ok(())
+}
+
+pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     for name in [
         "AGENTS.md",
         "CLAUDE.md",
         "GEMINI.md",
         ".cursorrules",
-        " .mcp.json",
+        ".mcp.json",
         "mcp.json",
     ] {
-        let name = name.trim();
         let path = root.join(name);
-        if path.is_file() {
+        if is_regular_non_symlink(&path)? {
             files.push(path);
         }
     }
@@ -63,26 +89,19 @@ pub fn run(args: &SecurityArgs) -> CliResult {
         "agents",
         ".agents",
         "skills",
-        ".claude/agents",
-        ".claude/skills",
     ] {
-        collect(&root, &root.join(dir), &mut files, 5)?;
+        collect(&root.join(dir), &mut files, 5)?;
     }
     files.sort();
     files.dedup();
     let mut findings = Vec::new();
     for file in files {
-        let Ok(rel) = file.strip_prefix(&root) else {
-            continue;
-        };
-        let display = rel.to_string_lossy().replace('\\', "/");
-        let text = match fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
+        let rel = file.strip_prefix(root)?;
+        let display = safe_path(rel);
+        let text = fs::read_to_string(&file)?;
         let ext = file.extension().and_then(|x| x.to_str()).unwrap_or("");
-        if (ext == "json" || ext == "jsonc")
-            && serde_json::from_str::<serde_json::Value>(&text).is_err()
+        if ext == "json" && serde_json::from_str::<serde_json::Value>(&text).is_err()
+            || ext == "jsonc" && jsonc_to_json(&text).is_err()
         {
             findings.push(Finding {
                 severity: "high",
@@ -165,29 +184,101 @@ pub fn run(args: &SecurityArgs) -> CliResult {
         }
     }
     findings.sort_by(|a, b| (&a.path, a.line, a.rule_id).cmp(&(&b.path, b.line, b.rule_id)));
-    if *json {
-        println!("{}", serde_json::to_string_pretty(&findings)?);
-    } else if findings.is_empty() {
-        println!("No agent configuration findings.");
-    } else {
-        for f in &findings {
-            println!(
-                "{} {} {}:{}: {}",
-                f.severity.to_uppercase(),
-                f.rule_id,
-                f.path,
-                f.line,
-                f.message
-            );
+    Ok(findings)
+}
+
+fn is_regular_non_symlink(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.is_file() && !metadata.file_type().is_symlink()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn safe_path(path: &Path) -> String {
+    path.components()
+        .map(|component| {
+            let raw = component.as_os_str().to_string_lossy();
+            if raw.to_ascii_lowercase().contains("secret")
+                || raw.to_ascii_lowercase().contains("token")
+                || raw.to_ascii_lowercase().contains("password")
+                || raw.to_ascii_lowercase().contains("key")
+            {
+                "[redacted]".to_owned()
+            } else {
+                raw.into_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn jsonc_to_json(source: &str) -> Result<String, ()> {
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_string = true;
+                out.push(ch);
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                chars.next();
+                for comment_char in chars.by_ref() {
+                    if comment_char == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut previous = '\0';
+                let mut closed = false;
+                for comment_char in chars.by_ref() {
+                    if previous == '*' && comment_char == '/' {
+                        closed = true;
+                        break;
+                    }
+                    if comment_char == '\n' {
+                        out.push('\n');
+                    }
+                    previous = comment_char;
+                }
+                if !closed {
+                    return Err(());
+                }
+            }
+            ',' => {
+                let mut lookahead = chars.clone();
+                while lookahead.peek().is_some_and(|next| next.is_whitespace()) {
+                    lookahead.next();
+                }
+                if !matches!(lookahead.peek(), Some('}' | ']')) {
+                    out.push(ch);
+                }
+            }
+            _ => out.push(ch),
         }
     }
-    if findings
-        .iter()
-        .any(|f| f.severity == "critical" || f.severity == "high")
-    {
-        return Err("security policy violations found".into());
+    if in_string {
+        return Err(());
     }
-    Ok(())
+    serde_json::from_str::<serde_json::Value>(&out).map_err(|_| ())?;
+    Ok(out)
 }
 
 fn secret_like(line: &str) -> bool {
@@ -212,8 +303,8 @@ fn secret_like(line: &str) -> bool {
                 .any(|value| value.trim().len() >= 20)
 }
 
-fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> CliResult {
-    if depth == 0 || !dir.is_dir() {
+fn collect(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> CliResult {
+    if depth == 0 || !is_directory_non_symlink(dir)? {
         return Ok(());
     }
     for entry in fs::read_dir(dir)? {
@@ -223,7 +314,7 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Cli
             continue;
         }
         if ty.is_dir() {
-            collect(root, &entry.path(), out, depth - 1)?;
+            collect(&entry.path(), out, depth - 1)?;
         } else if ty.is_file() {
             let p = entry.path();
             let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
@@ -232,8 +323,15 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Cli
             }
         }
     }
-    let _ = root;
     Ok(())
+}
+
+fn is_directory_non_symlink(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.is_dir() && !metadata.file_type().is_symlink()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]
