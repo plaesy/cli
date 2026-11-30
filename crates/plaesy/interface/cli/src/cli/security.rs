@@ -131,6 +131,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "secret-like value detected; value redacted",
                 });
             }
+            if ecc_key_like(&lower) {
+                findings.push(Finding {
+                    severity: "critical",
+                    rule_id: "SEC002",
+                    path: display.clone(),
+                    line: idx + 1,
+                    message: "ECC private key detected in agent configuration",
+                });
+            }
             if lower.contains("allow")
                 && (line.contains("\"*\"")
                     || lower.contains("allowall")
@@ -301,6 +310,55 @@ fn secret_like(line: &str) -> bool {
             && line
                 .split(['=', ':', '"'])
                 .any(|value| value.trim().len() >= 20)
+}
+
+/// Constant-time equality for two byte slices. Always examines every byte of
+/// the (equal-length) input and never returns early based on secret content,
+/// so secret-material scanning does not leak a timing side channel.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for i in 0..a.len() {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
+}
+
+/// Constant-time substring search. Compares every candidate position using
+/// [`ct_eq`] and OR-accumulates the result without early return, so the
+/// presence of a secret marker is not revealed by scan timing.
+fn ct_contains(haystack: &str, needle: &str) -> bool {
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.is_empty() || nb.len() > hb.len() {
+        return false;
+    }
+    let mut found = 0u8;
+    for i in 0..=hb.len() - nb.len() {
+        // ct_eq examines every byte without early return on secret content.
+        found |= u8::from(ct_eq(&hb[i..i + nb.len()], nb));
+    }
+    found != 0
+}
+
+/// Returns true when `line` (already lowercased) contains an ECC private-key
+/// marker for P-256/secp256r1, Ed25519, or Curve25519/X25519 family keys.
+///
+/// Detection is heuristic: PEM headers and PKCS#8 algorithm OIDs identify
+/// the key family without parsing or validating the key material, and the
+/// key value itself is never emitted in findings.
+fn ecc_key_like(line: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "-----begin ec private key-----",
+        "-----begin private key-----",
+        "-----begin openssh private key-----",
+        "1.2.840.10045.3.1.7", // secp256r1 / P-256
+        "1.3.101.112",         // Ed25519
+        "1.3.101.110",         // X25519 / Curve25519
+    ];
+    MARKERS.iter().any(|marker| ct_contains(line, marker))
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> CliResult {

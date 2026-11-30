@@ -148,3 +148,36 @@ fn scan_reports_each_policy_rule_from_real_configuration() {
         );
     }
 }
+
+#[test]
+fn ecc_private_key_detected_as_sec002() {
+    let root = tempdir().expect("temporary project");
+    fs::create_dir(root.path().join(".claude")).expect("create settings directory");
+    let key =
+        "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIO...«redacted»\n-----END EC PRIVATE KEY-----\n";
+    fs::write(
+        root.path().join(".claude/settings.jsonc"),
+        format!("{{\n  // ECC key material\n  \"key\": \"{key}\"\n}}\n"),
+    )
+    .expect("write ECC config");
+
+    for json in [false, true] {
+        let output = run_scan(root.path(), json);
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+        let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
+        assert!(!stdout.contains("MHQCAQEEIO"));
+        assert!(!stderr.contains("MHQCAQEEIO"));
+        assert!(stdout.contains("SEC002"));
+        if json {
+            let findings: serde_json::Value = serde_json::from_str(&stdout).expect("JSON findings");
+            assert!(findings
+                .as_array()
+                .expect("array")
+                .iter()
+                .any(|finding| finding["rule_id"] == "SEC002"));
+        } else {
+            assert!(stdout.contains("ECC private key detected"));
+        }
+    }
+}
