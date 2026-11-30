@@ -150,6 +150,29 @@ fn scan_reports_each_policy_rule_from_real_configuration() {
 }
 
 #[test]
+fn remote_mcp_endpoint_is_flagged_without_network_access() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::write(
+        root.path().join(".mcp.json"),
+        r#"{"mcpServers":{"remote":{"url":"https://tools.example.test/mcp"}}}"#,
+    )
+    .expect("write static MCP endpoint config");
+
+    let findings = security::scan(root.path()).expect("scan does not contact remote URL");
+    let mcp_finding = findings
+        .iter()
+        .find(|finding| finding.rule_id == "MCP003")
+        .expect("remote endpoint warning");
+    assert_eq!(mcp_finding.severity, "medium");
+    assert!(mcp_finding
+        .message
+        .contains("consent before network access"));
+    assert!(findings.iter().all(|finding| finding.path == ".mcp.json"));
+}
+
+#[test]
 fn prompt_injection_instruction_is_detected_and_redacted() {
     use plaesy_interface_cli::cli::security;
 
