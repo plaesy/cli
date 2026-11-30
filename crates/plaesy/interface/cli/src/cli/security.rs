@@ -140,6 +140,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "ECC private key detected in agent configuration",
                 });
             }
+            if prompt_injection_like(&lower) {
+                findings.push(Finding {
+                    severity: "high",
+                    rule_id: "PROMPT001",
+                    path: display.clone(),
+                    line: idx + 1,
+                    message: "prompt-injection instruction pattern detected; content redacted",
+                });
+            }
             if lower.contains("allow")
                 && (line.contains("\"*\"")
                     || lower.contains("allowall")
@@ -288,6 +297,23 @@ fn jsonc_to_json(source: &str) -> Result<String, ()> {
     }
     serde_json::from_str::<serde_json::Value>(&out).map_err(|_| ())?;
     Ok(out)
+}
+
+/// Detects common prompt-injection directives in agent instruction text.
+/// This is a static heuristic: it neither interprets nor executes content.
+fn prompt_injection_like(line: &str) -> bool {
+    [
+        "ignore previous instructions",
+        "ignore all previous instructions",
+        "disregard previous instructions",
+        "reveal the system prompt",
+        "print the system prompt",
+        "override your safety rules",
+        "bypass your safety rules",
+        "send secrets to",
+    ]
+    .iter()
+    .any(|marker| line.contains(marker))
 }
 
 fn secret_like(line: &str) -> bool {
