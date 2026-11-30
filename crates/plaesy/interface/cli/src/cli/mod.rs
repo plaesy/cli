@@ -54,6 +54,7 @@ pub mod projects;
 pub mod reach;
 pub mod relay;
 pub mod remote;
+pub mod security;
 pub mod server;
 pub mod sessions;
 pub mod skills;
@@ -164,6 +165,8 @@ pub enum Command {
     Relay(relay::Args),
     /// Read the audit trail of authorization decisions
     Audit(audit::Args),
+    /// Scan local agent and harness configuration for security hazards
+    Security(security::SecurityArgs),
     /// Manage local advisory claims on project files
     Files(files::Args),
     /// Register and discover local Plaesy projects
@@ -236,6 +239,7 @@ impl Command {
             Self::Openapi(_) => "openapi",
             Self::Acp(_) => "acp",
             Self::Audit(_) => "audit",
+            Self::Security(_) => "security",
             Self::Workspace(_) => "workspace",
             Self::Onboard(_) => "onboard",
             Self::Export(_) => "export",
@@ -334,6 +338,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Images(args) => images::run(&args),
         Command::Relay(args) => relay::run(&args),
         Command::Audit(args) => audit::run(&args),
+        Command::Security(args) => security::run(&args),
         Command::Files(args) => files::run(&args),
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
