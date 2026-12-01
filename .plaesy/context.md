@@ -17,7 +17,7 @@ Still open:
 
 1. Real Keycloak: waiting for issuer URL, client ID, and audience from the owner.
 2. Integration of web, desktop, and mobile clients with the tenancy routes.
-3. Chat and realtime. Prototype only: `GET /v1/ws` in `crates/plaesy/interface/http/src/ws.rs` (JSON-RPC 2.0, dummy echo, bearer and Origin checks). Not mounted in `plaesy server`; no reconnect or resume; SSE for notifications not built. Protocol: `docs/platform/realtime-ws-rpc.md`.
+3. Chat and realtime. Prototype only: `GET /v1/ws` in `crates/plaesy/interface/http/src/ws.rs` (JSON-RPC 2.0, dummy echo, bearer and Origin checks). Not mounted in `plaesy server`; resume (`session.resume`, `seq`, `client_msg_id`) is in memory only; SSE for notifications not built. Protocol: `docs/platform/realtime-ws-rpc.md`.
 4. Root cause of the flaky `concurrent_workers_claim_a_task_only_once`: not found yet.
 5. Third-party accounts (chat, Slack, Telegram), audio devices, and UI on real devices: needs owner access.
 6. Multi-instance concurrency for tenancy writes (currently the whole state is rewritten per request).

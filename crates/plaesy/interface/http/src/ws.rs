@@ -6,8 +6,15 @@
 //! dengan daftar izin (`403`). Router ini tidak memakai middleware timeout HTTP karena koneksi
 //! WebSocket hidup lama.
 //!
-//! Balasan dummy: `chat.send` mengembalikan kata-kata dari `text` satu per satu sebagai
-//! notification `chat.delta`, lalu response akhir. Model tidak dipanggil.
+//! Event per thread (`chat.delta`, `chat.done`, `chat.cancelled`) diberi `seq` naik dan disimpan
+//! di [`log`]. Klien yang putus bisa menyambung lagi lalu meminta `session.resume`. Stream
+//! `chat.send` tetap berjalan walaupun koneksinya putus. `client_msg_id` membuat pengiriman
+//! ulang tidak diproses dua kali.
+//!
+//! Balasan dummy: `chat.send` mengembalikan kata-kata dari `text` satu per satu. Model tidak
+//! dipanggil.
+
+pub mod log;
 
 use crate::auth::Verifier;
 use axum::{
@@ -21,11 +28,14 @@ use axum::{
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
+use log::{Event, Limits, Logs, Outcome, Pending};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{interval_at, Instant};
 
 /// Batas ukuran satu pesan WebSocket, sama dengan batas body HTTP (64 KiB).
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
@@ -35,6 +45,12 @@ const OUTBOUND_CAPACITY: usize = 64;
 
 /// Jeda default antara dua delta `chat.delta`.
 const DEFAULT_CHUNK_DELAY: Duration = Duration::from_millis(30);
+
+/// Jarak heartbeat ping. Koneksi yang belum membalas pong sampai tik berikutnya ditutup.
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
+
+/// Panjang maksimum `client_msg_id` dalam byte.
+const MAX_CLIENT_MSG_ID_BYTES: usize = 128;
 
 /// JSON-RPC 2.0: `-32700` parse error.
 pub const ERR_PARSE: i64 = -32700;
@@ -55,6 +71,8 @@ pub struct WsApp {
     verifier: Arc<Verifier>,
     allowed_origins: Arc<[String]>,
     chunk_delay: Duration,
+    heartbeat: Duration,
+    logs: Arc<Logs>,
 }
 
 impl WsApp {
@@ -66,6 +84,8 @@ impl WsApp {
             verifier,
             allowed_origins: allowed_origins.into(),
             chunk_delay: DEFAULT_CHUNK_DELAY,
+            heartbeat: HEARTBEAT_INTERVAL,
+            logs: Arc::new(Logs::new(Limits::default())),
         }
     }
 
@@ -73,6 +93,20 @@ impl WsApp {
     #[must_use]
     pub fn with_chunk_delay(mut self, delay: Duration) -> Self {
         self.chunk_delay = delay;
+        self
+    }
+
+    /// Mengganti jarak heartbeat. Dipakai tes.
+    #[must_use]
+    pub fn with_heartbeat(mut self, interval: Duration) -> Self {
+        self.heartbeat = interval;
+        self
+    }
+
+    /// Mengganti batas buffer replay per thread. Membuat log baru yang kosong.
+    #[must_use]
+    pub fn with_buffer_limits(mut self, limits: Limits) -> Self {
+        self.logs = Arc::new(Logs::new(limits));
         self
     }
 }
@@ -131,293 +165,521 @@ fn authorize(app: &WsApp, headers: &HeaderMap) -> Result<(), Box<Response>> {
     }
 }
 
-/// Aliran `chat.send` yang sedang berjalan. Pengirim `_cancel` tidak pernah dikirim lewat; cukup
-/// dijatuhkan (saat dihapus dari peta) untuk membatalkan aliran, karena penerimanya lalu gagal.
-struct ActiveStream {
-    request_id: Value,
-    _cancel: oneshot::Sender<()>,
+/// Keluaran ke writer: teks JSON atau ping heartbeat.
+enum Outbound {
+    Text(String),
+    Ping,
 }
 
-/// Aliran aktif per koneksi, dikunci per `thread_id`.
-type Active = Arc<Mutex<HashMap<String, ActiveStream>>>;
-
-fn lock(active: &Active) -> MutexGuard<'_, HashMap<String, ActiveStream>> {
-    active.lock().unwrap_or_else(PoisonError::into_inner)
+/// Satu koneksi: pengirim keluaran dan langganan thread (satu forwarder per thread).
+struct Connection {
+    app: WsApp,
+    out: mpsc::Sender<Outbound>,
+    subs: HashMap<String, JoinHandle<()>>,
 }
 
 async fn session(socket: WebSocket, app: WsApp) {
     let (mut sink, mut stream) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::channel::<String>(OUTBOUND_CAPACITY);
+    let (out_tx, mut out_rx) = mpsc::channel::<Outbound>(OUTBOUND_CAPACITY);
     tokio::spawn(async move {
-        while let Some(line) = out_rx.recv().await {
-            if sink.send(Message::Text(line.into())).await.is_err() {
+        while let Some(item) = out_rx.recv().await {
+            let message = match item {
+                Outbound::Text(text) => Message::Text(text.into()),
+                Outbound::Ping => Message::Ping(Vec::new().into()),
+            };
+            if sink.send(message).await.is_err() {
                 break;
             }
         }
         let _ = sink.close().await;
     });
 
-    let active: Active = Arc::default();
-    let _ = out_tx
-        .send(notification(
-            "notification",
-            json!({ "message": "connected" }),
-        ))
-        .await;
+    let heartbeat = app.heartbeat;
+    let mut conn = Connection {
+        app,
+        out: out_tx,
+        subs: HashMap::new(),
+    };
+    conn.send(notification(
+        "notification",
+        json!({ "message": "connected" }),
+    ))
+    .await;
 
-    while let Some(incoming) = stream.next().await {
-        match incoming {
-            Ok(Message::Text(text)) => handle_text(text.as_str(), &app, &out_tx, &active).await,
-            Ok(Message::Binary(_)) => {
-                let _ = out_tx
-                    .send(error_line(
+    let mut ticker = interval_at(Instant::now() + heartbeat, heartbeat);
+    let mut awaiting_pong = false;
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                // Ping dari tik sebelumnya belum dibalas: koneksi dianggap mati.
+                if awaiting_pong {
+                    break;
+                }
+                awaiting_pong = true;
+                if conn.out.send(Outbound::Ping).await.is_err() {
+                    break;
+                }
+            }
+            incoming = stream.next() => match incoming {
+                Some(Ok(Message::Text(text))) => conn.handle_text(text.as_str()).await,
+                Some(Ok(Message::Binary(_))) => {
+                    conn.send(error_line(
                         Value::Null,
                         ERR_INVALID_REQUEST,
                         "binary messages are not supported",
                     ))
                     .await;
+                }
+                Some(Ok(Message::Pong(_))) => awaiting_pong = false,
+                Some(Ok(Message::Ping(_))) => {}
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
             }
-            Ok(Message::Close(_)) | Err(_) => break,
-            Ok(Message::Ping(_) | Message::Pong(_)) => {}
         }
     }
 
-    // Koneksi selesai: menjatuhkan pengirim membatalkan semua aliran yang masih berjalan.
-    lock(&active).clear();
-    drop(out_tx);
+    // Langganan dihentikan, tetapi aliran `chat.send` yang berjalan tidak dibatalkan:
+    // klien bisa menyambung lagi dan mengambil sisanya lewat `session.resume`.
+    for (_, handle) in conn.subs.drain() {
+        handle.abort();
+    }
 }
 
-/// Menangani satu pesan teks masuk: parse, validasi envelope JSON-RPC, lalu dispatch.
-async fn handle_text(text: &str, app: &WsApp, out: &mpsc::Sender<String>, active: &Active) {
-    let value: Value = match serde_json::from_str(text) {
-        Ok(value) => value,
-        Err(_) => {
-            let _ = out
-                .send(error_line(Value::Null, ERR_PARSE, "parse error"))
-                .await;
-            return;
-        }
-    };
-    let Value::Object(object) = value else {
-        let _ = out
-            .send(error_line(
+impl Connection {
+    async fn send(&self, line: String) {
+        let _ = self.out.send(Outbound::Text(line)).await;
+    }
+
+    async fn handle_text(&mut self, text: &str) {
+        let value: Value = match serde_json::from_str(text) {
+            Ok(value) => value,
+            Err(_) => {
+                self.send(error_line(Value::Null, ERR_PARSE, "parse error"))
+                    .await;
+                return;
+            }
+        };
+        let Value::Object(object) = value else {
+            self.send(error_line(
                 Value::Null,
                 ERR_INVALID_REQUEST,
                 "request must be a single JSON object (batches are not supported)",
             ))
             .await;
-        return;
-    };
+            return;
+        };
 
-    // Pesan tanpa `id` adalah notification: server tidak membalas dan tidak menjalankannya.
-    let Some(id) = object.get("id").cloned() else {
-        return;
-    };
-    if !matches!(id, Value::String(_) | Value::Number(_)) {
-        let _ = out
-            .send(error_line(
+        // Pesan tanpa `id` adalah notification: server tidak membalas dan tidak menjalankannya.
+        let Some(id) = object.get("id").cloned() else {
+            return;
+        };
+        if !matches!(id, Value::String(_) | Value::Number(_)) {
+            self.send(error_line(
                 Value::Null,
                 ERR_INVALID_REQUEST,
                 "id must be a string or a number",
             ))
             .await;
-        return;
-    }
-    if object.get("jsonrpc") != Some(&json!("2.0")) {
-        let _ = out
-            .send(error_line(
+            return;
+        }
+        if object.get("jsonrpc") != Some(&json!("2.0")) {
+            self.send(error_line(
                 id,
                 ERR_INVALID_REQUEST,
                 "jsonrpc must be \"2.0\"",
             ))
             .await;
-        return;
-    }
-    let Some(method) = object.get("method").and_then(Value::as_str) else {
-        let _ = out
-            .send(error_line(
+            return;
+        }
+        let Some(method) = object.get("method").and_then(Value::as_str) else {
+            self.send(error_line(
                 id,
                 ERR_INVALID_REQUEST,
                 "method must be a string",
             ))
             .await;
-        return;
-    };
-    let params = object.get("params").cloned().unwrap_or(Value::Null);
-
-    match method {
-        "chat.send" => start_send(id, &params, app, out, active).await,
-        "chat.cancel" => cancel(id, &params, out, active).await,
-        _ => {
-            let _ = out
-                .send(error_line(id, ERR_METHOD_NOT_FOUND, "method not found"))
-                .await;
-        }
-    }
-}
-
-async fn start_send(
-    id: Value,
-    params: &Value,
-    app: &WsApp,
-    out: &mpsc::Sender<String>,
-    active: &Active,
-) {
-    let Some(thread_id) = params
-        .get("thread_id")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-    else {
-        let _ = out
-            .send(error_line(
-                id,
-                ERR_INVALID_PARAMS,
-                "thread_id must be a non-empty string",
-            ))
-            .await;
-        return;
-    };
-    let Some(text) = params
-        .get("text")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    else {
-        let _ = out
-            .send(error_line(id, ERR_INVALID_PARAMS, "text must be a string"))
-            .await;
-        return;
-    };
-
-    let (cancel_tx, cancel_rx) = oneshot::channel();
-    let busy = {
-        let mut map = lock(active);
-        if map.contains_key(&thread_id) {
-            true
-        } else {
-            map.insert(
-                thread_id.clone(),
-                ActiveStream {
-                    request_id: id.clone(),
-                    _cancel: cancel_tx,
-                },
-            );
-            false
-        }
-    };
-    if busy {
-        let _ = out
-            .send(error_line(
-                id,
-                ERR_THREAD_BUSY,
-                "thread already has an active stream",
-            ))
-            .await;
-        return;
-    }
-
-    tokio::spawn(stream_reply(StreamJob {
-        id,
-        thread_id,
-        text,
-        delay: app.chunk_delay,
-        out: out.clone(),
-        active: Arc::clone(active),
-        cancel: cancel_rx,
-    }));
-}
-
-/// Argumen tugas streaming, dikelompokkan agar tanda tangan fungsinya tetap pendek.
-struct StreamJob {
-    id: Value,
-    thread_id: String,
-    text: String,
-    delay: Duration,
-    out: mpsc::Sender<String>,
-    active: Active,
-    cancel: oneshot::Receiver<()>,
-}
-
-/// Mengirim delta per kata, lalu response akhir. Pembatalan (atau koneksi tertutup) menggantinya
-/// dengan galat `-32800`.
-async fn stream_reply(job: StreamJob) {
-    let StreamJob {
-        id,
-        thread_id,
-        text,
-        delay,
-        out,
-        active,
-        mut cancel,
-    } = job;
-
-    let words: Vec<&str> = text.split_whitespace().collect();
-    for (index, word) in words.iter().enumerate() {
-        tokio::select! {
-            // Pengirim dijatuhkan (chat.cancel atau koneksi tutup): Err juga berarti batal.
-            _ = &mut cancel => {
-                let _ = out.send(error_line(id, ERR_CANCELLED, "request cancelled")).await;
-                return;
-            }
-            () = tokio::time::sleep(delay) => {}
-        }
-        let delta = if index == 0 {
-            (*word).to_owned()
-        } else {
-            format!(" {word}")
-        };
-        let line = notification(
-            "chat.delta",
-            json!({ "request_id": id, "thread_id": thread_id, "delta": delta }),
-        );
-        if out.send(line).await.is_err() {
-            remove_if_same(&active, &thread_id, &id);
             return;
+        };
+        let params = object.get("params").cloned().unwrap_or(Value::Null);
+
+        match method {
+            "chat.send" => self.start_send(id, &params).await,
+            "chat.cancel" => self.cancel(id, &params).await,
+            "session.resume" => self.resume(id, &params).await,
+            _ => {
+                self.send(error_line(id, ERR_METHOD_NOT_FOUND, "method not found"))
+                    .await;
+            }
         }
     }
 
-    remove_if_same(&active, &thread_id, &id);
-    let _ = out
-        .send(result_line(
-            id,
-            json!({ "thread_id": thread_id, "text": words.join(" ") }),
-        ))
-        .await;
-}
+    /// Memulai `chat.send`, atau menyambungkan permintaan duplikat ke hasil yang sudah ada.
+    async fn start_send(&mut self, id: Value, params: &Value) {
+        let (Some(thread_id), Some(client_msg_id), Some(text)) = (
+            thread_id_param(params),
+            client_msg_id_param(params),
+            params
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        ) else {
+            self.send(error_line(
+                id,
+                ERR_INVALID_PARAMS,
+                "params must include thread_id, client_msg_id (non-empty strings) and text (string)",
+            ))
+            .await;
+            return;
+        };
 
-fn remove_if_same(active: &Active, thread_id: &str, id: &Value) {
-    let mut map = lock(active);
-    if map
-        .get(thread_id)
-        .is_some_and(|stream| &stream.request_id == id)
-    {
-        map.remove(thread_id);
+        self.ensure_subscribed(&thread_id);
+
+        let (watch_tx, watch_rx) = watch::channel(None);
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let slot_rx = watch_rx.clone();
+        let cid = client_msg_id.clone();
+        let decision = self.app.logs.with_thread(&thread_id, move |log| {
+            if let Some(pending) = log.pending(&cid) {
+                return Start::Attach(pending);
+            }
+            if log.start(&cid, cancel_tx, slot_rx) {
+                Start::New
+            } else {
+                Start::Busy
+            }
+        });
+
+        match decision {
+            Start::Attach(pending) => {
+                spawn_reply(&self.out, id, pending, thread_id, client_msg_id, true);
+            }
+            Start::Busy => {
+                self.send(error_line(
+                    id,
+                    ERR_THREAD_BUSY,
+                    "thread already has an active stream",
+                ))
+                .await;
+            }
+            Start::New => {
+                let job = StreamJob {
+                    thread_id: thread_id.clone(),
+                    client_msg_id: client_msg_id.clone(),
+                    text,
+                    delay: self.app.chunk_delay,
+                    cancel: cancel_rx,
+                    done: watch_tx,
+                };
+                tokio::spawn(run_stream(Arc::clone(&self.app.logs), job));
+                spawn_reply(&self.out, id, watch_rx, thread_id, client_msg_id, false);
+            }
+        }
     }
-}
 
-async fn cancel(id: Value, params: &Value, out: &mpsc::Sender<String>, active: &Active) {
-    let Some(thread_id) = params
-        .get("thread_id")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    else {
-        let _ = out
-            .send(error_line(
+    async fn cancel(&mut self, id: Value, params: &Value) {
+        let Some(thread_id) = thread_id_param(params) else {
+            self.send(error_line(
                 id,
                 ERR_INVALID_PARAMS,
                 "thread_id must be a non-empty string",
             ))
             .await;
-        return;
-    };
-    // Menghapus entri menjatuhkan pengirim `cancel`, sehingga aliran berhenti.
-    let cancelled = lock(active).remove(thread_id).is_some();
-    let _ = out
-        .send(result_line(
+            return;
+        };
+        // Mengambil pengirim pembatal dan menjatuhkannya akan menghentikan aliran aktif.
+        let cancelled = self
+            .app
+            .logs
+            .with_thread(&thread_id, |log| log.cancel_active());
+        self.send(result_line(
             id,
             json!({ "thread_id": thread_id, "cancelled": cancelled }),
         ))
         .await;
+    }
+
+    /// `session.resume`: mengirim ulang event dengan seq > `last_seq` dari buffer, lalu melanjutkan
+    /// live. Bila `last_seq` di luar buffer, server mengirim `session.resync_required`.
+    async fn resume(&mut self, id: Value, params: &Value) {
+        let (Some(thread_id), Some(last_seq)) = (
+            thread_id_param(params),
+            params.get("last_seq").and_then(Value::as_u64),
+        ) else {
+            self.send(error_line(
+                id,
+                ERR_INVALID_PARAMS,
+                "params must include thread_id (non-empty string) and last_seq (unsigned integer)",
+            ))
+            .await;
+            return;
+        };
+
+        if let Some(handle) = self.subs.remove(&thread_id) {
+            handle.abort();
+        }
+        // Replay dan langganan diambil dalam satu kunci: tidak ada celah dan tidak ada duplikat.
+        let (live, latest, replay) = self.app.logs.with_thread(&thread_id, |log| {
+            (log.subscribe(), log.latest(), log.replay_after(last_seq))
+        });
+
+        let resync_required = replay.is_none();
+        let mut replayed = 0_usize;
+        match replay {
+            Some(events) => {
+                for event in events {
+                    replayed += 1;
+                    self.send(event.line.to_string()).await;
+                }
+            }
+            None => {
+                self.send(notification(
+                    "session.resync_required",
+                    json!({ "thread_id": thread_id, "last_seq": latest }),
+                ))
+                .await;
+            }
+        }
+
+        let handle = spawn_forwarder(
+            live,
+            self.out.clone(),
+            Arc::clone(&self.app.logs),
+            thread_id.clone(),
+        );
+        self.subs.insert(thread_id.clone(), handle);
+
+        self.send(result_line(
+            id,
+            json!({
+                "thread_id": thread_id,
+                "last_seq": latest,
+                "replayed": replayed,
+                "resync_required": resync_required,
+            }),
+        ))
+        .await;
+    }
+
+    /// Berlangganan thread dari seq terbaru bila koneksi ini belum berlangganan.
+    fn ensure_subscribed(&mut self, thread_id: &str) {
+        if self
+            .subs
+            .get(thread_id)
+            .is_some_and(|handle| !handle.is_finished())
+        {
+            return;
+        }
+        let live = self.app.logs.with_thread(thread_id, |log| log.subscribe());
+        let handle = spawn_forwarder(
+            live,
+            self.out.clone(),
+            Arc::clone(&self.app.logs),
+            thread_id.to_owned(),
+        );
+        self.subs.insert(thread_id.to_owned(), handle);
+    }
+}
+
+/// Keputusan untuk `chat.send` di bawah kunci thread.
+enum Start {
+    /// Permintaan dengan `client_msg_id` ini sudah ada: tunggu hasilnya.
+    Attach(Pending),
+    /// Permintaan baru dimulai.
+    New,
+    /// Thread sudah punya aliran lain yang berjalan.
+    Busy,
+}
+
+/// Meneruskan event dari siaran thread ke koneksi. Bila tertinggal sampai siaran terlewati,
+/// klien diberi `session.resync_required` dan langganan dihentikan.
+fn spawn_forwarder(
+    mut live: broadcast::Receiver<Event>,
+    out: mpsc::Sender<Outbound>,
+    logs: Arc<Logs>,
+    thread_id: String,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            match live.recv().await {
+                Ok(event) => {
+                    if out
+                        .send(Outbound::Text(event.line.to_string()))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let latest = logs.with_thread(&thread_id, |log| log.latest());
+                    let _ = out
+                        .send(Outbound::Text(notification(
+                            "session.resync_required",
+                            json!({ "thread_id": thread_id, "last_seq": latest }),
+                        )))
+                        .await;
+                    return;
+                }
+            }
+        }
+    })
+}
+
+/// Menunggu hasil `pending` lalu mengirim response JSON-RPC untuk `id`.
+fn spawn_reply(
+    out: &mpsc::Sender<Outbound>,
+    id: Value,
+    mut pending: Pending,
+    thread_id: String,
+    client_msg_id: String,
+    duplicate: bool,
+) {
+    let out = out.clone();
+    tokio::spawn(async move {
+        // Guard `watch::Ref` tidak boleh hidup melewati await: salin hasilnya lebih dulu.
+        let outcome: Option<Outcome> = match pending.wait_for(Option::is_some).await {
+            Ok(guard) => guard.clone(),
+            Err(_) => return,
+        };
+        let line = match outcome {
+            Some(Outcome::Done(text)) => result_line(
+                id,
+                json!({
+                    "thread_id": thread_id,
+                    "client_msg_id": client_msg_id,
+                    "text": text,
+                    "duplicate": duplicate,
+                }),
+            ),
+            Some(Outcome::Failed(code, message)) => error_line(id, code, message),
+            None => return,
+        };
+        let _ = out.send(Outbound::Text(line)).await;
+    });
+}
+
+/// Argumen tugas streaming.
+struct StreamJob {
+    thread_id: String,
+    client_msg_id: String,
+    text: String,
+    delay: Duration,
+    cancel: oneshot::Receiver<()>,
+    done: watch::Sender<Option<Outcome>>,
+}
+
+/// Menerbitkan `chat.delta` per kata, lalu `chat.done` (atau `chat.cancelled`). Berjalan
+/// independen dari koneksi: hasilnya tetap tercatat walaupun klien sudah putus.
+async fn run_stream(logs: Arc<Logs>, job: StreamJob) {
+    let StreamJob {
+        thread_id,
+        client_msg_id,
+        text,
+        delay,
+        mut cancel,
+        done,
+    } = job;
+    let limits = logs.limits();
+    let words: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+
+    let mut cancelled = false;
+    for (index, word) in words.iter().enumerate() {
+        tokio::select! {
+            // Pengirim dijatuhkan oleh chat.cancel: Err juga berarti batal.
+            _ = &mut cancel => {
+                cancelled = true;
+                break;
+            }
+            () = tokio::time::sleep(delay) => {}
+        }
+        let delta = if index == 0 {
+            word.clone()
+        } else {
+            format!(" {word}")
+        };
+        logs.with_thread(&thread_id, |log| {
+            log.publish(limits, |seq| {
+                event(
+                    "chat.delta",
+                    json!({
+                        "thread_id": thread_id,
+                        "seq": seq,
+                        "client_msg_id": client_msg_id,
+                        "delta": delta,
+                    }),
+                )
+            });
+        });
+    }
+
+    let outcome = logs.with_thread(&thread_id, |log| {
+        let outcome = if cancelled {
+            log.publish(limits, |seq| {
+                event(
+                    "chat.cancelled",
+                    json!({
+                        "thread_id": thread_id,
+                        "seq": seq,
+                        "client_msg_id": client_msg_id,
+                    }),
+                )
+            });
+            Outcome::Failed(ERR_CANCELLED, "request cancelled")
+        } else {
+            let full = words.join(" ");
+            log.publish(limits, |seq| {
+                event(
+                    "chat.done",
+                    json!({
+                        "thread_id": thread_id,
+                        "seq": seq,
+                        "client_msg_id": client_msg_id,
+                        "text": full.clone(),
+                    }),
+                )
+            });
+            Outcome::Done(full)
+        };
+        log.finish(&client_msg_id);
+        outcome
+    });
+    done.send_replace(Some(outcome));
+}
+
+/// Menghitung jeda sebelum percobaan reconnect ke-`attempt` (mulai dari 0) untuk klien.
+///
+/// Eksponensial `base * 2^attempt` dibatasi `max`, lalu dikalikan faktor dalam rentang
+/// `[0.5, 1.0]` yang diturunkan dari `jitter` (dibatasi ke `0.0..=1.0`). Klien sungguhan
+/// mengisi `jitter` dari generator acak. Tes memakai nilai tetap.
+#[must_use]
+pub fn reconnect_delay(attempt: u32, base: Duration, max: Duration, jitter: f64) -> Duration {
+    let exponential = base
+        .checked_mul(2_u32.saturating_pow(attempt.min(31)))
+        .unwrap_or(max)
+        .min(max);
+    // NaN dianggap 0 agar `mul_f64` tidak panik.
+    let jitter = if jitter.is_nan() {
+        0.0
+    } else {
+        jitter.clamp(0.0, 1.0)
+    };
+    exponential.mul_f64(0.5 + 0.5 * jitter)
+}
+
+fn thread_id_param(params: &Value) -> Option<String> {
+    params
+        .get("thread_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn client_msg_id_param(params: &Value) -> Option<String> {
+    params
+        .get("client_msg_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty() && value.len() <= MAX_CLIENT_MSG_ID_BYTES)
+        .map(str::to_owned)
 }
 
 fn result_line(id: Value, result: Value) -> String {
@@ -434,7 +696,11 @@ fn error_line(id: Value, code: i64, message: &str) -> String {
 }
 
 fn notification(method: &str, params: Value) -> String {
-    json!({ "jsonrpc": "2.0", "method": method, "params": params }).to_string()
+    event(method, params).to_string()
+}
+
+fn event(method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "method": method, "params": params })
 }
 
 #[cfg(test)]
