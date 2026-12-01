@@ -31,7 +31,7 @@ my-crate/
 - A package can have both `src/lib.rs` and `src/main.rs`. The binary then uses the library as an external crate, which tests the public API the same way users will use it.
 - `src/bin/*.rs` and `src/bin/*/main.rs` are discovered automatically. Keep binaries thin; the logic belongs in the library.
 - Integration tests in `tests/` see only the public API. Private logic is tested by unit tests inside the module.
-- Put shared test helpers in `tests/common/mod.rs` (or `tests/common/`), not in `tests/common.rs`. Otherwise Cargo treats the file as its own test crate.
+- Put shared test helpers in `tests/common/mod.rs`, not in `tests/common.rs`. Otherwise Cargo treats the file as its own test crate.
 
 ## Module files
 
@@ -157,49 +157,6 @@ Use a facade when many paths are public and must stay stable. Do not use it to h
 5. Put unit tests inline and integration tests in `tests/`.
 6. Run the scoped commands for this crate only (`cargo build -p <name> --locked`, `cargo test -p <name> --locked`, `cargo clippy -p <name> --all-targets --locked -- -D warnings`).
 7. Run the architecture or dependency test if the repository has one.
-
-## This repository (Plaesy)
-
-Verified from the tree and `Cargo.toml` on 2026-12-01. The workspace has 49 members, and every one is under `crates/plaesy/`.
-
-```text
-crates/plaesy/
-├── kernel/          shared primitives (JSON helpers)
-├── dto/             transport-neutral data types
-├── service/         application services that combine domain crates
-├── domain/          business rules, no I/O
-│   ├── api, app, data, design, flow, identity, workflow
-├── adapter/         outbound I/O and integrations
-│   ├── memory, relay, runtime, runstore, sqlite, pty, sync, http-client,
-│   │   tenancy-postgres, design-ir
-│   ├── model-ollama, model-openai-tools, model-anthropic-tools
-│   ├── import-sql, import-tasks, import-code-{rust,python,go,javascript}
-│   └── codegen-{rust,go,js,sql}
-├── interface/       inbound surfaces
-│   ├── cli, http, mcp, ws, acp
-│   └── client       visual flow editor skeleton (ADR 0011)
-├── support/         tooling: analysis, collab, common, designlint, loop,
-│                    mdlint, plugins, tasks
-├── plugin/sdk       plugin SDK
-└── plaesy/          facade package: binary src/main.rs, src/lib.rs re-exports,
-                     tests/, benches/, examples/
-```
-
-How this repository applies the rules above:
-
-- **Flat sibling crates in a nested tree.** The category folders are a grouping, not a dependency rule. Each crate is still a sibling package in the workspace.
-- **Facade.** `crates/plaesy/plaesy/src/lib.rs` re-exports modules under their old `plaesy::<module>` paths (`plaesy::cli`, `plaesy::memory`, `plaesy::tasks`). `main.rs` only parses `clap` arguments and calls `plaesy::cli::run`. New subcommand logic goes in `interface/cli`, not in the binary.
-- **Domain purity.** `domain/*` must not depend on tokio, axum, rusqlite, ureq, notify, ort, usearch, keyring, reqwest, or hyper. `tests/architecture_test.rs` enforces this. Keep it passing when adding a domain crate.
-- **Test placement.** Unit tests sit in the module file or in a sibling `*_test.rs` file (for example `interface/http/src/auth_test.rs`). Integration tests sit in the crate's `tests/`, and the binary's integration tests sit in `crates/plaesy/plaesy/tests/`. Tests that need a downloaded model skip when the model is missing.
-- **Shared versions.** Versions are declared once in the root `[workspace.dependencies]`. Members inherit them. `[workspace.lints]` sets `unsafe_op_in_unsafe_fn = "warn"` for every member.
-- **Vendored code.** `vendor/laya-decision` is a path dependency. `vendor/esaxx-rs` is patched through `[patch.crates-io]` to avoid an MSVC CRT conflict. Change vendored code only when necessary, and say so in the commit.
-- **Toolchain.** `rust-toolchain.toml` pins `1.99.1` with `rustfmt` and `clippy`. There is no `.cargo/config.toml`, `clippy.toml`, `rustfmt.toml`, or `deny.toml` at the root.
-
-Where the design records live:
-
-- Crate structure and dependency rules: `.plaesy/decisions/0003-crate-structure.md`. Client structure: `.plaesy/decisions/0011-client-structure.md`.
-- Decision log: `.plaesy/decisions.md`. Platform specs and plans: `.plaesy/spec/` and `.plaesy/plan/`.
-- Memory engine docs: `docs/features/memory/`. User-facing command docs: `docs/commands/`.
 
 ## Anti-patterns
 
