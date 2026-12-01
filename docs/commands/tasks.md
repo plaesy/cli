@@ -49,6 +49,27 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 
 Dates and time are stored in `issue.json` and are optional. Older files without these keys load unchanged and are written back without them. A start date after the due date is refused, and so is a zero estimate or a zero-length time entry. `--overdue` lists issues past their due date that are not `done`; it uses the local date when the command runs. `tasks time log` and `update-issue` take the same collection lock as the other metadata writes. Estimates and logged time are not rolled up to parents, and no Gantt or scheduling is computed.
 
+### Tasks in a vault
+
+By default the tasks are read from the repository's `<repo>/.plaesy/`. To keep them in a vault, set two keys:
+
+- `PLAESY_VAULT_ROOT`, once per machine: the environment variable, or a top-level key in `~/.plaesy/config.toml`. The environment variable wins when both are set.
+- `PLAESY_PROJECT_KEY`, once per repository: a top-level key in `<repo>/.plaesy/config.toml`.
+
+```toml
+# ~/.plaesy/config.toml
+PLAESY_VAULT_ROOT = "C:/Users/User/_"
+```
+
+```toml
+# <repo>/.plaesy/config.toml
+PLAESY_PROJECT_KEY = "plaesy-cli"
+```
+
+With both keys set, the project's `.plaesy` folder is `<PLAESY_VAULT_ROOT>/projects/<PLAESY_PROJECT_KEY>`. Its `tasks/`, `spec/`, `plan/`, `context.md`, and `analysis/` are read from there. Both values must be absolute and the key must be one folder name. If the folder does not exist, the command stops with an error that names the path it looked for. If either key is missing, the repository's `.plaesy/` is used, as before.
+
+The `tasks` commands, `dashboard`, `export`, `remote`, and `advisor triage` follow these keys. Contract commands (`tasks validate`) and the delegate config (`tasks run`) still run in the repository. Validation receipts (`.plaesy/receipts/`) stay in the repository, because they record the output of commands run there. The repository keeps its `.plaesy/config.toml`, so the project key can be read. Other commands, such as `validate`, `chat`, and the memory engine, keep using the repository's `.plaesy/`.
+
 ### Concurrent claims
 
 `tasks run` uses a persistent per-task OS advisory lock under `.claims/` while claiming tasks through `backlog → todo → doing`. The lock file is not removed or replaced. On Unix, symbolic links at either `.claims/` or an individual lock-file path are rejected. This coordinates only cooperating workers on a filesystem whose locking semantics are suitable; network/shared filesystem behavior is not verified. Old and new claim implementations must not run concurrently during an upgrade because their lock protocols do not interoperate. Keep `.claims/` writable only by trusted project users and do not remove, replace, or rename lock files: advisory locks attach to the opened file, so replacing its path can let another worker lock a different file for the same task. Process termination releases the OS lock, but interruption between lifecycle moves may leave a task in an intermediate state that needs inspection.

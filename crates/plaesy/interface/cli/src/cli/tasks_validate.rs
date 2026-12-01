@@ -6,7 +6,7 @@ use std::path::Path;
 
 use chrono::Utc;
 
-use super::common::{find_root, run_bash};
+use super::common::run_bash;
 use super::CliResult;
 use crate::checklist::{self, CommandOutput};
 use crate::loop_run::receipt;
@@ -37,8 +37,9 @@ enum NotPassed {
 /// Checks format by default; with `--run`, runs the checklists. `spec_flag` limits the search to
 /// one spec when non-empty.
 pub fn run(args: &Args, spec_flag: &str) -> CliResult {
-    let root = find_root()?;
-    let tasks_dir = tasks::tasks_dir(&root);
+    let loc = super::common::tasks_location()?;
+    let root = loc.repo_root;
+    let tasks_dir = loc.tasks_dir;
     if args.run {
         return run_checklists(args, spec_flag, &root, &tasks_dir);
     }

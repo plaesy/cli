@@ -20,6 +20,19 @@ pub fn find_root() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
     Ok(crate::tasks::find_project_root(&cwd)?)
 }
 
+/// The folders the tasks commands use for the project above the working directory. They follow
+/// `PLAESY_VAULT_ROOT` and `PLAESY_PROJECT_KEY` when both are set, and the repository's `.plaesy`
+/// otherwise (see `tasks::location`).
+///
+/// # Errors
+///
+/// The working directory cannot be read, the configured root is missing or invalid, or no
+/// project root is found.
+pub fn tasks_location() -> Result<crate::tasks::location::Location, Box<dyn std::error::Error>> {
+    let cwd = std::env::current_dir()?;
+    Ok(crate::tasks::location::locate(&cwd)?)
+}
+
 /// The bash that runs contract commands. On Windows, a bare `bash` resolves through
 /// `CreateProcess`, which searches `C:\Windows\System32` before `PATH`. That finds the WSL
 /// launcher, which runs commands in a different filesystem, so prefer Git for Windows' bash.

@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use super::common::find_root;
 use super::delegate::{chain_names, load_delegate_config};
 use super::CliResult;
 use crate::config::delegate::DelegateConfig;
@@ -47,8 +46,10 @@ pub fn run(args: &Args, spec: &str) -> CliResult {
                 .into(),
         );
     }
-    let root = find_root()?;
-    let tasks_dir = tasks::tasks_dir(&root);
+    let loc = super::common::tasks_location()?;
+    let root = loc.repo_root;
+    let plaesy_dir = loc.plaesy_dir;
+    let tasks_dir = loc.tasks_dir;
     let cfg = load_delegate_config(&root)?;
     let names = chain_names(&cfg, &args.provider, &args.chain)?;
     let timeout = crate::reach::duration::parse(&args.timeout)
@@ -69,8 +70,15 @@ pub fn run(args: &Args, spec: &str) -> CliResult {
                 let outcome = match claimed {
                     Ok(None) => return,
                     Ok(Some(file)) => {
-                        let res =
-                            run_claimed_task(&root, &tasks_dir, &file, &cfg, &names, args, timeout);
+                        let res = run_claimed_task(
+                            &root,
+                            &plaesy_dir,
+                            &file,
+                            &cfg,
+                            &names,
+                            args,
+                            timeout,
+                        );
                         ran.fetch_add(1, Ordering::SeqCst);
                         match res {
                             Ok(()) => Ok(()),
@@ -112,13 +120,14 @@ pub fn run(args: &Args, spec: &str) -> CliResult {
     Ok(())
 }
 
-fn load_topic_spec(root: &Path, topic: &str) -> Result<String, String> {
-    let path = crate::tasks::spec_doc(root, topic);
+/// Reads the topic's spec from the `.plaesy` folder, which may be a vault folder.
+fn load_topic_spec(plaesy_dir: &Path, topic: &str) -> Result<String, String> {
+    let path = crate::tasks::spec_in(plaesy_dir, topic);
     let relative = path
-        .strip_prefix(root)
+        .strip_prefix(plaesy_dir)
         .map_err(|error| format!("invalid spec path: {error}"))?;
-    let root_handle = crate::memory::fs_safety::DirHandle::open_nofollow(root)
-        .map_err(|error| format!("opening project root safely: {error}"))?;
+    let root_handle = crate::memory::fs_safety::DirHandle::open_nofollow(plaesy_dir)
+        .map_err(|error| format!("opening .plaesy folder safely: {error}"))?;
     let mut file = root_handle
         .open_file_read_relative_nofollow(relative)
         .map_err(|error| format!("reading {}: {error}", path.display()))?;
@@ -173,20 +182,21 @@ fn read_task_file(
 /// failure; a failed run is recorded on the task and does not stop the batch.
 fn run_claimed_task(
     root: &Path,
-    tasks_dir: &Path,
+    plaesy_dir: &Path,
     file: &str,
     cfg: &DelegateConfig,
     names: &[String],
     args: &Args,
     timeout: Duration,
 ) -> Result<(), String> {
-    let (task_dir, task_body, contracts_body) = load_claimed_task(tasks_dir, file)?;
-    let topic = crate::tasks::topic_of(tasks_dir, crate::tasks::Status::Doing, file)
+    let tasks_dir = crate::tasks::tasks_in(plaesy_dir);
+    let (task_dir, task_body, contracts_body) = load_claimed_task(&tasks_dir, file)?;
+    let topic = crate::tasks::topic_of(&tasks_dir, crate::tasks::Status::Doing, file)
         .ok_or_else(|| format!("{file} has no topic; tasks run requires a topic spec"))?;
-    let spec_body = load_topic_spec(root, &topic)?;
+    let spec_body = load_topic_spec(plaesy_dir, &topic)?;
     let prompt = build_task_prompt(file, &task_body, &spec_body, &contracts_body);
 
-    let usage_path = usage::usage_path(&root.join(".plaesy").join("analysis"));
+    let usage_path = usage::usage_path(&plaesy_dir.join("analysis"));
     let records = usage::read(&usage_path).map_err(|e| e.to_string())?;
 
     let getenv: delegate::providers::Getenv =
@@ -228,7 +238,7 @@ fn run_claimed_task(
 
     if let Some(err) = run_error {
         let reason = format!("delegate run failed: {err} (see {})", run_path.display());
-        tasks::block_task(tasks_dir, file, &reason).map_err(|e| e.to_string())?;
+        tasks::block_task(&tasks_dir, file, &reason).map_err(|e| e.to_string())?;
         println!("blocked   {file} — {err}");
         return Ok(());
     }

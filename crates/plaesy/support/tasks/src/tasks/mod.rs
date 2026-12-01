@@ -24,6 +24,7 @@ pub mod contracts;
 pub mod format;
 pub mod inflight;
 pub mod issue;
+pub mod location;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -94,6 +95,29 @@ pub enum TasksError {
     MissingReferences(usize),
     #[error("project root not found (.plaesy directory not found)")]
     ProjectRootNotFound,
+    #[error(
+        "vault folder for PLAESY_PROJECT_KEY {key:?} not found: looked for {path} (vault from {origin})"
+    )]
+    VaultFolderMissing {
+        path: PathBuf,
+        origin: location::VaultSource,
+        key: String,
+    },
+    #[error("{origin} must be an absolute path, got {value:?}")]
+    VaultNotAbsolute {
+        value: String,
+        origin: location::VaultSource,
+    },
+    #[error("PLAESY_PROJECT_KEY must be one folder name, got {value:?}")]
+    InvalidProjectKey { value: String },
+    #[error("{0}")]
+    ConfigRead(String),
+    #[error("PLAESY_VAULT_ROOT must be a string")]
+    VaultKeyNotString,
+    #[error("PLAESY_PROJECT_KEY must be a string")]
+    ProjectKeyNotString,
+    #[error("PLAESY_VAULT_ROOT is not valid UTF-8")]
+    VaultEnvNotUnicode,
     #[error("{context}: {source}")]
     Io {
         context: String,
@@ -239,7 +263,14 @@ pub fn find_project_root(start: &Path) -> Result<PathBuf, TasksError> {
 /// `<root>/.plaesy/tasks`, where every task of every spec lives.
 #[must_use]
 pub fn tasks_dir(project_root: &Path) -> PathBuf {
-    project_root.join(".plaesy").join("tasks")
+    tasks_in(&project_root.join(".plaesy"))
+}
+
+/// `<plaesy_dir>/tasks`. `plaesy_dir` is the `.plaesy` folder, or the folder that stands in for it
+/// when the tasks live in a vault (see [`location`]).
+#[must_use]
+pub fn tasks_in(plaesy_dir: &Path) -> PathBuf {
+    plaesy_dir.join("tasks")
 }
 
 /// Task folder names in one status, sorted. `None` when the status folder is absent.
@@ -314,31 +345,35 @@ pub fn list_tasks(tasks_dir: &Path, status: Status) -> Result<Option<Vec<String>
 /// `<root>/.plaesy/spec/<topic>/spec.md`.
 #[must_use]
 pub fn spec_doc(project_root: &Path, topic: &str) -> PathBuf {
+    spec_in(&project_root.join(".plaesy"), topic)
+}
+
+/// `<plaesy_dir>/spec/<topic>/spec.md`. An invalid topic is replaced so it stays inside the folder.
+#[must_use]
+pub fn spec_in(plaesy_dir: &Path, topic: &str) -> PathBuf {
     let topic = if validate_task_name(topic).is_ok() {
         topic
     } else {
         "__invalid_topic__"
     };
-    project_root
-        .join(".plaesy")
-        .join(SPEC_DIR)
-        .join(topic)
-        .join(SPEC_FILE)
+    plaesy_dir.join(SPEC_DIR).join(topic).join(SPEC_FILE)
 }
 
 /// `<root>/.plaesy/plan/<topic>/plan.md`.
 #[must_use]
 pub fn plan_doc(project_root: &Path, topic: &str) -> PathBuf {
+    plan_in(&project_root.join(".plaesy"), topic)
+}
+
+/// `<plaesy_dir>/plan/<topic>/plan.md`. An invalid topic is replaced so it stays inside the folder.
+#[must_use]
+pub fn plan_in(plaesy_dir: &Path, topic: &str) -> PathBuf {
     let topic = if validate_task_name(topic).is_ok() {
         topic
     } else {
         "__invalid_topic__"
     };
-    project_root
-        .join(".plaesy")
-        .join(PLAN_DIR)
-        .join(topic)
-        .join(PLAN_FILE)
+    plaesy_dir.join(PLAN_DIR).join(topic).join(PLAN_FILE)
 }
 
 /// Keeps the names that belong to `spec`. An empty spec keeps all of them.

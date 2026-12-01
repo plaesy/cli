@@ -5,7 +5,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use super::common::find_root;
 use super::output;
 use super::CliResult;
 use crate::common::git;
@@ -91,9 +90,9 @@ pub enum TasksCommand {
     Validate(super::tasks_validate::Args),
 }
 
-/// The `.plaesy/tasks` folder of the project above the working directory.
+/// The tasks folder of the project above the working directory (see `tasks_location`).
 fn tasks_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    Ok(tasks::tasks_dir(&find_root()?))
+    Ok(super::common::tasks_location()?.tasks_dir)
 }
 
 /// The spec a command acts on: `--spec`, or else the current git branch.
@@ -208,9 +207,9 @@ fn print_board(tasks_dir: &Path) -> CliResult {
 }
 
 fn sync_in_flight() -> CliResult {
-    let root = find_root()?;
-    let refs = tasks::list_all_tasks(&tasks::tasks_dir(&root))?;
-    if tasks::inflight::sync_in_flight(&root, &refs)? {
+    let loc = super::common::tasks_location()?;
+    let refs = tasks::list_all_tasks(&loc.tasks_dir)?;
+    if tasks::inflight::sync_in_flight(&loc.plaesy_dir, &refs)? {
         println!(
             "{} In-Flight Tasks written to .plaesy/context.md",
             ok_mark()
@@ -377,7 +376,13 @@ pub fn run(args: &Args) -> CliResult {
             Ok(())
         }
         TasksCommand::Check { task } => {
-            tasks::check::check_task(&tasks_dir()?, task, &mut stdout.lock())?;
+            let loc = super::common::tasks_location()?;
+            tasks::check::check_task_with_repo(
+                &loc.tasks_dir,
+                &loc.repo_root,
+                task,
+                &mut stdout.lock(),
+            )?;
             Ok(())
         }
         TasksCommand::Run(run_args) => super::tasks_run::run(run_args, &spec),
