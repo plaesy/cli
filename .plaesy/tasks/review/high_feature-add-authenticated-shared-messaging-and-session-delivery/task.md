@@ -52,4 +52,14 @@ If the selected workflow needs inter-agent communication, implement project-auth
 
 ## Progress (2026-11-19)
 
-Implemented: shared inbox with idempotent delivery, lost-ack state, offline queueing, project isolation (VS-11 to VS-14), HMAC-SHA256 envelopes with nonce, send time, and replay guard (300 s proposed window), a key source backed by the OS credential store, and JSON persistence. Transport: HTTP route on loopback with replay-safe envelopes is implemented (`src/relay/transport.rs`). Remaining: TLS termination configuration in the deployment and key rotation procedure. Status stays backlog until every acceptance criterion passes.
+At the time of this progress entry (2026-11-19), implementation included a shared inbox with idempotent delivery, lost-ack state, offline queueing, project isolation (VS-11 to VS-14), HMAC-SHA256 envelopes with nonce, send time, and replay guard (300 s proposed window), an OS credential-store-backed key source, and JSON persistence. The HTTP route was loopback-only (`src/relay/transport.rs`). TLS termination configuration and key rotation procedure remained open then; current evidence/status is recorded in the dated entry below.
+
+## Progress (2026-12-01; evidence workspace SHA `e204658e4a4091d2207e9998d414d87fb588ae13`)
+
+The focused `cargo test --locked -p plaesy-adapter-relay shared_messaging` run passed 19/19 tests in the evidence workspace. A separate authenticated two-client loopback HTTP E2E completed a provider round-trip; invalid credentials received HTTP 401 and both task states completed. `cargo build --locked -p plaesy` succeeded. These results are from the stated SHA and were not rerun on this documentation branch.
+
+Remaining acceptance gaps: deployment TLS termination/configuration; authenticated project/recipient ACL across isolated hosts; durable HTTP-service behavior after process restart; offline receiver retry end-to-end; and distinct, evidence-backed queue acceptance, runtime acceptance, and receiver acknowledgement at the deployed adapter boundary. `agent serve` remains loopback-only in the inspected implementation; the local E2E does not establish multi-host delivery. Task remains in `review`; acceptance is not complete.
+
+## Evidence provenance
+
+The 19/19 test result and E2E/build outcomes above were recorded on the evidence workspace at commit `e204658e4a4091d2207e9998d414d87fb588ae13` on 2026-12-01. They are historical evidence, not a rerun on this documentation branch or on its current base.
