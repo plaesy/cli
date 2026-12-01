@@ -133,6 +133,10 @@ Missing routes and domain contracts are part of the requested work, not a reason
 
 Contract + first runnable admin status slice and route builders implemented; auth, backend reads/tasks, and full browser integration remain.
 
+- Read-only `GET /v1/tenancy/orgs` (per-caller scope, no member lists) and its client decoder and org list on the admin page.
+- Fail-closed OIDC settings check (`PLAESY_ADMIN_OIDC_*`): missing, partial, or malformed settings show a specific state. A valid set still offers no sign-in; the code-flow, callback, and session are not implemented.
+- Members read (`GET .../members`) is not implemented. The proposed visibility rule above needs domain-owner approval first.
+
 ## Validation rerun reminder
 
 Re-run focused client tests/clippy after any follow-up edit and inspect `git diff --check` before reporting.
