@@ -124,7 +124,7 @@ Per-category checks. The other rows were not checked one by one. For the product
 
 Overall total: 697 (per row) + 1,775 + 2,259 = 4,731 `belum` rows.
 
-Mapping of the Plaesy surface. The Plaesy capability inventory is in [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 top-level CLI commands, 201 subcommand variants, 16 memory MCP tools, 4 document tools, 14 HTTP routes, 7 ACP methods, and 49 crates with 2,247 test functions. Section G there lists the mappings whose evidence was read. Sections A to F are keyword candidates only.
+Mapping of the Plaesy surface. The Plaesy capability inventory is in [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 top-level CLI commands, 201 subcommand variants, 16 memory MCP tools, 4 document tools, 14 HTTP routes, 7 ACP methods, and 49 crates with 2,247 test functions. Section G there lists the mappings whose evidence was read. Six were added in this pass (AOR-014, AOR-157, AOR-158, HLD-197, HLD-201, OPN-064). Sections A to F are keyword candidates only.
 
 ## Finding rules
 

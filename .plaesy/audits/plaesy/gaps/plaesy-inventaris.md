@@ -262,6 +262,12 @@ This list contains only matches whose evidence has been read: evidence notes in 
 | SQLite: migration on open | OPN-315, NMB-603 (sebagian); CRA-100, CRA-101 (sebagian, needs review) | `adapter/sqlite/src/sqlite_test.rs` |
 | Replica sync | NMB-331 (sebagian) | `adapter/sync/src/sync_test.rs` |
 | Notifications (client) | ORC-451 (sebagian, no test according to the agent-orchestrator notes) | `interface/client/src/state/notifications.rs` |
+| `plaesy memory remember` | HLD-197 (sebagian) | `crates/plaesy/adapter/memory/src/mcp/mcp_test.rs:348` (`remember_creates_indexed_note_and_never_overwrites`); `crates/plaesy/adapter/memory/src/cli/definitions.rs:326` (`Remember`). Notes are saved by an explicit command, not by speech or a form. |
+| `plaesy memory forget` | HLD-201 (sebagian) | `crates/plaesy/adapter/memory/src/cli/cli_test.rs:163` (`forget_requires_confirmation_and_a_structured_reason`); `crates/plaesy/adapter/memory/src/lifecycle_test.rs:44` (`forget_writes_a_synced_tombstone_and_structured_audit_without_note_content`). No "forget that ..." phrase in chat. |
+| `plaesy triage` | AOR-014 (sebagian) | `crates/plaesy/interface/cli/src/cli/triage.rs:1-2` (module doc: nothing is sent; every line goes through the redactor); `crates/plaesy/interface/cli/src/cli/triage_test.rs:42` (`a_token_in_a_note_is_redacted_before_output`). No agent drafts the report and there is no `[y/N]` confirmation. |
+| `plaesy notify` (kinds) | AOR-157 (sebagian) | `crates/plaesy/support/common/src/notify.rs:22-30` (`Kind`: input needed, merge ready, merged, closed); `crates/plaesy/support/common/src/notify_test.rs:6` (`add_then_list_keeps_all_four_kinds`) and `:80` (`store_survives_reopen_and_reads_missing_file_as_empty`). Records are added by hand; PR events do not create them. |
+| `plaesy notify` (read, clear) | AOR-158 (sebagian) | `crates/plaesy/support/common/src/notify_test.rs:24` (`mark_read_keeps_the_record`) and `:36` (`remove_one_and_all`). Marking as read is an explicit command, not something that happens when a panel opens. |
+| `plaesy export` (tasks as CSV) | OPN-064 (sebagian) | `crates/plaesy/support/common/src/export.rs:107` (`tasks_csv`); `crates/plaesy/support/common/src/export_test.rs:66` (`task_csv_header_follows_column_order`). Columns are fixed; there is no column selection and no description option. |
 
 ## H. Plaesy capabilities with no verified match (outside the audit catalogue)
 
