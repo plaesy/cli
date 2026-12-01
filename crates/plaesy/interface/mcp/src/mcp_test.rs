@@ -159,3 +159,87 @@ fn mcp_serve_writes_one_json_line_per_reply_and_reports_parse_errors() {
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[1]["error"]["code"], PARSE_ERROR);
 }
+
+#[test]
+fn mcp_bounded_line_accepts_line_exactly_at_limit() {
+    let mut input = std::io::Cursor::new(b"abcde\nxy".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("abcde".to_owned())
+    );
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("xy".to_owned())
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+#[test]
+fn mcp_bounded_line_over_limit_is_dropped_and_reading_resumes() {
+    let mut input = std::io::Cursor::new(b"abcdef\nxy\n".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::TooLong
+    );
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("xy".to_owned())
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+#[test]
+fn mcp_bounded_line_over_limit_without_newline_at_eof() {
+    let mut input = std::io::Cursor::new(b"abcdefgh".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::TooLong
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+/// Permintaan JSON-RPC yang panjangnya tepat `len` byte, dengan isian di field `pad`.
+fn padded_request(id: u64, len: usize) -> String {
+    let prefix = format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/list","pad":""#);
+    let suffix = r#""}"#;
+    format!(
+        "{prefix}{}{suffix}",
+        "x".repeat(len - prefix.len() - suffix.len())
+    )
+}
+
+/// BUG-MCP-001: baris tepat `MAX_LINE_BYTES` byte masih dilayani.
+#[test]
+fn mcp_serve_line_exactly_at_real_limit_is_served() {
+    let (_dir, store) = store();
+    let input = format!("{}\n", padded_request(1, MAX_LINE_BYTES));
+    let mut output = Vec::new();
+    serve(&store, input.as_bytes(), &mut output).unwrap();
+    let reply: Value = serde_json::from_slice(output.trim_ascii_end()).unwrap();
+    assert_eq!(reply["id"], 1);
+    assert!(reply.get("result").is_some());
+}
+
+/// BUG-MCP-001: baris satu byte di atas batas dibalas -32700 dengan id null, lalu layanan
+/// tetap membalas permintaan berikutnya.
+#[test]
+fn mcp_serve_over_limit_line_gets_parse_error_and_keeps_serving() {
+    let (_dir, store) = store();
+    let input = format!(
+        "{}\n{}\n",
+        padded_request(1, MAX_LINE_BYTES + 1),
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
+    );
+    let mut output = Vec::new();
+    serve(&store, input.as_bytes(), &mut output).unwrap();
+    let lines: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("setiap baris stdout harus JSON"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]["id"].is_null());
+    assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
+    assert_eq!(lines[1]["id"], 2);
+    assert!(lines[1].get("result").is_some());
+}
