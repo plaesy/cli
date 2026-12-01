@@ -261,7 +261,7 @@ Runtime boleh memakai jaringan jika sebuah fitur membutuhkannya. Aturan offline 
 Status: keputusan default teknis yang didelegasikan user ("keputusan enterprise-grade"), dicatat oleh orchestrator pada 2026-11-27. Setiap butir bisa dicabut pemilik. Rencana dan threat model ada di `.plaesy/plan/plaesy-backend-server/`. Slice 1 (listener) sudah mulai.
 
 - D1 (disetujui): rute tenant aditif `/v1/projects/{project}/documents/...`. Rute lama `/v1/documents/...` mati saat autentikasi aktif (slice 4). Dikoordinasikan dengan cli-125.
-- D2 (disetujui, keputusan user): token per perangkat. Hash SHA-256 di DB. OIDC ditunda.
+- D2 (diterima, keputusan pemilik 2026-12-02): token per perangkat untuk klien non-browser (CLI, perangkat), dengan hash SHA-256 di DB. OIDC untuk login admin. Penundaan OIDC dicabut per 2026-12-01 (lihat "Autentikasi dan TLS server"). Rujukan: ADR 0013.
 - D3 (disetujui): TLS dihentikan di Caddy yang sudah aktif di host (mendengarkan :80 dan :443). Caddy tidak diubah oleh repo ini tanpa persetujuan user. HSTS dikirim Caddy.
 - D4 (disetujui): cli-113 meregenerasi `Cargo.lock` per slice atas permintaan; satu commit lock per slice.
 - D5 (disetujui): WebSocket ditunda setelah slice 7.

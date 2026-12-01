@@ -13,6 +13,7 @@ Done and verified:
 - HTTPS (rustls) with `PLAESY_TLS_CERT` and `PLAESY_TLS_KEY`. Non-loopback bind without TLS is rejected.
 - Operator document: `docs/platform/server-tenancy-auth.md`.
 - Tasks in a vault: `PLAESY_VAULT_ROOT` (env, or top-level key in `~/.plaesy/config.toml`; env wins) plus `PLAESY_PROJECT_KEY` (top-level key in `<repo>/.plaesy/config.toml`) select `<vault>/projects/<key>` as the `.plaesy` folder. Without both keys the repo's `.plaesy/` is used. Code: `crates/plaesy/support/tasks/src/tasks/location.rs`; CLI wiring in `crates/plaesy/interface/cli/src/cli/common.rs::tasks_location`. Documented in `docs/commands/tasks.md`. Branch `ao/plaesy-root-vault/root`, not yet a PR.
+- Gap analysis Plaesy terhadap 14 produk audit: `.plaesy/audits/plaesy/gaps/` (revisi `aa54a183`). Status `sebagian` diverifikasi ke `crates/`, `belum` diklasifikasi per kategori. Keputusan untuk pemilik ada di `gaps/README.md`.
 
 Still open:
 

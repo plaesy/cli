@@ -21,6 +21,7 @@ pub mod check;
 pub mod claim;
 pub mod comments;
 pub mod contracts;
+pub mod format;
 pub mod inflight;
 pub mod issue;
 pub mod location;

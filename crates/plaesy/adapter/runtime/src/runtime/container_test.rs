@@ -134,13 +134,29 @@ fn bounded_runtime_container_user_must_not_be_root() {
         "1000:0",
         "",
         ":1000",
+        "00",
+        "000",
+        "+0",
+        "-0",
+        "0x0",
+        "00:1000",
+        "1000:00",
+        "1000:+0",
+        "1000:0x0",
     ] {
         let mut spec = sample_spec();
         spec.user = user.to_owned();
         let error = spec.docker_args().unwrap_err();
         assert_eq!(error.field, "user", "user {user:?} must be rejected");
     }
-    for user in ["1000", "1000:1000", "nobody", "65534:65534"] {
+    for user in [
+        "1000",
+        "1000:1000",
+        "nobody",
+        "65534:65534",
+        "0100",
+        "1000:0100",
+    ] {
         let mut spec = sample_spec();
         spec.user = user.to_owned();
         assert!(spec.docker_args().is_ok(), "user {user:?} must be accepted");

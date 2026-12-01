@@ -8,3 +8,7 @@ pub use plaesy_domain_workflow::runstore::{Recovered, RunLogError, RunSink};
 #[cfg(test)]
 #[path = "audit_test.rs"]
 mod audit_test;
+
+#[cfg(test)]
+#[path = "restore_drill_test.rs"]
+mod restore_drill_test;
