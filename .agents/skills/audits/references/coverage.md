@@ -12,9 +12,11 @@ Report the two numbers separately. Never add a per-category count into a per-lin
 
 For every product, the sum is:
 
-    unique rows = per-line checked + per-category checked + not yet checked
+```text
+unique rows = per-line checked + per-category checked + not yet checked
+```
 
-and each term is stated. If a term is zero, write zero.
+Each term is stated. If a term is zero, write zero.
 
 ## Counting rows
 
