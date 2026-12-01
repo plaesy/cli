@@ -156,11 +156,13 @@ Contract + first runnable admin status slice and route builders implemented; aut
 - Implemented in `interface/http/src/bff.rs`, with tests against a fake issuer and test keys (`bff_test.rs`). These tests do not show that a real login works.
 - Not implemented: the token-endpoint HTTP adapter (`TokenEndpoint`), OIDC discovery, and the production wiring in `interface/cli/src/cli/server.rs` (which sets `bff: None`).
 - Sessions are in process memory. A restart or a second instance logs everyone out or fails to recognize sessions.
-- **Code not yet aligned with the 2026-12-02 decision** (no production exposure: `server.rs` sets `bff: None`, so cookie auth is inactive):
-  - `bff.rs` uses the cookie name `plaesy_session` with `SameSite=Lax`, and `Secure` only for https. It must change to `__Host-plaesy_session`, `SameSite=Strict`, and `Secure` always.
-  - `tenancy.rs` `actor()` accepts the session cookie. The tenancy routes must not accept it once they are served on the API host. The decision requires that the API reject cookie authentication.
-  - The BFF forwards requests to the API. Nothing implements that yet. The access token must be kept server-side and sent as a bearer token. Which token is forwarded (an access token with audience `plaesy-api`, which needs a Keycloak audience mapping) is not decided.
-  - Split the deployment: the API and MCP hosts must run without the BFF routes, or the BFF routes must be refused on those hosts. Not decided.
+- **Aligned with the 2026-12-02 decision in code** (`server.rs` still sets `bff: None`, so none of this is live):
+  - The session cookie is `__Host-plaesy_session`, with `Path=/`, `Secure`, `HttpOnly`, `SameSite=Strict`, and no `Domain` (`bff.rs`, commit `d86543f7`).
+  - API routes accept only `Authorization: Bearer`. A cookie alone gets `401` with `WWW-Authenticate` (`tenancy.rs` `actor()`, commit `390e7f2a`). The CSRF guard wraps only the BFF routes. `/auth/logout` still needs the `X-Plaesy-Csrf` header.
+  - The MCP endpoint is not in this crate; no cookie is read in any other crate, so there was nothing to remove there.
+- **Still open, not decided by the owner:**
+  - Token forwarding: the BFF must forward requests to the API. Nothing implements that yet. Which token is forwarded (an access token with audience `plaesy-api`, which needs a Keycloak audience mapping) is not decided.
+  - Host separation: nothing stops the BFF routes from being reached on the `api.` or `mcp.` hosts. Whether the deployment must refuse `/auth/*` on those hosts is not decided.
 
 ### Values the owner must fill
 
