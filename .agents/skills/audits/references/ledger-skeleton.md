@@ -1,6 +1,6 @@
 # Ledger skeleton (`<product>/README.md`)
 
-Copy this into `<audit-root>/<product>/README.md` and fill every section. Delete a placeholder only when the section truly does not apply, and say so in that section. Keep the file in English.
+Copy this into `<audits-root>/<product>/README.md` and fill every section. Delete a placeholder only when the section truly does not apply, and say so in that section. Keep the file in English.
 
 ```markdown
 # <Product> capability ledger

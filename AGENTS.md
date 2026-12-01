@@ -17,8 +17,11 @@ See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learnin
 
 ## Product audits and gap analysis
 
-- Gap analysis of Plaesy against the 14 audited products: `.plaesy/audits/plaesy/gaps/` (start with `README.md`, one file per product).
-- Per-product audits (ledger `README.md` and inventory `features/README.md`): `.plaesy/audits/<produk>/`. Index: `.plaesy/audits.md`.
+- Audit location for this project: the Plaesy vault at `projects/plaesy-cli/audits/` (not in this git tree). Index: `projects/plaesy-cli/audits.md`. This is the `<audits-root>` of the `audits` skill.
+- Gap analysis of Plaesy against the 14 audited products: `projects/plaesy-cli/audits/plaesy/gaps/` (start with `README.md`, one file per product).
+- Per-product audits (ledger `README.md` and inventory `features/README.md`): `projects/plaesy-cli/audits/<produk>/`.
+- Existing Indonesian inventories in this project use the column `Status di plaesy` (the `<subject>` name filled in).
+- Markdown lint for audit files: `plaesy validate markdown <files> --no-baseline`.
 
 ## Commands
 

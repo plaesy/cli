@@ -2,9 +2,9 @@
 
 A feature inventory is the index of one product's testable behaviors, with each behavior's status against the subject project. Start a new file from `features-skeleton.md`. Keep the column names listed below exactly as they are, because tools read them.
 
-In the column names, `<subject>` is the subject's folder name. In this repository the status column reads `Status in plaesy`.
+In the column names, `<subject>` is the subject's folder name, so the status column reads `Status in <subject>` with that name filled in.
 
-Existing product files were written in Indonesian and keep their column names: `Fitur (perilaku yang bisa diuji)`, `Sumber`, `Kategori`, and `Status di plaesy`. Those names mean the same as the English names below. Do not rename them in existing files unless the owner asks.
+Existing product files may be written in another language and keep their column names. For example, Indonesian files use `Fitur (perilaku yang bisa diuji)`, `Sumber`, `Kategori`, and `Status di <subject>`. Those names mean the same as the English names below. Do not rename them in existing files unless the owner asks.
 
 ## Header
 

@@ -1,8 +1,8 @@
 # Layout
 
 ```text
-<audit-root>.md          index of all audits (beside the folder, not inside it)
-<audit-root>/
+<audits-root>.md          index of all audits (beside the folder, not inside it)
+<audits-root>/
   <product>/
     README.md            capability ledger: identity, evidence boundary, leaves, subject crosswalk
     features/
@@ -12,7 +12,7 @@
   cross-product/         analysis across products, not tied to one product
 ```
 
-Example: in the repository where this skill was first used, `<audit-root>` is `C:/Users/User/_/projects/plaesy-cli/audits/` (vault path; relative to the vault root it is `projects/plaesy-cli/audits/`), the index is `projects/plaesy-cli/audits.md`, and `<subject>` is `plaesy`. The audit root lives in the Plaesy vault, not in the git tree, so audit files are not committed to the repository.
+Example: if the project sets `<audits-root>` to `docs/audits/`, its index is `docs/audits.md` and `<subject>` is the project's folder name. The project decides where `<audits-root>` is; see "Where audits live" in `SKILL.md`.
 
 - A product folder may hold only one of the two main files when that is all the audit has so far. Ledger-only and inventory-only products are both valid.
 - New files start from `ledger-skeleton.md` and `features-skeleton.md` in this folder. The skeletons are copies, not templates to keep in sync; edit the copy in the product folder.

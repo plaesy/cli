@@ -1,6 +1,6 @@
 # Gap skeleton (`<subject>/gaps/`)
 
-Copy these templates into `<audit-root>/<subject>/gaps/` and fill every section. The rules are in `gaps.md`. Column names are fixed. Keep them exactly as written, because the tables are read by name.
+Copy these templates into `<audits-root>/<subject>/gaps/` and fill every section. The rules are in `gaps.md`. Column names are fixed. Keep them exactly as written, because the tables are read by name.
 
 Four files are needed: `README.md` (the index) and one file for each finding type: `bugs.md` (BUG), `missing-features.md` (FTR), and `ux.md` (UX).
 

@@ -1,6 +1,6 @@
 # Feature inventory skeleton (`<product>/features/README.md`)
 
-Copy this into `<audit-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written. Replace `<subject>` in the last column with the subject's folder name.
+Copy this into `<audits-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written. Replace `<subject>` in the last column with the subject's folder name.
 
 ```markdown
 # <Product>: feature inventory

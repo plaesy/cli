@@ -11,8 +11,11 @@ Audits record what an incumbent product does, backed by evidence, and how the su
 
 - **Subject**: the project the audit compares against, and whose gaps it finds. Its folder name is `<subject>`. Its source tree is `<source>`, for example `crates/` or `src/`.
 - **Product**: an incumbent product that is audited. Its folder name is `<product>`.
-- **Audit root**: the folder that holds all audits. It is `<audit-root>`, for example `C:/Users/User/_/projects/plaesy-cli/audits/` (vault path; relative to the vault root, `projects/plaesy-cli/audits/`) or `docs/audits/`, and it sits beside the audits index `<audit-root>.md` or inside the repository as the project chooses.
-- **Location**: for this repository the audit root is in the Plaesy vault at `projects/plaesy-cli/audits/`, and the index is `projects/plaesy-cli/audits.md`. Audits are not stored in the git tree. Do not copy them into `.plaesy/` or any other repository folder.
+- **Audits root**: the folder that holds all audits of one project. It is `<audits-root>`, and the audits index `<audits-root>.md` sits beside it. The project sets its location; see "Where audits live".
+
+## Where audits live
+
+The project sets the location of `<audits-root>` and of its index `<audits-root>.md`, not this skill. Read the location from the project's `AGENTS.md` or other project configuration. If the project names no location, create `docs/audits/` in the repository and record that choice in the project's `AGENTS.md`. Do not copy one project's location, names, or commands into this skill.
 
 ## Layout
 
@@ -73,5 +76,5 @@ Findings about the subject project itself: `bugs.md` (BUG), `missing-features.md
 - **Severity.** Every gap row has a severity from 0 to 4, computed from impact and frequency. Where assessors differ, the higher value is used unless a reason is written in the row.
 - **Evidence.** Every `sebagian` and `ada` feature row has an evidence note naming the module path and the test. Every gap row has an evidence label and a path or test in its `Evidence` or `Location` cell.
 - **Links.** Links resolve from the file's own location. The gap README links to `bugs.md`, `missing-features.md`, and `ux.md`, and each link resolves. Links from this skill to its references resolve. Relative links that point outside the audit root are noted, not silently changed.
-- **Lint.** Markdown in every changed file passes the project's Markdown lint. In this repository that is `plaesy validate markdown <files> --no-baseline`. Check the exit code, not only the last line of output.
+- **Lint.** Markdown in every changed file passes the project's Markdown lint, using the command the project names. Check the exit code, not only the last line of output.
 - **Index.** The audits index lists the product and its files.
