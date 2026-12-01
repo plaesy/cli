@@ -1,44 +1,44 @@
-# Bug di Plaesy: pelanggaran kontrak atau invarian
+# Bugs in Plaesy: violations of contracts or invariants
 
-Berkas ini mencatat perilaku yang melanggar kontrak, invarian, atau konvensi yang tertulis di kode atau di AGENTS.md.
+This file records behaviour that violates a contract, an invariant, or a convention written in the code or in AGENTS.md.
 
-Revisi kode yang ditinjau: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (`crates/` tidak berubah sejak itu). Tanggal: 2026-12-01.
+Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (`crates/` has not changed since then). Date: 2026-12-01.
 
-**ID.** `<JENIS>-<AREA>-NNN`, dengan NNN tiga digit mulai 001 per area. ID tidak pernah dipakai ulang. AREA adalah area modul Plaesy: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Pelanggaran dan observasi.** Setiap baris tabel adalah pelanggaran: ada prinsip, kontrak, atau aturan yang dilanggar. Observasi tidak melanggar prinsip, hanya dicatat di bagian akhir, dan tidak masuk tabel.
+**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Skala severitas, 0 sampai 4.** Dihitung dari dampak dan frekuensi.
+**Severity scale, 0 to 4.** Derived from impact and frequency.
 
-- 0: tidak ada masalah.
-- 1: kecil. Ketidaknyamanan atau kasus jarang, dan ada jalan keluar.
-- 2: sedang. Alur salah atau terblokir, atau dampak pada data yang bisa dipulihkan, dan jalan keluarnya tidak jelas.
-- 3: serius. Hasil salah atau paparan keamanan pada kondisi yang wajar, atau kehilangan data pada alur normal.
-- 4: katastrof. Kehilangan data atau kompromi keamanan pada konfigurasi default tanpa tindakan pengguna.
+- 0: no problem.
+- 1: small. An inconvenience or a rare case, and there is a workaround.
+- 2: moderate. A flow is wrong or blocked, or data impact that can be recovered, and the workaround is unclear.
+- 3: serious. Wrong results or a security exposure under a normal condition, or data loss on a normal flow.
+- 4: catastrophic. Data loss or security compromise under the default configuration without user action.
 
-Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat. Penilaian saat ini dibuat oleh satu penilai dan belum ditinjau ulang.
+If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Label bukti.** `documented` (dokumen atau komentar `///`), `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-read` (assertion tes dibaca), `test-executed` (tes dijalankan dengan perintah scoped).
+**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, atau `won't-fix`.
+**Status.** `open`, `fixed`, or `won't-fix`.
 
-| ID | Lokasi | Kondisi pemicu | Prinsip atau aturan yang dilanggar | Severitas | Bukti | Status | Rekomendasi |
+| ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
-| BUG-CHAT-001 | `crates/plaesy/interface/cli/src/cli/chat_tools.rs:457-464` (`web_fetch`), `crates/plaesy/support/common/src/chat_webhook.rs:76` | Flag `--tools --web` aktif. Model memanggil `web_fetch` pada URL `https` publik yang redirect ke `http://127.0.0.1/...` atau alamat privat. | Invarian: URL dicek (`https` untuk host mana pun, `http` hanya loopback). Aturan webhook: implementasi tidak mengikuti redirect. Pemeriksaan hanya sekali di awal, lalu `ureq` mengikuti redirect secara default. | 3 | source-reviewed (perilaku default `ureq` 3 belum diuji) | open | Matikan redirect pada agen `ureq`, atau validasi setiap hop. Tambah tes dengan server loopback yang redirect ke alamat non-loopback. |
-| BUG-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:347-349` (`is_job_due`), `:413-421` (loop `run_due`) | Satu berkas automation berisi cron yang tidak bisa di-parse, misalnya karena diedit tangan atau parser berubah. `create` memvalidasi cron (`:187`), jadi ini hanya lewat edit. | Invarian: satu definisi rusak tidak menghentikan automation lain. `run_due` memakai `?` di dalam loop. | 2 | source-reviewed | open | Tangkap error per automation, catat namanya, lalu lanjutkan ke automation berikutnya. |
-| BUG-AUTOMATION-002 | `crates/plaesy/interface/cli/src/cli/automation.rs:406-439` (`run_due`), pemanggil `:514` | `save` atau `append_run` gagal pada automation kedua. Automation pertama sudah tercatat dan `last_run`-nya sudah tersimpan. | Invarian: run yang sudah tercatat harus terlihat oleh pengguna. `run_due` mengembalikan `Err` tanpa daftar hasil parsial. | 1 | source-reviewed | open | Kembalikan hasil parsial bersama error, atau cetak hasil sebelum error. |
-| BUG-AUTOMATION-003 | `crates/plaesy/interface/cli/src/cli/automation.rs:32` (`LOCK_MAX_AGE` 24 jam), `:360-395` (`PassLock`) | Proses `run-due` dihentikan paksa (SIGKILL atau terminasi) saat pass berjalan. `Drop` tidak berjalan dan `.run-due.lock` tertinggal. | Invarian: kunci tidak boleh memblokir penjadwalan lebih lama dari yang wajar. Batas 24 jam membuat penjadwalan diam selama satu hari. | 2 | source-reviewed | open | Simpan PID dan cek apakah proses masih hidup, atau pakai kunci OS yang otomatis lepas saat proses mati. |
-| BUG-MEM-001 | `crates/plaesy/adapter/memory/src/cli/dispatch.rs:73,271`, `crates/plaesy/adapter/memory/src/config/mcp.rs:36` | `hygiene --strict` gagal, atau nama aplikasi di `mcp` tidak dikenal. | Konvensi AGENTS.md: kode library mengembalikan error bertipe (`thiserror`), tidak keluar dari proses. `std::process::exit` di kode adapter melewatkan destruktor dan tidak bisa diuji sebagai fungsi. | 1 | source-reviewed | open | Kembalikan error ke `interface/cli`. Hanya `main` atau lapisan CLI yang boleh memanggil `exit`. |
+| BUG-CHAT-001 | `crates/plaesy/interface/cli/src/cli/chat_tools.rs:457-464` (`web_fetch`), `crates/plaesy/support/common/src/chat_webhook.rs:76` | The `--tools --web` flag is on. The model calls `web_fetch` on a public `https` URL that redirects to `http://127.0.0.1/...` or to a private address. | Invariant: the URL is checked (`https` for any host, `http` only for loopback). Webhook rule: the implementation does not follow redirects. The check runs only once at the start, and `ureq` follows redirects by default. | 3 | source-reviewed (the default behaviour of `ureq` 3 has not been tested) | open | Turn off redirects on the `ureq` agent, or validate every hop. Add a test with a loopback server that redirects to a non-loopback address. |
+| BUG-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:347-349` (`is_job_due`), `:413-421` (`run_due` loop) | One automation file contains a cron expression that cannot be parsed, for example because it was edited by hand or the parser changed. `create` validates the cron (`:187`), so this happens only through an edit. | Invariant: one broken definition does not stop other automations. `run_due` uses `?` inside the loop. | 2 | source-reviewed | open | Catch the error per automation, record its name, and continue with the next automation. |
+| BUG-AUTOMATION-002 | `crates/plaesy/interface/cli/src/cli/automation.rs:406-439` (`run_due`), caller `:514` | `save` or `append_run` fails on the second automation. The first automation is already recorded and its `last_run` is already saved. | Invariant: runs that were already recorded must be visible to the user. `run_due` returns `Err` without a partial result list. | 1 | source-reviewed | open | Return the partial results together with the error, or print the results before the error. |
+| BUG-AUTOMATION-003 | `crates/plaesy/interface/cli/src/cli/automation.rs:32` (`LOCK_MAX_AGE` 24 hours), `:360-395` (`PassLock`) | The `run-due` process is killed (SIGKILL or forced termination) while a pass is running. `Drop` does not run and `.run-due.lock` is left behind. | Invariant: the lock must not block scheduling longer than is reasonable. The 24-hour limit silences scheduling for a whole day. | 2 | source-reviewed | open | Store the PID and check whether the process is still alive, or use an OS lock that is released automatically when the process dies. |
+| BUG-MEM-001 | `crates/plaesy/adapter/memory/src/cli/dispatch.rs:73,271`, `crates/plaesy/adapter/memory/src/config/mcp.rs:36` | `hygiene --strict` fails, or the app name in `mcp` is unknown. | AGENTS.md convention: library code returns typed errors (`thiserror`) and does not exit the process. `std::process::exit` in adapter code skips destructors and cannot be tested as a function. | 1 | source-reviewed | open | Return the error to `interface/cli`. Only `main` or the CLI layer may call `exit`. |
 
-## Observasi (bukan pelanggaran, tidak masuk tabel)
+## Observations (not violations, not in the table)
 
-- **Tes flaky `concurrent_workers_claim_a_task_only_once`** (`crates/plaesy/support/tasks/src/tasks/claim_test.rs:30-39`). Dua tes lulus di build pertama. Pengulangan 40 kali di `plaesy-tasks` lulus semua (`test-executed`, tanpa perubahan kode). Akar masalah yang dicatat di `.plaesy/context.md` belum ditemukan. Tidak ada pelanggaran yang bisa ditunjuk dari kode.
-- **`unwrap` dan `expect` di kode library** (81 pemakaian). Hampir semuanya regex statis atau invariant bertanda. `designlint` tidak punya panic dari masukan pengguna. Tidak ada pelanggaran.
-- **Keluaran protokol stdout** di `interface/mcp`, `interface/acp`, dan `adapter/memory/src/serve`. Tidak ada `println!` di jalur protokol. Hanya `eprintln!` di `interface/http/src/auth.rs`, yang sesuai aturan stdout.
+- **Flaky test `concurrent_workers_claim_a_task_only_once`** (`crates/plaesy/support/tasks/src/tasks/claim_test.rs:30-39`). Both tests passed on the first build. Repeating the run 40 times in `plaesy-tasks` passed every time (`test-executed`, no code change). The root cause noted in `.plaesy/context.md` has not been found. No violation can be pointed to in the code.
+- **`unwrap` and `expect` in library code** (81 uses). Nearly all are static regexes or marked invariants. `designlint` has no panic from user input. No violation.
+- **stdout protocol output** in `interface/mcp`, `interface/acp`, and `adapter/memory/src/serve`. No `println!` on the protocol path. Only `eprintln!` in `interface/http/src/auth.rs`, which is consistent with the stdout rule.
 
-## Pemeriksaan tanpa temuan
+## Checks with no findings
 
-- `unwrap` dan `expect` di kode library (81 pemakaian) hampir semuanya regex statis atau invariant bertanda. `designlint` tidak punya panic dari masukan pengguna.
-- `claim_one` (`support/tasks/src/tasks/claim.rs:97-110`) menangani sumber yang hilang sebagai `Ok(false)` lewat `NotFoundIn` dan `WrongStatus`.
-- Lease relay kedaluwarsa dengan benar (`adapter/relay/src/relay.rs:550-590`).
-- Pesan stdout di jalur protokol (MCP, ACP, dan service) tidak melanggar aturan.
+- `unwrap` and `expect` in library code (81 uses) are nearly all static regexes or marked invariants. `designlint` has no panic from user input.
+- `claim_one` (`support/tasks/src/tasks/claim.rs:97-110`) treats a missing source as `Ok(false)` through `NotFoundIn` and `WrongStatus`.
+- Relay leases expire correctly (`adapter/relay/src/relay.rs:550-590`).
+- stdout messages on the protocol path (MCP, ACP, and service) do not break the rule.

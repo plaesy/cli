@@ -1,6 +1,6 @@
 ---
 name: audits
-description: Write and maintain evidence-backed capability audits of incumbent products under .plaesy/audits: per-product capability ledgers (README.md), feature inventories (features/README.md) with Plaesy status, and cross-product analysis. Use when auditing an external product's features, adding or updating a product folder, classifying a feature as belum or sebagian against crates/, or reviewing the audits index.
+description: Write and maintain evidence-backed capability audits of incumbent products under .plaesy/audits: per-product capability ledgers (README.md), feature inventories (features/README.md) with Plaesy status, cross-product analysis, and Plaesy's own gap findings (bugs, missing features, UX) under plaesy/gaps/. Use when auditing an external product's features, adding or updating a product folder, classifying a feature as belum or sebagian against crates/, recording or revising a gap finding (BUG-, FTR-, UX- IDs), or reviewing the audits index.
 ---
 
 # Audits
@@ -15,6 +15,7 @@ Follow `references/layouts.md`. Start a new product from the skeletons: `referen
 - `<product>/features/README.md`: the feature inventory table, an index of the product's features.
 - `<product>/features/<feature>.md`: a detail file for one feature.
 - `cross-product/`: analysis across products.
+- `plaesy/gaps/`: Plaesy's own gap findings and the gap analysis. Follow `references/gaps.md`.
 - `.plaesy/audits.md`: the index, beside the `audits/` folder. Update it when a product is added or its files change.
 
 ## Rules
@@ -44,9 +45,21 @@ Sections, in order: identity and revision; evidence boundary (what was inspected
 
 Ranking, scoring, or search across products. State the method (counting rule, scoring formula) and its limits. Name the inventories it reads by their current path.
 
+## Gap findings (`plaesy/gaps/`)
+
+Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and `ux.md` (UX), indexed by `plaesy/gaps/README.md`. The rules for IDs, columns, severity, evidence labels, status, and observations are in `references/gaps.md`. Those rules are in Indonesian wording where the files use it.
+
+## References
+
+- `references/layouts.md`: the folder tree and status values.
+- `references/ledger-skeleton.md`: starting copy for a product `README.md`.
+- `references/features-skeleton.md`: starting copy for a product `features/README.md`.
+- `references/gaps.md`: rules for gap findings under `plaesy/gaps/`.
+
 ## Checks before finishing
 
 - List the product folder. The expected files exist, and no stray `features.md` remains.
 - Every `sebagian` and `ada` row has evidence.
 - Links resolve from the file's own location. Relative links that point outside the audits folder are noted, not silently changed.
 - `.plaesy/audits.md` lists the product and its files.
+- For gap changes: the rules in `references/gaps.md` are met, and the README index and retired-ID map are current.

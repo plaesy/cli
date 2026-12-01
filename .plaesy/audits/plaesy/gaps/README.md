@@ -6,9 +6,14 @@
 - **Status yang dipakai:** `belum`, `sebagian`, `ada`, sesuai skill audits. Disposisi lintas kategori (dalam atau luar domain) adalah lapisan analisis ini, bukan status audit.
 - **Bukan:** klaim paritas, cakupan yang disetujui, atau daftar tugas implementasi. Pemetaan ke RP/backlog tidak dibuat karena tabel RP-001..046 tidak ada di checkout ini.
 
+## Ruang lingkup
+
+Gap analysis ini mencakup dua hal: perbandingan kemampuan Plaesy dengan 14 produk audit, dan temuan tentang Plaesy sendiri (bug, fitur yang kurang, dan gap UX) yang dicatat di tiga berkas [Temuan di Plaesy](#temuan-di-plaesy). Berkas ini bukan klaim paritas dan bukan daftar tugas implementasi.
+
 ## Batas bukti
 
-- Tidak ada build atau tes yang dijalankan. Verifikasi berbasis pembacaan kode dan nama tes (`source-reviewed` atau `test-read`), bukan `test-executed`.
+- Tidak ada build atau tes workspace yang dijalankan. Verifikasi utama berbasis pembacaan kode dan nama tes (`source-reviewed` atau `test-read`).
+- Satu pengecualian: tes `concurrent_workers_claim_a_task_only_once` dijalankan 40 kali dengan perintah scoped `plaesy-tasks` (`test-executed`). Hasilnya tercatat sebagai observasi di [`bugs.md`](bugs.md), bukan pelanggaran.
 - `docs/platform/` tidak ada di checkout ini. `.plaesy/context.md` menyebut `docs/platform/server-tenancy-auth.md`, yang juga tidak ada di worktree ini. `.plaesy/spec/` dan `.plaesy/plan/` adalah desain target; keduanya tidak dipakai sebagai bukti implementasi.
 - Ledger: hanya `headroom` yang punya tabel leaf. Produk lain hanya punya ringkasan dan crosswalk. `agent-orchestrator` dan `openbot` tidak punya ledger sama sekali, jadi analisisnya hanya dari inventori.
 
@@ -121,13 +126,46 @@ Jumlah keseluruhan: 697 (per baris) + 1.775 + 2.259 = 4.731 baris `belum`.
 
 **Pemetaan permukaan Plaesy.** Inventaris kemampuan Plaesy ada di [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 perintah CLI tingkat atas, 201 varian subcommand, 16 tool MCP memori, 4 tool dokumen, 14 rute HTTP, 7 metode ACP, dan 49 crate dengan 2.247 fungsi tes. Bagian G di sana memuat padanan yang buktinya sudah dibaca. Bagian A sampai F hanya kandidat kata kunci.
 
+## Aturan temuan
+
+Berlaku untuk `bugs.md`, `missing-features.md`, dan `ux.md`. Aturan lengkap untuk penulis ada di skill audits, `references/gaps.md`.
+
+- **ID.** `<JENIS>-<AREA>-<NNN>`. JENIS: `BUG`, `FTR`, atau `UX`. AREA: area modul Plaesy (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN tiga digit mulai 001 per area. ID tidak pernah dipakai ulang.
+- **Kolom tabel.** `ID | Lokasi | Kondisi pemicu | Prinsip atau aturan yang dilanggar | Severitas | Bukti | Status | Rekomendasi`. Lokasi berupa `file:line` atau nama tes.
+- **Pelanggaran dan observasi.** Setiap baris tabel melanggar prinsip, kontrak, atau aturan yang disebut di kolom Prinsip. Yang tidak melanggar apa pun dicatat di bagian Observasi, bukan di tabel.
+- **Skala severitas 0 sampai 4.** Dihitung dari dampak dan frekuensi. Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat yang ditulis di baris. Definisi tiap level ada di header berkas.
+- **Label bukti.** Klaim diberi label tertinggi yang dicapai, urut dari bawah ke atas: `documented`, `source-reviewed`, `test-read`, `test-executed`, `runtime-verified`. `UNKNOWN` jika belum diverifikasi.
+- **Status.** `open`, `fixed`, atau `won't-fix`. `fixed` hanya dengan tes yang lulus tercatat di kolom Bukti.
+
 ## Temuan di Plaesy
 
-Temuan tentang Plaesy sendiri, dipisah per jenis. Aturan ID, skala severitas, dan label bukti ada di header tiap berkas.
+Temuan tentang Plaesy sendiri, dipisah per jenis.
 
 - [`bugs.md`](bugs.md) (BUG): 5 pelanggaran (severitas 3, 2, 1, 2, 1), 3 observasi.
 - [`missing-features.md`](missing-features.md) (FTR): 4 pelanggaran (severitas 2, 1, 1, 1), 2 observasi.
 - [`ux.md`](ux.md) (UX): 2 pelanggaran (severitas 2, 1), 2 observasi.
+
+## ID yang dipensiunkan
+
+Skema awal memakai `PLB`, `PLF`, dan `PLX`, dan area `AUTO`. ID itu sudah dipensiunkan dan tidak dipakai lagi. Pemetaan ini diambil dari riwayat commit `52886a5c` dan `dac2e938`.
+
+| ID lama | ID sekarang | Catatan |
+|---|---|---|
+| PLB-001 | BUG-CHAT-001 | |
+| PLB-002 | BUG-AUTOMATION-001 | |
+| PLB-003 | BUG-AUTOMATION-002 | |
+| PLB-004 | BUG-AUTOMATION-003 | |
+| PLB-005 | (tidak ada) | Observasi di `bugs.md`: tes flaky, tidak reproduksi |
+| PLF-001 | FTR-RELAY-001 | |
+| PLF-002 | FTR-AUTOMATION-001 | |
+| PLF-003 | FTR-AUTOMATION-002 | |
+| PLF-004 | FTR-RELAY-002 | |
+| PLX-001 | UX-AUTOMATION-001 | |
+| PLX-002 | UX-CLI-001 | |
+| PLX-003 | BUG-MEM-001 | Diklasifikasi ulang: pelanggaran konvensi library, bukan UX |
+| BUG-AUTO-001..003 | BUG-AUTOMATION-001..003 | Area `AUTO` diganti `AUTOMATION` |
+| FTR-AUTO-001..002 | FTR-AUTOMATION-001..002 | Area `AUTO` diganti `AUTOMATION` |
+| UX-AUTO-001 | UX-AUTOMATION-001 | Area `AUTO` diganti `AUTOMATION` |
 
 ## Keputusan untuk pemilik
 

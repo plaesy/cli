@@ -9,6 +9,7 @@
       README.md          feature inventory: one row per testable behavior, with Plaesy status
       <feature>.md       optional detail file for one feature
   cross-product/         analysis across products, not tied to one product
+  plaesy/gaps/           Plaesy's own findings: README.md index, bugs.md, missing-features.md, ux.md (see gaps.md)
 ```
 
 - A product folder may hold only one of the two main files when that is all the audit has so far. Ledger-only and inventory-only products are both valid.
