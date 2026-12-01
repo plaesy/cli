@@ -49,7 +49,7 @@ Kendala yang sudah tercatat:
 Butir yang sudah disetujui pemilik pada 2026-12-02 ditandai *(disetujui)*. Butir tanpa tanda masih usulan.
 
 1. **Dua kelas komponen.**
-   - **Kode yang dipakai ulang** (butir a sampai d di repo terpisah https://github.com/plaesy/auth, **publik** *(repo sudah ada dan dibiarkan publik oleh pemilik)*; butir e tetap di repo Plaesy):
+   - **Kode yang dipakai ulang** (butir a sampai d di repo terpisah https://github.com/plaesy/auth, **publik** (dibiarkan publik oleh pemilik 2026-12-02); butir e tetap di repo Plaesy):
      a. Verifikasi access token JWT per issuer: baca metadata discovery, cache JWKS, validasi `iss`, `aud`, `exp`, dan `sub`, serta allowlist algoritma (RS256, ES256). `alg: none` ditolak.
      b. Klien OIDC relying party untuk BFF: authorization code flow dengan PKCE, memakai library yang sudah ada. Alur OAuth tidak ditulis ulang.
      c. BFF *(disetujui, opsi B)*: sesi disimpan di server. Browser hanya menerima cookie `HttpOnly`, `Secure`, `SameSite=Strict` yang berisi id sesi opaque, bukan token. Permintaan yang mengubah data (POST, PUT, PATCH, DELETE) wajib membawa token CSRF dan lolos pemeriksaan header `Origin`. API dipanggil lewat proxy BFF dengan token dari sesi. Ini mengamandemen asumsi di threat model baris 69; lihat Open items nomor 3.
@@ -93,7 +93,7 @@ Butir yang sudah disetujui pemilik pada 2026-12-02 ditandai *(disetujui)*. Butir
   - Risiko versi modul reusable: proyek yang memakai versi lama tertinggal patch keamanan, dan perubahan perilaku verifikasi bisa berdampak luas. Mitigasi usulan: versi semver, CHANGELOG, dan `Cargo.lock` yang dikunci per proyek.
   - Konfigurasi yang salah (issuer atau audience) menjadi sumber galat utama. Mitigasi: cek konfigurasi saat startup dan tes dengan fixture.
   - BFF menambah penyimpanan sesi di server dan dua jalur autentikasi (OIDC dan token perangkat) yang harus diuji terpisah.
-  - Repo `plaesy/auth` bersifat publik. Kode dan konfigurasi di repo itu bisa dibaca siapa saja, sehingga tidak boleh ada konfigurasi sensitif atau secret di dalamnya (Open items nomor 9).
+  - Repo `plaesy/auth` bersifat publik (dibiarkan publik oleh pemilik 2026-12-02). Kode dan konfigurasi di repo itu bisa dibaca siapa saja, sehingga tidak boleh ada konfigurasi sensitif atau secret di dalamnya (Open items nomor 9).
 - Netral:
   - Pilihan IdP tidak mengubah kode.
   - Pemisahan ini menambah satu lapisan port.
@@ -138,4 +138,4 @@ Yang sudah diperiksa pada 2026-12-02: keputusan OIDC (2026-12-01) dan D2 (2026-1
 | 6 | Lokasi modul reusable. Untuk modul auth, lihat nomor 9. Lokasi modul non-auth belum diputuskan: crate di dalam `crates/plaesy/` atau repo terpisah. | owner | terbuka (modul non-auth) |
 | 7 | Library OIDC/JWT Rust dan library relying party untuk BFF belum dipilih, dan versinya belum diperiksa. | engineering | terbuka |
 | 8 | Rujukan `docs/platform/` tidak ada di `origin/main`. Isinya ada di riwayat: 644 berkas di `2b7be9d6^`. Commit `2b7be9d6` ("wip progress", 2026-12-01 17:16 +0700, ancestor `origin/main`) menghapus folder itu dari tree. 24 berkas dipindah (rename) ke `.plaesy/audits/`, sisanya dihapus. `decisions.md`, `quality.md`, dan `remaining-gaps.md` ada di `2b7be9d6^`. `server-tenancy-auth.md` tidak pernah ada di commit mana pun; rujukan ke sana tidak bisa dipenuhi. Usulan: pulihkan `docs/platform/` dari `2b7be9d6^` (atau pindahkan ke lokasi baru), dan tulis ulang rujukan di ADR 0012 dan `decisions.md`. | owner | terbuka: penyelidikan selesai, menunggu persetujuan pemulihan |
-| 9 | **Keputusan pemilik 2026-12-02: repo modul auth (Keycloak, Zitadel, dan lainnya) di https://github.com/plaesy/auth.** Repo ini **publik**, dibiarkan publik oleh pemilik. Saat diperiksa 2026-12-02 isinya hanya `README.md` awal. Aturan: tidak boleh ada konfigurasi sensitif atau secret di repo ini. | owner | diputuskan (repo publik) |
+| 9 | **Keputusan pemilik 2026-12-02: repo modul auth (Keycloak, Zitadel, dan lainnya) di https://github.com/plaesy/auth.** Repo ini **publik** (dibiarkan publik oleh pemilik 2026-12-02). Saat diperiksa 2026-12-02 isinya hanya `README.md` awal. Aturan: tidak boleh ada konfigurasi sensitif atau secret di repo ini. | owner | diputuskan (repo publik) |
