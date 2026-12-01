@@ -55,10 +55,17 @@ Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and 
 - `references/plaesy.md`: how to check what Plaesy has, including identifier search, verdicts, and the TSV.
 - `references/coverage.md`: how to count and report coverage, per line and per category.
 
+- `references/revalidation.md`: when to recheck claims after a Plaesy revision changes, and how to record it.
+
 ## Checks before finishing
 
-- List the product folder. The expected files exist, and no stray `features.md` remains.
-- Every `sebagian` and `ada` row has evidence.
-- Links resolve from the file's own location. Relative links that point outside the audits folder are noted, not silently changed.
-- `.plaesy/audits.md` lists the product and its files.
-- For gap changes: the rules in `references/gaps.md` are met, and the README index and retired-ID map are current.
+- **Files.** List the product folder. The expected files exist, and no stray `features.md` remains.
+- **Revision.** Every document names its pinned revision as a full 40-character SHA. Permalinks point to that SHA, never to a branch.
+- **IDs.** IDs are unique within each file. No ID is reused. Retired IDs are in the retired-ID map.
+- **Columns.** Every table has the columns its reference file defines, with the names as written there.
+- **Counts.** `belum + sebagian + ada` equals the unique row count for each product. The index matches the product files.
+- **Severity.** Every gap row has a severity from 0 to 4, computed from impact and frequency. Where assessors differ, the higher value is used unless a reason is written in the row.
+- **Evidence.** Every `sebagian` and `ada` feature row has an evidence note naming the module path and the test. Every gap row has an evidence label and a path or test in its `Bukti` or `Lokasi` cell.
+- **Links.** Links resolve from the file's own location. The gap README links to `bugs.md`, `missing-features.md`, and `ux.md`, and each link resolves. Links from this skill to its references resolve. Relative links that point outside the audits folder are noted, not silently changed.
+- **Lint.** Markdown in every changed file passes `plaesy validate markdown <files> --no-baseline`. Check the exit code, not only the last line of output.
+- **Index.** `.plaesy/audits.md` lists the product and its files.
