@@ -240,6 +240,17 @@ impl Tenancy {
         Ok(())
     }
 
+    /// Returns organization IDs visible to `actor`, in stable order. Super admins see all
+    /// organizations; other users see only organizations where they are members.
+    #[must_use]
+    pub fn list_orgs(&self, actor: &UserId) -> Vec<OrgId> {
+        self.orgs
+            .iter()
+            .filter(|(_, record)| self.is_super_admin(actor) || record.members.contains_key(actor))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Creates a tenant (organization) whose first admin is `admin`. Only a super admin may do this.
     ///
     /// # Errors

@@ -65,6 +65,14 @@ fn join_w1(t: &mut Tenancy, who: &str, role_name: &str) {
 }
 
 #[test]
+fn organization_listing_is_scoped_to_actor_memberships() {
+    let t = setup();
+    assert_eq!(t.list_orgs(&user("alice")), vec![org("org-a")]);
+    assert_eq!(t.list_orgs(&user("root")), vec![org("org-a"), org("org-b")]);
+    assert!(t.list_orgs(&user("carol")).is_empty());
+}
+
+#[test]
 fn only_super_admin_creates_tenants() {
     let mut t = setup();
     assert_eq!(

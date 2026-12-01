@@ -1,8 +1,53 @@
 use super::web::{
-    decode_or_fallback, decode_validation_report, ensure_success_status, validation_request_url,
-    FetchError, ValidationOutcome, ValidationReport, ValidationSource,
+    decode_or_fallback, decode_validation_report, ensure_success_status,
+    tenancy_add_org_member_request, tenancy_assign_project_role_request,
+    tenancy_assign_workspace_role_request, tenancy_bootstrap_request, tenancy_create_org_request,
+    tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
+    validation_request_url, FetchError, ValidationOutcome, ValidationReport, ValidationSource,
 };
 use serde_json::json;
+
+#[test]
+fn tenancy_requests_use_real_authorized_mutation_routes() {
+    let bootstrap = tenancy_bootstrap_request();
+    assert_eq!(bootstrap.method, "POST");
+    assert_eq!(bootstrap.path, "/v1/tenancy/bootstrap");
+
+    let create_org = tenancy_create_org_request("org-a", "user-a");
+    assert_eq!(
+        create_org.body,
+        Some(json!({"id": "org-a", "admin": "user-a"}))
+    );
+
+    let add_member = tenancy_add_org_member_request("org-a", "user-b", "member");
+    assert_eq!(add_member.path, "/v1/tenancy/orgs/org-a/members");
+    let create_workspace = tenancy_create_workspace_request("ws-a", "org-a");
+    assert_eq!(create_workspace.method, "POST");
+    assert_eq!(create_workspace.path, "/v1/tenancy/workspaces");
+    assert_eq!(
+        create_workspace.body,
+        Some(json!({"id": "ws-a", "org": "org-a"}))
+    );
+    let create_project = tenancy_create_project_request("prj-a", "ws-a");
+    assert_eq!(create_project.method, "POST");
+    assert_eq!(create_project.path, "/v1/tenancy/projects");
+    assert_eq!(
+        create_project.body,
+        Some(json!({"id": "prj-a", "workspace": "ws-a"}))
+    );
+    assert_eq!(
+        tenancy_assign_workspace_role_request("ws/a", "u b", "editor").path,
+        "/v1/tenancy/workspaces/ws%2Fa/members/u%20b"
+    );
+    assert_eq!(
+        tenancy_define_role_request("ws-a", "editor", json!({"level":"edit"})).path,
+        "/v1/tenancy/workspaces/ws-a/roles/editor"
+    );
+    assert_eq!(
+        tenancy_assign_project_role_request("prj-a", "u-a", "editor").path,
+        "/v1/tenancy/projects/prj-a/members/u-a"
+    );
+}
 
 #[test]
 fn validation_http_status_accepts_success_and_rejects_server_errors() {

@@ -161,6 +161,30 @@ async fn seeded() -> Router {
 }
 
 #[tokio::test]
+async fn organization_list_returns_only_memberships_and_does_not_write() {
+    let app = seeded().await;
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([{"id": "org-a"}]));
+
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([{"id": "org-a"}]));
+
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("outsider"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+}
+
+#[tokio::test]
+async fn organization_list_rejects_missing_token() {
+    let app = app();
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+}
+
+#[tokio::test]
 async fn missing_token_is_unauthorized_with_challenge() {
     let app = app();
     let (status, body) = send(

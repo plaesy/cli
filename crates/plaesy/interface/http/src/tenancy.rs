@@ -28,7 +28,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{post, put},
+    routing::{get, post, put},
     Json, Router,
 };
 use plaesy_domain_identity::identity::ProjectId;
@@ -37,6 +37,23 @@ use plaesy_domain_identity::tenancy::{
     WorkspaceId,
 };
 use serde_json::{json, Value};
+
+async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
+    let actor = match actor(&app.verifier, &headers) {
+        Ok(actor) => actor,
+        Err(response) => return *response,
+    };
+    read(app.store, move |tenancy| {
+        Value::Array(
+            tenancy
+                .list_orgs(&actor)
+                .into_iter()
+                .map(|org| json!({ "id": org.as_str() }))
+                .collect(),
+        )
+    })
+    .await
+}
 
 /// Status autentikasi: token diverifikasi lewat [`Verifier`], identitas adalah `sub`.
 #[derive(Clone)]
@@ -72,7 +89,7 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
     Router::new()
         .route("/v1/tenancy/bootstrap", post(bootstrap))
         .route("/v1/tenancy/super-admins", post(add_super_admin))
-        .route("/v1/tenancy/orgs", post(create_org))
+        .route("/v1/tenancy/orgs", get(list_orgs).post(create_org))
         .route("/v1/tenancy/orgs/{org}/members", post(add_org_member))
         .route(
             "/v1/tenancy/orgs/{org}/features/{feature}",
@@ -95,6 +112,33 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
 
 /// Menjalankan `f` atas tenancy yang dimuat, lalu menyimpan hasilnya. Audit dicatat walaupun
 /// keputusan ditolak, sehingga penyimpanan selalu ditulis.
+async fn read<F>(store: SharedTenancy, f: F) -> Response
+where
+    F: FnOnce(&Tenancy) -> Value + Send + 'static,
+{
+    let joined = tokio::task::spawn_blocking(move || -> Result<Response, String> {
+        let mut storage = store
+            .lock()
+            .map_err(|_| "penyimpanan terkunci".to_owned())?;
+        let tenancy = storage.load()?;
+        Ok((StatusCode::OK, Json(f(&tenancy))).into_response())
+    })
+    .await;
+    match joined {
+        Ok(Ok(response)) => response,
+        Ok(Err(message)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": message })),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "tugas pemblokir ditutup" })),
+        )
+            .into_response(),
+    }
+}
+
 async fn run<F>(store: SharedTenancy, known: Vec<UserId>, f: F) -> Response
 where
     F: FnOnce(&mut Tenancy) -> Result<(StatusCode, Value), Denial> + Send + 'static,

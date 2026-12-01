@@ -129,6 +129,182 @@ pub fn decode_or_fallback(
     }
 }
 
+/// Builds a request for an existing authenticated tenancy mutation route.
+#[must_use]
+pub fn tenancy_request(method: &'static str, path: &str, body: Option<Value>) -> super::Request {
+    super::Request {
+        method,
+        path: path.to_owned(),
+        body,
+    }
+}
+
+/// Build the bootstrap request, which the server accepts only for the first local super-admin.
+#[must_use]
+pub fn tenancy_bootstrap_request() -> super::Request {
+    tenancy_request("POST", "/v1/tenancy/bootstrap", None)
+}
+
+/// Build an organization creation request.
+#[must_use]
+pub fn tenancy_create_org_request(id: &str, admin: &str) -> super::Request {
+    tenancy_request(
+        "POST",
+        "/v1/tenancy/orgs",
+        Some(serde_json::json!({"id": id, "admin": admin})),
+    )
+}
+
+/// Build an organization-member assignment request.
+#[must_use]
+pub fn tenancy_add_org_member_request(org: &str, user: &str, role: &str) -> super::Request {
+    tenancy_request(
+        "POST",
+        &format!("/v1/tenancy/orgs/{}/members", super::encode_segment(org)),
+        Some(serde_json::json!({"user": user, "role": role})),
+    )
+}
+
+/// Build workspace creation request.
+#[must_use]
+pub fn tenancy_create_workspace_request(id: &str, org: &str) -> super::Request {
+    tenancy_request(
+        "POST",
+        "/v1/tenancy/workspaces",
+        Some(serde_json::json!({"id": id, "org": org})),
+    )
+}
+
+/// Build workspace role assignment request.
+#[must_use]
+pub fn tenancy_assign_workspace_role_request(
+    workspace: &str,
+    user: &str,
+    role: &str,
+) -> super::Request {
+    tenancy_request(
+        "PUT",
+        &format!(
+            "/v1/tenancy/workspaces/{}/members/{}",
+            super::encode_segment(workspace),
+            super::encode_segment(user)
+        ),
+        Some(serde_json::json!({"role": role})),
+    )
+}
+
+/// Build workspace role definition request.
+#[must_use]
+pub fn tenancy_define_role_request(
+    workspace: &str,
+    role: &str,
+    definition: Value,
+) -> super::Request {
+    tenancy_request(
+        "PUT",
+        &format!(
+            "/v1/tenancy/workspaces/{}/roles/{}",
+            super::encode_segment(workspace),
+            super::encode_segment(role)
+        ),
+        Some(definition),
+    )
+}
+
+/// Build project creation request.
+#[must_use]
+pub fn tenancy_create_project_request(id: &str, workspace: &str) -> super::Request {
+    tenancy_request(
+        "POST",
+        "/v1/tenancy/projects",
+        Some(serde_json::json!({"id": id, "workspace": workspace})),
+    )
+}
+
+/// Build project role assignment request.
+#[must_use]
+pub fn tenancy_assign_project_role_request(
+    project: &str,
+    user: &str,
+    role: &str,
+) -> super::Request {
+    tenancy_request(
+        "PUT",
+        &format!(
+            "/v1/tenancy/projects/{}/members/{}",
+            super::encode_segment(project),
+            super::encode_segment(user)
+        ),
+        Some(serde_json::json!({"role": role})),
+    )
+}
+
+/// Build organization feature status request.
+#[must_use]
+pub fn tenancy_set_feature_request(org: &str, feature: &str, status: &str) -> super::Request {
+    tenancy_request(
+        "PUT",
+        &format!(
+            "/v1/tenancy/orgs/{}/features/{}",
+            super::encode_segment(org),
+            super::encode_segment(feature)
+        ),
+        Some(serde_json::json!({"status": status})),
+    )
+}
+
+/// Build super-admin grant request.
+#[must_use]
+pub fn tenancy_add_super_admin_request(user: &str) -> super::Request {
+    tenancy_request(
+        "POST",
+        "/v1/tenancy/super-admins",
+        Some(serde_json::json!({"user": user})),
+    )
+}
+
+/// Sends an authenticated JSON mutation. The caller must keep `access_token` in
+/// volatile memory; this function never persists it.
+///
+/// # Errors
+///
+/// Network errors, non-success HTTP status, or a non-JSON response.
+pub async fn authorized_json_mutation(
+    base_url: &str,
+    request: &super::Request,
+    access_token: &str,
+) -> Result<Value, FetchError> {
+    let url = format!("{}{}", base_url.trim_end_matches('/'), request.path);
+    let mut builder = match request.method {
+        "POST" => FetchRequest::post(&url),
+        "PUT" => FetchRequest::put(&url),
+        _ => {
+            return Err(FetchError::Network(
+                "unsupported mutation method".to_owned(),
+            ))
+        }
+    };
+    builder = builder
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {access_token}"));
+    let body = request
+        .body
+        .as_ref()
+        .map_or_else(String::new, Value::to_string);
+    let response = builder
+        .body(body)
+        .map_err(|error| FetchError::Network(error.to_string()))?
+        .send()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(response.status())?;
+    let text = response
+        .text()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
+}
+
 /// Membuat endpoint dan request validasi menggunakan route builder kanonis.
 #[must_use]
 pub fn validation_request_url(base_url: &str, document: Value) -> (String, super::Request) {
