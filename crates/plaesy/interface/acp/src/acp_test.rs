@@ -493,6 +493,85 @@ fn acp_terminal_denied_by_user_is_not_created() {
     assert!(!created, "perintah tidak boleh dibuat setelah izin ditolak");
 }
 
+/// Model yang menawarkan dua opsi dan melaporkan pilihan klien.
+struct OfferModel;
+
+impl ModelBackend for OfferModel {
+    fn complete(&self, _prompt: &str, tools: &mut dyn ToolHost) -> Result<String, String> {
+        let chosen =
+            tools.request_permission("Pilih", &[("allow", "Izinkan"), ("deny", "Tolak")])?;
+        Ok(format!("{chosen:?}"))
+    }
+}
+
+/// BUG-ACP-002: `optionId` yang tidak ada di daftar tawaran tidak boleh dianggap diizinkan.
+#[test]
+fn acp_terminal_not_created_for_option_not_offered() {
+    let (_store_dir, store) = store();
+    let (_cwd_dir, cwd) = cwd_string();
+    let agent = Agent::with_model(&store, Box::new(TerminalModel));
+    let mut io = Scripted::with(vec![json!({
+        "jsonrpc": "2.0",
+        "id": "agent-1",
+        "result": { "outcome": { "outcome": "selected", "optionId": "reject" } }
+    })]);
+    agent
+        .handle(
+            &request(1, "initialize", json!({ "protocolVersion": 1, "clientCapabilities": client_caps(false, false, true) })),
+            &mut io,
+        )
+        .unwrap();
+    let session = new_session(&agent, &mut io, &cwd);
+    prompt(&agent, &mut io, &session, "x");
+    let created = io
+        .sent
+        .iter()
+        .filter_map(|m| m.get("method").and_then(Value::as_str))
+        .any(|m| m == "terminal/create");
+    assert!(
+        !created,
+        "optionId yang tidak ditawarkan tidak boleh mengizinkan perintah"
+    );
+}
+
+#[test]
+fn acp_permission_rejects_option_that_was_not_offered() {
+    let (_store_dir, store) = store();
+    let (_cwd_dir, cwd) = cwd_string();
+    let agent = Agent::with_model(&store, Box::new(OfferModel));
+    let mut io = Scripted::with(vec![json!({
+        "jsonrpc": "2.0",
+        "id": "agent-1",
+        "result": { "outcome": { "outcome": "selected", "optionId": "maybe" } }
+    })]);
+    let session = new_session(&agent, &mut io, &cwd);
+    prompt(&agent, &mut io, &session, "x");
+    assert!(
+        updates(&io.sent)
+            .iter()
+            .all(|u| u["params"]["update"]["content"]["text"] != "Some(\"maybe\")"),
+        "pilihan di luar tawaran tidak boleh diteruskan ke model"
+    );
+}
+
+#[test]
+fn acp_permission_accepts_any_offered_option() {
+    let (_store_dir, store) = store();
+    let (_cwd_dir, cwd) = cwd_string();
+    let agent = Agent::with_model(&store, Box::new(OfferModel));
+    let mut io = Scripted::with(vec![json!({
+        "jsonrpc": "2.0",
+        "id": "agent-1",
+        "result": { "outcome": { "outcome": "selected", "optionId": "deny" } }
+    })]);
+    let session = new_session(&agent, &mut io, &cwd);
+    prompt(&agent, &mut io, &session, "x");
+    assert_eq!(
+        updates(&io.sent)[0]["params"]["update"]["content"]["text"],
+        "Some(\"deny\")"
+    );
+}
+
 #[test]
 fn acp_document_extension_roundtrip() {
     let (_store_dir, store) = store();

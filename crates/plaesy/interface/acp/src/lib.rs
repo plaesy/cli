@@ -448,8 +448,8 @@ impl SessionTools<'_> {
     /// Meminta izin pengguna. Tanpa izin, tindakan berdampak ditolak.
     fn require_permission(&mut self, title: &str) -> Result<(), String> {
         match self.request_permission_inner(title, &[("allow", "Izinkan")])? {
-            Some(_) => Ok(()),
-            None => Err("ditolak pengguna".to_owned()),
+            Some(id) if id == "allow" => Ok(()),
+            _ => Err("ditolak pengguna".to_owned()),
         }
     }
 
@@ -472,7 +472,17 @@ impl SessionTools<'_> {
             }),
         )?;
         match result["outcome"]["outcome"].as_str() {
-            Some("selected") => Ok(result["outcome"]["optionId"].as_str().map(str::to_owned)),
+            // Hanya optionId dari daftar yang ditawarkan yang diterima. Balasan lain ditolak,
+            // agar izin tidak diberikan untuk pilihan yang tidak pernah ditampilkan.
+            Some("selected") => match result["outcome"]["optionId"].as_str() {
+                Some(id) if options.iter().any(|(offered, _)| *offered == id) => {
+                    Ok(Some(id.to_owned()))
+                }
+                _ => Err(
+                    "balasan session/request_permission memilih optionId yang tidak ditawarkan"
+                        .to_owned(),
+                ),
+            },
             Some("cancelled") => Ok(None),
             _ => Err("balasan session/request_permission tidak dikenal".to_owned()),
         }
