@@ -15,6 +15,11 @@ See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learnin
 - Session state: at the start of a session, read `.plaesy/context.md` and search Plaesy memory with the `memory_search` MCP tool for this project's notes. Verify consequential claims against the repo files before relying on them. At closeout, update the context file when status, decisions, or open items change, following the `learning` skill. The file is tracked, so commit the update with the change it records.
 - Commit policy: `AGENTS.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
 
+## Product audits and gap analysis
+
+- Gap analysis of Plaesy against the 14 audited products: `.plaesy/audits/plaesy/gaps/` (start with `README.md`, one file per product).
+- Per-product audits (ledger `README.md` and inventory `features/README.md`): `.plaesy/audits/<produk>/`. Index: `.plaesy/audits.md`.
+
 ## Commands
 
 The Rust toolchain is pinned in `rust-toolchain.toml` (1.99.1, with rustfmt and clippy). `Cargo.lock` is committed; always build with `--locked`.
