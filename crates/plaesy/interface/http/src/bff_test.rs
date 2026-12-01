@@ -152,6 +152,33 @@ async fn call(
     (status, response_headers, body)
 }
 
+/// Permintaan dengan body JSON `{}`. Dipakai untuk rute tulis, agar ekstraktor JSON tidak menjawab
+/// `415` sebelum pemeriksaan autentikasi.
+async fn call_json(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, Value) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json");
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let response = app
+        .clone()
+        .oneshot(builder.body(Body::from("{}")).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let response_headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, response_headers, body)
+}
+
 fn param(url: &str, key: &str) -> Option<String> {
     let query = url.split_once('?')?.1;
     query.split('&').find_map(|pair| {
@@ -224,6 +251,18 @@ fn id_token(claims: &Value) -> String {
         &EncodingKey::from_rsa_pem(PRIVATE_PEM).unwrap(),
     )
     .unwrap()
+}
+
+/// Access token bearer untuk API (audience `plaesy-api`), ditandatangani kunci uji.
+fn access_token(sub: &str) -> String {
+    let now = now_secs();
+    id_token(&json!({
+        "iss": ISSUER,
+        "aud": "plaesy-api",
+        "sub": sub,
+        "exp": now + 300,
+        "iat": now,
+    }))
 }
 
 /// Menyelesaikan login: jawaban token endpoint disiapkan dengan `nonce` dari login ini.
@@ -455,6 +494,7 @@ async fn callback_opens_a_cookie_session_bound_to_the_pkce_verifier() {
     assert_eq!(body["user"], "alice");
     assert!(body["csrf"].as_str().is_some_and(|c| c.len() >= 40));
 
+    // Cookie sesi tidak diterima di rute API: hanya bearer token yang dikenali.
     let (status, _, _) = call(
         &fx.app,
         "GET",
@@ -462,7 +502,17 @@ async fn callback_opens_a_cookie_session_bound_to_the_pkce_verifier() {
         &[("cookie", cookie_value.as_str())],
     )
     .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let bearer = format!("Bearer {}", access_token("alice"));
+    let (status, _, body) = call(
+        &fx.app,
+        "GET",
+        "/v1/tenancy/orgs",
+        &[("authorization", bearer.as_str())],
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
     let (status, _, _) = call(&fx.app, "GET", "/v1/tenancy/orgs", &[]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -638,21 +688,58 @@ async fn logout_needs_the_csrf_token_and_then_revokes_the_session() {
 }
 
 #[tokio::test]
-async fn cookie_writes_on_tenancy_routes_are_checked_for_csrf_first() {
+async fn cookie_alone_is_refused_with_401_on_api_routes() {
     let fx = fixture(Duration::from_secs(3600));
     let (_, headers, _) = finish_login(&fx, "alice").await;
     let cookie_value = cookie_header(&session_value(&headers).unwrap());
-
-    // Tanpa token CSRF, middleware menolak sebelum handler berjalan.
-    let (status, _, body) = call(
+    // Sesi BFF yang sah tetap tidak diterima oleh API, termasuk saat header CSRF dikirim.
+    let csrf_value = call(
         &fx.app,
-        "POST",
-        "/v1/tenancy/orgs",
+        "GET",
+        "/auth/session",
         &[("cookie", cookie_value.as_str())],
     )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body, json!({"error": "csrf_failed"}));
+    .await
+    .2["csrf"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let routes = [
+        ("GET", "/v1/tenancy/orgs"),
+        ("GET", "/v1/tenancy/orgs/org-a/members"),
+        ("GET", "/v1/tenancy/orgs/org-a/workspaces"),
+        ("GET", "/v1/tenancy/workspaces/w1/projects"),
+        ("POST", "/v1/tenancy/orgs"),
+        ("POST", "/v1/tenancy/orgs/org-a/members"),
+        ("POST", "/v1/tenancy/workspaces"),
+    ];
+    for (method, path) in routes {
+        for csrf in [None, Some(csrf_value.as_str())] {
+            let mut headers = vec![("cookie", cookie_value.as_str())];
+            if let Some(csrf) = csrf {
+                headers.push((CSRF_HEADER, csrf));
+            }
+            let (status, response_headers, body) = if method == "GET" {
+                call(&fx.app, method, path, &headers).await
+            } else {
+                call_json(&fx.app, method, path, &headers).await
+            };
+            assert_eq!(
+                status,
+                StatusCode::UNAUTHORIZED,
+                "{method} {path} csrf={csrf:?}"
+            );
+            assert_eq!(body, json!({"error": "unauthorized"}), "{method} {path}");
+            assert_eq!(
+                response_headers
+                    .get(header::WWW_AUTHENTICATE)
+                    .map(|v| v.to_str().unwrap()),
+                Some("Bearer"),
+                "{method} {path}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

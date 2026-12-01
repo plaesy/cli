@@ -27,7 +27,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::auth::Verifier;
-use crate::bff::{bearer, session_cookie};
+use crate::bff::bearer;
 
 use axum::{
     extract::{Path, State},
@@ -50,8 +50,8 @@ pub struct TenancyApp {
     pub store: SharedTenancy,
     /// Verifikasi access token.
     pub verifier: Arc<Verifier>,
-    /// Sign-in BFF dengan cookie sesi. `None` berarti sign-in belum dikonfigurasi: rute `/auth/*`
-    /// menjawab `503`, dan hanya bearer token yang dikenali.
+    /// Sign-in BFF (rute `/auth/*`). `None` berarti sign-in belum dikonfigurasi dan rute itu
+    /// menjawab `503`. BFF tidak mengubah cara API mengenali pemanggil: API hanya menerima bearer.
     pub bff: Option<Arc<crate::bff::BffState>>,
 }
 
@@ -109,11 +109,14 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
             put(set_project_role),
         )
         .route("/v1/tenancy/authorize", post(authorize))
-        .merge(crate::bff::routes())
-        .layer(axum::middleware::from_fn_with_state(
-            app.clone(),
-            crate::bff::csrf_guard,
-        ))
+        // CSRF guard hanya untuk rute BFF. Rute API tidak memakai cookie, sehingga cookie di sana
+        // ditolak `401` oleh `actor`, bukan diperiksa CSRF-nya.
+        .merge(
+            crate::bff::routes().layer(axum::middleware::from_fn_with_state(
+                app.clone(),
+                crate::bff::csrf_guard,
+            )),
+        )
         .with_state(app)
 }
 
@@ -216,22 +219,17 @@ fn denial_response(denial: &Denial) -> Response {
     (status, Json(json!({ "error": denial.as_str() }))).into_response()
 }
 
-/// Membaca identitas pemanggil. Bearer token diutamakan dan harus valid; token yang ada tetapi
-/// tidak valid ditolak walaupun ada cookie sesi. Tanpa bearer, cookie sesi BFF yang berlaku
-/// menentukan `sub`. Yang tidak terautentikasi ditolak dengan `401` dan `WWW-Authenticate`.
+/// Membaca identitas pemanggil dari `Authorization: Bearer <token>` saja. Cookie sesi tidak
+/// pernah diterima di rute API; permintaan tanpa bearer yang valid ditolak dengan `401` dan
+/// `WWW-Authenticate`.
 fn actor(app: &TenancyApp, headers: &HeaderMap) -> Result<UserId, Box<Response>> {
-    if let Some(token) = bearer(headers) {
-        return match app.verifier.verify(token) {
-            Ok(sub) => Ok(UserId::new(sub)),
-            Err(_) => Err(Box::new(unauthorized())),
-        };
+    let Some(token) = bearer(headers) else {
+        return Err(Box::new(unauthorized()));
+    };
+    match app.verifier.verify(token) {
+        Ok(sub) => Ok(UserId::new(sub)),
+        Err(_) => Err(Box::new(unauthorized())),
     }
-    if let (Some(bff), Some(id)) = (app.bff.as_ref(), session_cookie(headers)) {
-        if let Some((user, _)) = bff.session_for(&id, std::time::Instant::now()) {
-            return Ok(UserId::new(user));
-        }
-    }
-    Err(Box::new(unauthorized()))
 }
 
 fn unauthorized() -> Response {
