@@ -294,3 +294,51 @@ async fn unknown_role_and_bad_level_are_bad_requests() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// Permintaan ke rute tenancy dengan body `len` byte. `content_length` mengirim header
+/// Content-Length bila `Some`; `None` membuat permintaan tanpa header itu (chunked).
+async fn post_body_of_len(app: &Router, len: usize, content_length: Option<usize>) -> StatusCode {
+    let body = json!({ "id": "org-a", "admin": "alice", "pad": "x".repeat(len) }).to_string();
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/v1/tenancy/orgs")
+        .header("content-type", "application/json");
+    if let Some(length) = content_length {
+        builder = builder.header("content-length", length.to_string());
+    }
+    let request = builder.body(Body::from(body)).unwrap();
+    app.clone().oneshot(request).await.unwrap().status()
+}
+
+/// BUG (gap tenancy): body di atas `MAX_BODY_BYTES` ditolak 413 sebelum autentikasi, dengan
+/// atau tanpa Content-Length.
+#[tokio::test]
+async fn tenancy_body_over_limit_is_413_with_or_without_content_length() {
+    let app = app();
+    let over = crate::MAX_BODY_BYTES as usize;
+    assert_eq!(
+        post_body_of_len(&app, over, None).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let declared = over + 64;
+    assert_eq!(
+        post_body_of_len(&app, declared, Some(declared)).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+/// Body di bawah batas lolos ke handler, dengan atau tanpa Content-Length. Tanpa token,
+/// jawabannya 401 dari handler, bukan 413.
+#[tokio::test]
+async fn tenancy_body_under_limit_reaches_handler() {
+    let app = app();
+    let under = 1024;
+    assert_eq!(
+        post_body_of_len(&app, under, None).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        post_body_of_len(&app, under, Some(under + 40)).await,
+        StatusCode::UNAUTHORIZED
+    );
+}

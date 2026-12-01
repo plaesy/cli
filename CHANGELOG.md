@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
 - ACP permission replies are checked against the options that were offered. A `selected` reply with an `optionId` that was not offered (for example `reject` when only `allow` was offered) is now refused, so a command or file write no longer goes ahead on such a reply.
+- The tenancy routes (`/v1/tenancy/...`) apply the same 64 KiB request body limit as the document routes, with or without a `Content-Length` header. A larger body is refused with `413 Payload Too Large` before the request is authenticated. Previously these routes had no body limit.
 - The MCP server refuses a stdin line longer than 4 MiB (without counting the newline) with a `-32700` error and `id` null, discards the rest of that line, and keeps serving. Previously such a line was held in memory in full.
 - The ACP agent refuses an input line longer than 4 MiB (without counting the newline) with a JSON parse error, discards the rest of that line, and keeps serving. Previously such a line was held in memory in full.
 - The document HTTP server enforces its 64 KiB request body limit on requests without a `Content-Length` header, such as chunked uploads. A larger body is refused with `413 Payload Too Large`. Previously such a body could reach the framework default of 2 MiB.
