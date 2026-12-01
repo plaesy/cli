@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "status": "review",
+  "label": "move",
+  "created_unix": 1796127524,
+  "files": [
+    "task.md",
+    "issue.json"
+  ]
+}
