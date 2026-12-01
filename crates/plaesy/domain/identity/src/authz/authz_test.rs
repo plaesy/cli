@@ -1,4 +1,5 @@
 use super::*;
+use crate::identity::Role;
 
 fn setup() -> (IdentityStore, PrincipalId) {
     let mut store = IdentityStore::new();
@@ -7,6 +8,29 @@ fn setup() -> (IdentityStore, PrincipalId) {
         .register(id.clone(), ProjectId::new("project-a"))
         .unwrap();
     (store, id)
+}
+
+/// Registers `id` in project-a with `role` and returns the store.
+fn store_with_role(id: &str, role: Option<Role>) -> IdentityStore {
+    let mut store = IdentityStore::new();
+    let id = PrincipalId::new(id);
+    store
+        .register(id.clone(), ProjectId::new("project-a"))
+        .unwrap();
+    store.set_role(&id, role).unwrap();
+    store
+}
+
+fn start(owner: &str) -> Action {
+    Action::Start {
+        run_owner: PrincipalId::new(owner),
+    }
+}
+
+fn cancel(owner: &str) -> Action {
+    Action::Cancel {
+        run_owner: PrincipalId::new(owner),
+    }
 }
 
 #[test]
@@ -72,39 +96,144 @@ fn identity_policy_other_project_cannot_act_on_this_project() {
 }
 
 #[test]
-fn identity_policy_start_and_cancel_allowed_in_own_project() {
-    // Current behaviour: run control needs no grant within the principal's project.
-    // FTR-AUTHZ-003 (run owner) will change this; this test pins the baseline.
-    let (store, id) = setup();
+fn identity_policy_owner_starts_and_cancels_another_principals_run() {
+    let store = store_with_role("boss", Some(Role::Owner));
     let mut log = AuditLog::new();
     let project = ProjectId::new("project-a");
+    let boss = PrincipalId::new("boss");
     assert_eq!(
-        check(&store, &mut log, &id, &project, &Action::Start),
+        check(&store, &mut log, &boss, &project, &start("agent-1")),
         Ok(())
     );
     assert_eq!(
-        check(&store, &mut log, &id, &project, &Action::Cancel),
+        check(&store, &mut log, &boss, &project, &cancel("agent-1")),
         Ok(())
     );
     assert!(log.events().iter().all(|event| event.allowed));
 }
 
 #[test]
-fn identity_policy_start_and_cancel_from_other_project_are_denied() {
+fn identity_policy_operator_starts_and_cancels_another_principals_run() {
+    let store = store_with_role("ops", Some(Role::Operator));
+    let mut log = AuditLog::new();
+    let project = ProjectId::new("project-a");
+    let ops = PrincipalId::new("ops");
+    assert_eq!(
+        check(&store, &mut log, &ops, &project, &start("agent-1")),
+        Ok(())
+    );
+    assert_eq!(
+        check(&store, &mut log, &ops, &project, &cancel("agent-1")),
+        Ok(())
+    );
+}
+
+#[test]
+fn identity_policy_principal_without_role_controls_only_its_own_run() {
     let (store, id) = setup();
     let mut log = AuditLog::new();
+    let project = ProjectId::new("project-a");
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &start("agent-1")),
+        Ok(())
+    );
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &cancel("agent-1")),
+        Ok(())
+    );
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &start("agent-2")),
+        Err(Denial::NotRunOwner)
+    );
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &cancel("agent-2")),
+        Err(Denial::NotRunOwner)
+    );
+    assert_eq!(log.events().last().unwrap().reason, Some("not_run_owner"));
+}
+
+#[test]
+fn identity_policy_legacy_run_without_owner_needs_a_role() {
+    // A run written before owners were recorded has an empty owner id.
+    let (store, id) = setup();
+    let mut log = AuditLog::new();
+    let project = ProjectId::new("project-a");
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &start("")),
+        Err(Denial::NotRunOwner)
+    );
+    let ops = store_with_role("ops", Some(Role::Operator));
+    assert_eq!(
+        check(
+            &ops,
+            &mut log,
+            &PrincipalId::new("ops"),
+            &project,
+            &start("")
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn identity_policy_owner_manages_roles_operator_does_not() {
+    let owner = store_with_role("boss", Some(Role::Owner));
+    let operator = store_with_role("ops", Some(Role::Operator));
+    let none = store_with_role("agent-1", None);
+    let project = ProjectId::new("project-a");
+    let mut log = AuditLog::new();
+    assert_eq!(
+        check(
+            &owner,
+            &mut log,
+            &PrincipalId::new("boss"),
+            &project,
+            &Action::ManageRoles
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check(
+            &operator,
+            &mut log,
+            &PrincipalId::new("ops"),
+            &project,
+            &Action::ManageRoles
+        ),
+        Err(Denial::NotOwner)
+    );
+    assert_eq!(
+        check(
+            &none,
+            &mut log,
+            &PrincipalId::new("agent-1"),
+            &project,
+            &Action::ManageRoles
+        ),
+        Err(Denial::NotOwner)
+    );
+    assert_eq!(log.events().last().unwrap().reason, Some("not_owner"));
+}
+
+#[test]
+fn identity_policy_owner_of_other_project_cannot_control_this_projects_runs() {
+    let store = store_with_role("boss", Some(Role::Owner));
+    let mut log = AuditLog::new();
+    let boss = PrincipalId::new("boss");
     let other = ProjectId::new("project-b");
     assert_eq!(
-        check(&store, &mut log, &id, &other, &Action::Start),
+        check(&store, &mut log, &boss, &other, &start("agent-1")),
         Err(Denial::WrongProject)
     );
     assert_eq!(
-        check(&store, &mut log, &id, &other, &Action::Cancel),
+        check(&store, &mut log, &boss, &other, &cancel("agent-1")),
         Err(Denial::WrongProject)
     );
-    assert_eq!(log.events().len(), 2);
+    assert_eq!(
+        check(&store, &mut log, &boss, &other, &Action::ManageRoles),
+        Err(Denial::WrongProject)
+    );
     assert!(log.events().iter().all(|event| !event.allowed));
-    assert_eq!(log.events()[1].reason, Some("wrong_project"));
 }
 
 #[test]
