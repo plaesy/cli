@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- `web_fetch` in `plaesy chat --web` no longer follows HTTP redirects. A redirect reply is returned as `status=3xx` with an empty body, so a redirect cannot reach a host that the URL check never saw.
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
 
 ### Added
