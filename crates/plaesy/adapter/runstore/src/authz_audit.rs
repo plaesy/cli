@@ -11,7 +11,8 @@ use plaesy_domain_identity::authz::AuditEvent;
 use plaesy_domain_workflow::runstore::audit::{
     AuditError, AuditListing, AuditQuery, AuditRecord, AuditTrail,
 };
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 /// Durable authorization decision log, stored in one file.
 #[derive(Debug, Clone)]
@@ -26,6 +27,18 @@ impl AuthzAuditLog {
         Self {
             trail: AuditTrail::new(RunLog::open(path)),
         }
+    }
+
+    /// Opens the project's audit log, `<root>/.plaesy/audit.log`. This is the file that the
+    /// approvals audit writes and that `plaesy audit` lists by default. Creates `.plaesy`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when `.plaesy` cannot be created.
+    pub fn in_project(root: &Path) -> io::Result<Self> {
+        let dir = root.join(".plaesy");
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self::open(dir.join("audit.log")))
     }
 
     /// Appends one decision and syncs it to disk before returning.

@@ -1,7 +1,7 @@
 use super::*;
 use plaesy_domain_identity::authz::{check, Action, AuditEvent, AuditLog};
 use plaesy_domain_identity::identity::{IdentityStore, PrincipalId, ProjectId};
-use plaesy_domain_workflow::runstore::audit::AuditQuery;
+use plaesy_domain_workflow::runstore::audit::{AuditQuery, AuditTrail};
 
 fn store_with_shell_grant() -> IdentityStore {
     let mut store = IdentityStore::new();
@@ -135,4 +135,33 @@ fn authz_audit_filter_by_action_keeps_only_matching_verdicts() {
     assert!(!listing.entries[0].allowed);
     assert_eq!(listing.entries[0].reason, "grant_revoked");
     assert!(listing.entries[1].allowed);
+}
+
+#[test]
+fn authz_audit_in_project_writes_the_file_plaesy_audit_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let store = store_with_shell_grant();
+    let mut memory = AuditLog::new();
+    let started = decide_and_take(&store, &mut memory, "project-a", &Action::Start);
+    assert!(started.allowed);
+
+    AuthzAuditLog::in_project(root)
+        .unwrap()
+        .append(400, &started)
+        .unwrap();
+    // `plaesy audit` reads `<root>/.plaesy/audit.log` by default (cli/audit.rs).
+    let listed = AuditTrail::new(RunLog::open(root.join(".plaesy").join("audit.log")))
+        .list(&AuditQuery::default())
+        .unwrap();
+    assert_eq!(listed.entries.len(), 1);
+    assert_eq!(listed.entries[0].action, "start");
+    assert_eq!(listed.entries[0].at, 400);
+
+    // Reopening the project log after a restart returns the same entry.
+    let reopened = AuthzAuditLog::in_project(root)
+        .unwrap()
+        .list(&AuditQuery::default())
+        .unwrap();
+    assert_eq!(reopened.entries, listed.entries);
 }

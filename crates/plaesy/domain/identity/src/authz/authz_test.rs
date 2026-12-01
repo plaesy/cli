@@ -72,6 +72,42 @@ fn identity_policy_other_project_cannot_act_on_this_project() {
 }
 
 #[test]
+fn identity_policy_start_and_cancel_allowed_in_own_project() {
+    // Current behaviour: run control needs no grant within the principal's project.
+    // FTR-AUTHZ-003 (run owner) will change this; this test pins the baseline.
+    let (store, id) = setup();
+    let mut log = AuditLog::new();
+    let project = ProjectId::new("project-a");
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &Action::Start),
+        Ok(())
+    );
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &Action::Cancel),
+        Ok(())
+    );
+    assert!(log.events().iter().all(|event| event.allowed));
+}
+
+#[test]
+fn identity_policy_start_and_cancel_from_other_project_are_denied() {
+    let (store, id) = setup();
+    let mut log = AuditLog::new();
+    let other = ProjectId::new("project-b");
+    assert_eq!(
+        check(&store, &mut log, &id, &other, &Action::Start),
+        Err(Denial::WrongProject)
+    );
+    assert_eq!(
+        check(&store, &mut log, &id, &other, &Action::Cancel),
+        Err(Denial::WrongProject)
+    );
+    assert_eq!(log.events().len(), 2);
+    assert!(log.events().iter().all(|event| !event.allowed));
+    assert_eq!(log.events()[1].reason, Some("wrong_project"));
+}
+
+#[test]
 fn identity_policy_unknown_principal_is_denied() {
     let store = IdentityStore::new();
     let mut log = AuditLog::new();
