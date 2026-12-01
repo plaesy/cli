@@ -141,17 +141,30 @@ Contract + first runnable admin status slice and route builders implemented; aut
 ## Owner decisions (revocable)
 
 - **2026-12-01, members visibility:** every member of an organization may see the full member list of that organization, and a super admin may see it too. Callers outside the organization get `404 unknown_scope`, the same as for a missing organization. This decision is revocable: the owner may narrow or revoke it. A change must update `Tenancy::org_members_visible_to`, the HTTP route, and its tests together.
-- **2026-12-01, browser token source: option A, backend-for-frontend, same origin (revocable).** The server runs the OIDC authorization code flow with PKCE as a confidential client and keeps the tokens. The browser holds only a session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` with https) and a CSRF token sent in `X-Plaesy-Csrf`. Logout revokes the session on the server. Option B (memory-only public-client PKCE in the browser) is not chosen. Option C (manual token entry) stays rejected.
+- **2026-12-01, browser token source: option A, backend-for-frontend, same origin (revocable).** The server runs the OIDC authorization code flow with PKCE as a confidential client and keeps the tokens. The browser holds only a session cookie and a CSRF token sent in `X-Plaesy-Csrf`. Logout revokes the session on the server. Option B (memory-only public-client PKCE in the browser) is not chosen. Option C (manual token entry) stays rejected. The cookie attributes stated here are superseded by the 2026-12-02 decision below.
+- **2026-12-02, host layout and cookie (owner decision, revocable).**
+  - `plaesy.mahbubzulkarnain.com`: the admin UI and the BFF, at the root. There is no `/web` path. The `/web` and `/api` routes described before are removed from the plan.
+  - `api.plaesy.mahbubzulkarnain.com`: the API, bearer tokens only.
+  - `mcp.plaesy.mahbubzulkarnain.com`: the MCP endpoint, bearer tokens only.
+  - The UI calls only the BFF. The BFF forwards requests to the API. The browser never calls the API or MCP host directly, so no CORS is needed for them.
+  - Session cookie: name `__Host-plaesy_session`; `Path=/`; `SameSite=Strict`; `Secure`; `HttpOnly`; no `Domain` attribute, so the cookie is host-only on `plaesy.mahbubzulkarnain.com` and is not sent to the `api.` or `mcp.` hosts.
+  - The API and the MCP endpoint must reject cookie authentication. They accept only `Authorization: Bearer` tokens.
+  - Redirect URI unchanged: `https://plaesy.mahbubzulkarnain.com/auth/callback`.
 
 ## BFF framework status (not enabled)
 
 - Implemented in `interface/http/src/bff.rs`, with tests against a fake issuer and test keys (`bff_test.rs`). These tests do not show that a real login works.
 - Not implemented: the token-endpoint HTTP adapter (`TokenEndpoint`), OIDC discovery, and the production wiring in `interface/cli/src/cli/server.rs` (which sets `bff: None`).
 - Sessions are in process memory. A restart or a second instance logs everyone out or fails to recognize sessions.
+- **Code not yet aligned with the 2026-12-02 decision** (no production exposure: `server.rs` sets `bff: None`, so cookie auth is inactive):
+  - `bff.rs` uses the cookie name `plaesy_session` with `SameSite=Lax`, and `Secure` only for https. It must change to `__Host-plaesy_session`, `SameSite=Strict`, and `Secure` always.
+  - `tenancy.rs` `actor()` accepts the session cookie. The tenancy routes must not accept it once they are served on the API host. The decision requires that the API reject cookie authentication.
+  - The BFF forwards requests to the API. Nothing implements that yet. The access token must be kept server-side and sent as a bearer token. Which token is forwarded (an access token with audience `plaesy-api`, which needs a Keycloak audience mapping) is not decided.
+  - Split the deployment: the API and MCP hosts must run without the BFF routes, or the BFF routes must be refused on those hosts. Not decided.
 
 ### Values the owner must fill
 
-Hostname (final, from the orchestrator): the admin web UI and the API live on `plaesy.mahbubzulkarnain.com`. The API is under `/api` and the MCP endpoint under `/mcp`, on the same host. The UI and `/auth/*` are on this host too, so sign-in is same-origin.
+Hosts (final, from the owner, 2026-12-02): UI and BFF `plaesy.mahbubzulkarnain.com`, API `api.plaesy.mahbubzulkarnain.com`, MCP `mcp.plaesy.mahbubzulkarnain.com`. The browser talks only to the UI host.
 
 Keycloak realm: the server worker is still choosing it.
 
@@ -162,12 +175,11 @@ Keycloak realm: the server worker is still choosing it.
 5. Authorization endpoint (proposed `PLAESY_OIDC_AUTHORIZATION_ENDPOINT`), usually `https://auth.mahbubzulkarnain.com/realms/<realm>/protocol/openid-connect/auth`. The realm is **UNKNOWN**, so the value is too. The token endpoint comes from the discovery document (`.../.well-known/openid-configuration`) once the realm is set.
 6. Audience. `PLAESY_OIDC_AUDIENCE` is used for API access tokens. The BFF checks the ID token against the client ID, as OIDC requires. The owner should confirm this split.
 7. Session lifetime (`session_ttl`, at most 24 hours). No value is chosen yet.
-8. Same-origin hosting: the reverse proxy in front of the server serves `plaesy.mahbubzulkarnain.com`, so the `SameSite=Lax` cookie is same-site. The `Secure` attribute is set because the redirect URI is https.
+8. Same-origin hosting: the UI and BFF share `plaesy.mahbubzulkarnain.com`. The reverse proxy must route `api.` and `mcp.` hosts to their backends and must not route BFF paths on those hosts. The cookie is host-only and `Secure`, which the `__Host-` prefix requires.
 
-Open questions raised by the hostname (for the worker and the owner):
+Resolved by the 2026-12-02 layout: the `/api` and `/mcp` path questions are closed (there are no such paths; the API and MCP have their own hosts). The cookie is host-only, so the browser does not send it to the `api.` or `mcp.` hosts.
 
-- `/api` prefix: the routes in this repo are `/v1/tenancy/...`, `/auth/*` at the root. Either the proxy strips `/api` before forwarding, or the server must mount the routes under `/api`. Not decided.
-- The session cookie has `Path=/`, so the browser also sends it to `/mcp`. The CSRF guard only covers the tenancy routes. The MCP endpoint must not accept the session cookie as identity unless it gets the same check. Not decided.
+Still open: the forwarded token and the audience mapping (see the code gaps above), and the realm, client ID, and client secret.
 
 ## Validation rerun reminder
 
