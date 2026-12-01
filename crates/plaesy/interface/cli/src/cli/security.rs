@@ -144,6 +144,24 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "hook contains shell execution or pipeline hazard",
                 });
             }
+            if contains_broad_permission(value) {
+                findings.push(Finding {
+                    severity: "high",
+                    rule_id: "PERM001",
+                    path: display.clone(),
+                    line: permission_line(&text).unwrap_or(1),
+                    message: "overly broad agent permission detected",
+                });
+            }
+            if is_mcp_config && contains_remote_mcp_endpoint(value) {
+                findings.push(Finding {
+                    severity: "medium",
+                    rule_id: "MCP003",
+                    path: display.clone(),
+                    line: endpoint_line(&text).unwrap_or(1),
+                    message: "remote MCP HTTP(S) endpoint configured; review and explicitly consent before network access",
+                });
+            }
         }
         for (idx, line) in text.lines().enumerate() {
             let lower = line.to_ascii_lowercase();
@@ -174,13 +192,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "prompt-injection instruction pattern detected; content redacted",
                 });
             }
-            if lower.contains("allow")
+            if parsed_json.is_none()
+                && lower.contains("allow")
                 && (line.contains("\"*\"")
                     || lower.contains("allow *")
                     || lower.contains("allow: *")
                     || lower.contains("allow: [*]")
                     || lower.contains("allowall")
-                    || lower.contains("dangerouslyskippermissions"))
+                    || lower.contains("dangerouslyskippermissions")
+                    || broad_permission_pattern(&lower))
             {
                 findings.push(Finding {
                     severity: "high",
@@ -219,7 +239,9 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "MCP launch uses a mutable package or insecure remote pattern",
                 });
             }
-            if lower.contains("http://") && (lower.contains("mcp") || lower.contains("server")) {
+            if lower.contains("http://")
+                && (is_mcp_config || lower.contains("mcp") || lower.contains("server"))
+            {
                 findings.push(Finding {
                     severity: "high",
                     rule_id: "MCP002",
@@ -228,22 +250,79 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "MCP/server endpoint uses plaintext HTTP",
                 });
             }
-            if is_mcp_config
-                && (lower.contains("url") || lower.contains("endpoint"))
-                && (lower.contains("https://") || lower.contains("http://"))
-            {
-                findings.push(Finding {
-                    severity: "medium",
-                    rule_id: "MCP003",
-                    path: display.clone(),
-                    line: idx + 1,
-                    message: "remote MCP HTTP(S) endpoint configured; review and explicitly consent before network access",
-                });
-            }
         }
     }
     findings.sort_by(|a, b| (&a.path, a.line, a.rule_id).cmp(&(&b.path, b.line, b.rule_id)));
     Ok(findings)
+}
+
+fn contains_broad_permission(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(object) => object.iter().any(|(key, child)| {
+            if key.eq_ignore_ascii_case("allow") {
+                permission_is_broad(child)
+            } else {
+                contains_broad_permission(child)
+            }
+        }),
+        serde_json::Value::Array(values) => values.iter().any(contains_broad_permission),
+        _ => false,
+    }
+}
+
+fn permission_is_broad(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(rule) => broad_permission_pattern(&rule.to_ascii_lowercase()),
+        serde_json::Value::Array(values) => values.iter().any(permission_is_broad),
+        _ => false,
+    }
+}
+
+fn broad_permission_pattern(value: &str) -> bool {
+    let compact = value
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect::<String>();
+    compact == "*"
+        || ["bash(*)", "powershell(*)", "edit(*)", "write(*)", "read(*)"]
+            .iter()
+            .any(|pattern| compact.contains(pattern))
+        || compact
+            .split([',', '[', ']', '"', '\''])
+            .any(|entry| entry == "*")
+}
+
+fn contains_remote_mcp_endpoint(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(object) => object.iter().any(|(key, child)| {
+            let is_endpoint_key = key.eq_ignore_ascii_case("url")
+                || key.eq_ignore_ascii_case("endpoint")
+                || key.eq_ignore_ascii_case("uri");
+            (is_endpoint_key
+                && child.as_str().is_some_and(|url| {
+                    let lower = url.to_ascii_lowercase();
+                    lower.starts_with("http://") || lower.starts_with("https://")
+                }))
+                || contains_remote_mcp_endpoint(child)
+        }),
+        serde_json::Value::Array(values) => values.iter().any(contains_remote_mcp_endpoint),
+        _ => false,
+    }
+}
+
+fn permission_line(text: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| line.to_ascii_lowercase().contains("allow"))
+        .map(|index| index + 1)
+}
+
+fn endpoint_line(text: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| {
+            let lower = line.to_ascii_lowercase();
+            lower.contains("http://") || lower.contains("https://")
+        })
+        .map(|index| index + 1)
 }
 
 fn key_line(text: &str, key: &str) -> Option<usize> {

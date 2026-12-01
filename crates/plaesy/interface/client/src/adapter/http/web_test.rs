@@ -1,6 +1,6 @@
 use super::web::{
-    decode_or_fallback, decode_validation_report, ensure_success_status, validation_request_url,
-    FetchError, ValidationOutcome, ValidationReport, ValidationSource,
+    configured_api_base_url, decode_or_fallback, decode_validation_report, ensure_success_status,
+    validation_request_url, FetchError, ValidationOutcome, ValidationReport, ValidationSource,
 };
 use serde_json::json;
 
@@ -9,6 +9,80 @@ fn validation_http_status_accepts_success_and_rejects_server_errors() {
     assert_eq!(ensure_success_status(200), Ok(()));
     assert_eq!(ensure_success_status(299), Ok(()));
     assert_eq!(ensure_success_status(503), Err(FetchError::HttpStatus(503)));
+}
+
+#[test]
+fn configured_api_base_url_is_optional_and_http_only() {
+    assert_eq!(configured_api_base_url(None), None);
+    assert_eq!(configured_api_base_url(Some("  ")), None);
+    assert_eq!(
+        configured_api_base_url(Some(" https://api.example.test/// ")),
+        Some("https://api.example.test".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("http://localhost:8080")),
+        Some("http://localhost:8080".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("http://[::1]:8080/")),
+        Some("http://[::1]:8080".into())
+    );
+    assert_eq!(configured_api_base_url(Some("https://bad host")), None);
+    assert_eq!(configured_api_base_url(Some("https://bad..host")), None);
+    assert_eq!(configured_api_base_url(Some("https://-bad.example")), None);
+    assert_eq!(configured_api_base_url(Some("https://bad-.example")), None);
+    assert_eq!(
+        configured_api_base_url(Some("https://bad_host.example")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:bad")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:65536")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test#frag")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:65536")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:0")),
+        Some("https://api.example.test:0".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test/ extra")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("ftp://api.example.test")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test/path")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test?q=x")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://user@api.example.test")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:bad")),
+        None
+    );
+    assert_eq!(
+        validation_request_url("https://api.example.test///", json!({"ok": true})).0,
+        "https://api.example.test/v1/validate"
+    );
 }
 
 #[test]

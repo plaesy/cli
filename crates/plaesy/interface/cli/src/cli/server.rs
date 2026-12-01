@@ -17,7 +17,7 @@ use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
 use plaesy_interface_http::auth::{KeySource, Verifier};
 use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
-use plaesy_interface_http::{router, SharedStore};
+use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::net::TcpListener;
@@ -219,7 +219,7 @@ pub fn run(args: &Args) -> CliResult {
 
 async fn run_until_shutdown(config: ServerConfig, tenancy: Option<TenancyApp>) -> CliResult {
     let store = open_store(&config.db)?;
-    let app = build_app(store, tenancy);
+    let app = build_app(store, tenancy, &config.cors_origins);
     match tls_paths() {
         Some((cert, key)) => {
             let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
@@ -256,10 +256,14 @@ fn tls_paths() -> Option<(PathBuf, PathBuf)> {
 }
 
 /// Menggabungkan router dokumen dengan router tenancy bila ada.
-fn build_app(store: SharedStore, tenancy: Option<TenancyApp>) -> axum::Router {
+fn build_app(
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    cors_origins: &[String],
+) -> axum::Router {
     match tenancy {
-        Some(state) => router(store).merge(tenancy_router(state)),
-        None => router(store),
+        Some(state) => router_with_cors(store, cors_origins).merge(tenancy_router(state)),
+        None => router_with_cors(store, cors_origins),
     }
 }
 
@@ -284,7 +288,17 @@ pub async fn serve_on(
     store: SharedStore,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    serve_with_tenancy(listener, store, None, shutdown).await
+    serve_on_with_cors(listener, store, &[], shutdown).await
+}
+
+/// Serves the document router with an explicit exact-origin CORS allowlist.
+pub async fn serve_on_with_cors(
+    listener: TcpListener,
+    store: SharedStore,
+    cors_origins: &[String],
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    serve_with_tenancy_and_cors(listener, store, None, cors_origins, shutdown).await
 }
 
 /// Like [`serve_on`], and also mounts the tenancy routes when `tenancy` is set.
@@ -298,10 +312,18 @@ pub async fn serve_with_tenancy(
     tenancy: Option<TenancyApp>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    let app = match tenancy {
-        Some(state) => router(store).merge(tenancy_router(state)),
-        None => router(store),
-    };
+    serve_with_tenancy_and_cors(listener, store, tenancy, &[], shutdown).await
+}
+
+/// Like [`serve_with_tenancy`], with an explicit exact-origin CORS allowlist.
+pub async fn serve_with_tenancy_and_cors(
+    listener: TcpListener,
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    cors_origins: &[String],
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let app = build_app(store, tenancy, cors_origins);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await

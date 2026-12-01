@@ -5637,6 +5637,7 @@ dependencies = [
  "playwright-rs",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -5645,6 +5646,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "futures-util",
  "jsonwebtoken",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
@@ -5657,6 +5659,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "tower-http",
  "uuid",
 ]
 
