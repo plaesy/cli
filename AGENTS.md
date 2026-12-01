@@ -1,9 +1,9 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file gives coding agents guidance for working in this repository.
 
-> I wants do not ask follow-up questions; make the best decision yourself (read decission, knowledge from memory, or research into internet, jurnal, context7 for valid information) and report the underlying assumptions once you are done. But if you have question or decision from me, always use "AskUserQuestion" or similar.
-> I wants never wait, always do what you can do.
+> Do not ask follow-up questions. Make the best decision yourself (read decisions, knowledge from memory, or research on the internet, in journals, or with context7 for valid information) and report the underlying assumptions once you are done. If you have a question or decision for me, always use "AskUserQuestion" or similar.
+> Never wait; always do what you can do.
 
 See also "~/_/AGENTS.md", "skills/using-plaesy", "skills/learning", and "skills/rust".
 
@@ -29,10 +29,8 @@ Default workspace member is `crates/plaesy/plaesy` (the `plaesy` binary), so pla
 
 Tests that need downloaded ONNX models must skip with a message when the model is missing; run `make model` (`scripts/install-model.sh`) once to fetch it.
 
-
 - Build (scoped): `cargo build -p <crate> --locked`. Workspace or release builds are owner only. The root is a virtual manifest; `default-members` is the `plaesy` package, so bare `cargo test` covers only that package.
 - Run from source: `cargo run --locked -- <args>`.
-- All tests (owner only, not during work): `cargo test --workspace --locked`.
 - One test or filter: `cargo test --workspace --locked <name-substring>`, or `make test-one TEST=<name>`. Use `-- --exact` with the full path for a single test. Example: `cargo test --locked identity_policy` runs every test whose path contains that string.
 - Single integration test file: `cargo test --locked -p plaesy --test <file_stem>`, for example `--test run_crash_recovery`.
 - Lint (scoped): `cargo clippy -p <crate> --all-targets --locked -- -D warnings`. Workspace-wide lint is owner only.
@@ -60,7 +58,7 @@ Windows notes:
 - `support/`: tooling crates (analysis, designlint, mdlint, tasks, loop, plugins, common, collab).
 - `plugin/sdk`: plugin SDK.
 
-The repository is a Cargo workspace (virtual root manifest). Every package lives under `crates/plaesy/` and is named `plaesy-*`, except the facade `plaesy` (`crates/plaesy/plaesy`), which holds the binary `src/main.rs`, the library re-exports in `src/lib.rs`, the integration tests, the benches, and the examples. Layout and dependency rules are in `docs/adr/0003-crate-structure.md` and `docs/adr/0011-client-structure.md`. The module-to-crate map is in ADR 0003 (section "Pemetaan modul"). `crates/plaesy/interface/client` (`plaesy-interface-client`) is the skeleton for the visual flow editor.
+The facade package `plaesy` (`crates/plaesy/plaesy`) is the only exception to the `plaesy-*` naming. It holds the binary `src/main.rs`, the library re-exports in `src/lib.rs`, the integration tests, the benches, and the examples. Layout and dependency rules are in `docs/adr/0003-crate-structure.md` and `docs/adr/0011-client-structure.md`. The module-to-crate map is in ADR 0003 (section "Pemetaan modul"). `crates/plaesy/interface/client` (`plaesy-interface-client`) is the skeleton for the visual flow editor.
 
 - **Domain (`crates/plaesy/domain/*`).** IR rules without I/O: `flow`, `data`, `api`, `app`, `design`, `identity` (identity, authz, secrets), `workflow` (runstore, task_run, policy). `plaesy-domain-*` must not reach tokio, axum, rusqlite, ureq, notify, ort, usearch, keyring, reqwest, or hyper; `tests/architecture_test.rs` checks this.
 - **Adapters (`crates/plaesy/adapter/*`).** I/O: `memory`, `relay`, `runtime` (the execution adapter contract and the runtime), and `design-ir` (design-ir/1 validator and codegen; feature `designir-dioxus`).
@@ -92,14 +90,12 @@ The repository is a Cargo workspace (virtual root manifest). Every package lives
 
 ## Known discrepancies
 
-- `CONTRIBUTING.md` says "Rust 1.92 or newer" and "This project does not run CI", but `rust-toolchain.toml` pins 1.99.1 and `.github/workflows/ci.yml` exists (fmt, clippy, test, release build on Linux, macOS and Windows). Treat the pinned toolchain and the workflow as current unless the user says otherwise.
-
+- `CONTRIBUTING.md` says "Rust 1.92 or newer" and "This project does not run CI", but `rust-toolchain.toml` pins 1.99.1 and `.github/workflows/ci.yml` exists. The workflow runs fmt, clippy, tests, a release build, and an installer end-to-end test on Linux, macOS and Windows. Treat the pinned toolchain and the workflow as current unless the user says otherwise, and check the workflow before assuming it is inactive.
 
 ## Repository state
 
 - The default branch is `main`. Check the active branch with `git branch --show-current` before committing; integration work for agent features lives on `integrate/agent-features`.
 - Agent worktrees live under `~/.plaesy/worktrees/agent-*`, outside the repo; older sessions may still have them in `.claude/worktrees/agent-*`. Committed work there is merged or lives on its branch, but a worktree can also hold uncommitted changes that exist nowhere else. Before removing one, run `git -C <worktree> status --porcelain`; remove it only when that prints nothing, or after the owner decides to discard or commit its changes. Read `main` or the active branch for source of truth.
 - Disk: a full workspace build needs many GB under `target/`. `cargo clean` can fail while MCP servers hold `plaesy.exe`; stop those processes first.
-- Commit policy: `CLAUDE.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
-- CONTRIBUTING.md says the project runs no CI, but `.github/workflows/ci.yml` exists. It runs fmt, clippy, tests, and an installer end-to-end test on three OSes. Check the workflow before assuming it is inactive.
+- Commit policy: `AGENTS.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
 - `docs/platform/` describes target designs. Do not present a planned capability as implemented; check the code and tests first.
