@@ -165,6 +165,7 @@ Keycloak realm: the server worker is still choosing it.
 8. Same-origin hosting: the reverse proxy in front of the server serves `plaesy.mahbubzulkarnain.com`, so the `SameSite=Lax` cookie is same-site. The `Secure` attribute is set because the redirect URI is https.
 
 Open questions raised by the hostname (for the worker and the owner):
+
 - `/api` prefix: the routes in this repo are `/v1/tenancy/...`, `/auth/*` at the root. Either the proxy strips `/api` before forwarding, or the server must mount the routes under `/api`. Not decided.
 - The session cookie has `Path=/`, so the browser also sends it to `/mcp`. The CSRF guard only covers the tenancy routes. The MCP endpoint must not accept the session cookie as identity unless it gets the same check. Not decided.
 
