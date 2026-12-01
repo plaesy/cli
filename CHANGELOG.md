@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy security scan [--root PATH] [--json]` performs an offline scan of supported agent/harness instruction files, settings, MCP configuration, hooks, agent definitions, and skills. It reports secret-like values without printing them, ECC private-key material (P-256/secp256r1, Ed25519, Curve25519/X25519) via `SEC002` without printing the key value, `PROMPT001` for selected prompt-injection directives without emitting instruction text, broad permissions, selected hook/MCP hazards, and malformed JSON/TOML; high and critical findings return nonzero. Marker matching uses constant-time comparison. See `docs/agent-security-scan.md` for scope and limitations.
+
 - `plaesy triage` writes a local diagnostics bundle for a bug report: the plaesy version, OS, git, whether the directory is a repository, and each delegate provider with its status. Every line is redacted, and nothing is sent. `--out <file>` writes it to a file.
 - `plaesy harness ls` lists the 40 agent harnesses of the Orchestrator reference with their TUI, chat, and reviewer support. `plaesy harness check [id]` reports whether each harness's executable is on PATH, with its version from `--version`. Harnesses whose executable name the reference does not state are reported as unverified and never run. Nothing starts an agent session.
 - `plaesy notify` keeps notifications for four events (input needed, ready to merge, merged, closed) in `.plaesy/notifications.jsonl`. `add` records one, `ls [--unread]` lists them, `read --id <id>` or `read --all` marks them as read without deleting them, and `clear --id <id>` or `clear --all` removes them.
