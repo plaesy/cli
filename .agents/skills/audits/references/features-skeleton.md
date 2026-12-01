@@ -1,6 +1,6 @@
 # Feature inventory skeleton (`<product>/features/README.md`)
 
-Copy this into `<audit-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written, because existing files use them. Replace `<subject>` in the last column with the subject's folder name.
+Copy this into `<audit-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written. Replace `<subject>` in the last column with the subject's folder name.
 
 ```markdown
 # <Product>: feature inventory
@@ -19,7 +19,7 @@ Copy this into `<audit-root>/<product>/features/README.md` and fill every sectio
 
 ID prefix: `<PREFIX>`, three digits. IDs are never reused.
 
-| ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di <subject> |
+| ID | Feature (testable behavior) | Source | Category | Status in <subject> |
 |---|---|---|---|---|
 | <PREFIX>-001 | <one testable behavior: input, action, result> | <label>: <permalink to the pinned commit> | <category> | belum |
 

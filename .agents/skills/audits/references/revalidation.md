@@ -8,7 +8,7 @@ Revalidate when any of these is true:
 
 - The subject's revision pinned in a document header is older than the commit you are working from.
 - `git diff <pinned>..HEAD -- <source>` shows changes. Use the diff to scope the work: if nothing under `<source>` changed, subject-side status claims still hold. Documentation-only changes do not trigger a code recheck, but they can change documentation links.
-- A gap finding's `Lokasi` cell cites a path or line that the diff touches.
+- A gap finding's `Location` cell cites a path or line that the diff touches.
 
 A product audit's own pinned commit does not change when the subject changes. It changes only when the product is re-audited. Revalidation applies to the subject side: status claims (`belum`, `sebagian`, `ada`), evidence notes, and gap findings.
 
@@ -23,22 +23,22 @@ Only the files in the second list need a line-level recheck. The rest need an id
 
 ## Steps
 
-1. **Record the new revision.** Write the full SHA in the header of every document that the check feeds (the index, the check record, the product file). Do not overwrite the old SHA silently; keep it in a `Koreksi` entry with the date.
+1. **Record the new revision.** Write the full SHA in the header of every document that the check feeds (the index, the check record, the product file). Do not overwrite the old SHA silently; keep it in a `Corrections` entry with the date.
 2. **Rerun the identifier search** for every `belum` row in the check record. An identifier can appear or disappear when code changes. Update the hit count, the verdict, and the reason. Keep the final verdict unchanged unless a test read supports a change.
 3. **Recheck every `sebagian` and `ada` row.** For each row:
    - Confirm each cited path exists at the new revision.
    - Confirm each cited test function exists.
    - Read the test assertions again and confirm they still check the behaviour the row describes.
    - If the test or module moved, update the path. If the behaviour changed, change the status and say why.
-4. **Recheck gap findings.** For each row in `bugs.md`, `missing-features.md`, and `ux.md`, confirm the `Lokasi` lines still show the condition. Update line numbers when code moved. Mark `fixed` only when a test that passes at the new revision is named in the `Bukti` cell, with the label `test-executed` or `runtime-verified`.
-5. **Record the outcome** for each changed row in the document's `Koreksi` section: row ID, old value, new value, and reason. A row that is unchanged needs no entry.
+4. **Recheck gap findings.** For each row in `bugs.md`, `missing-features.md`, and `ux.md`, confirm the `Location` lines still show the condition. Update line numbers when code moved. Mark `fixed` only when a test that passes at the new revision is named in the `Evidence` cell, with the label `test-executed` or `runtime-verified`.
+5. **Record the outcome** for each changed row in the document's `Corrections` section: row ID, old value, new value, and reason. A row that is unchanged needs no entry.
 6. **Update the audits index** so its counts and revision match the product or gap files.
 
 ## Stale claims
 
 A claim is stale when its evidence no longer exists at the new revision: a path is gone, a test is removed, or the assertion no longer matches the row.
 
-- Do not leave a stale citation in place. Either fix it with the new path, or downgrade the row and write the reason in `Koreksi`.
+- Do not leave a stale citation in place. Either fix it with the new path, or downgrade the row and write the reason in `Corrections`.
 - A downgraded `sebagian` row becomes `belum` only when no module with a test covers any part of the behaviour. Otherwise it stays `sebagian` with a corrected note.
 - A removed `ada` row returns to `sebagian` or `belum` according to the same rule.
 
@@ -51,7 +51,7 @@ A claim is stale when its evidence no longer exists at the new revision: a path 
 
 ## Record of the check
 
-End the revalidation with a short entry in the document's `Koreksi` section:
+End the revalidation with a short entry in the document's `Corrections` section:
 
 - Date.
 - Old revision and new revision (both full SHAs).

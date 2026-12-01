@@ -1,8 +1,10 @@
 # Feature inventory rules (`<product>/features/README.md` and detail files)
 
-A feature inventory is the index of one product's testable behaviors, with each behavior's status against the subject project. Start a new file from `features-skeleton.md`. Keep the column names listed below exactly as they are, because existing files and tools read them.
+A feature inventory is the index of one product's testable behaviors, with each behavior's status against the subject project. Start a new file from `features-skeleton.md`. Keep the column names listed below exactly as they are, because tools read them.
 
-In the column names, `<subject>` is the subject's folder name. In this repository the column reads `Status di plaesy`.
+In the column names, `<subject>` is the subject's folder name. In this repository the status column reads `Status in plaesy`.
+
+Existing product files were written in Indonesian and keep their column names: `Fitur (perilaku yang bisa diuji)`, `Sumber`, `Kategori`, and `Status di plaesy`. Those names mean the same as the English names below. Do not rename them in existing files unless the owner asks.
 
 ## Header
 
@@ -17,10 +19,10 @@ Every `features/README.md` starts with these fields, in this order:
 
 ## Table
 
-- Columns, in this order: `ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di <subject>`.
+- Columns, in this order: `ID | Feature (testable behavior) | Source | Category | Status in <subject>`.
 - One row per testable behavior. Split a row when it describes two behaviors. Merge rows that describe the same behavior.
-- The Fitur cell states an observable behavior (input, action, and result), not a feature name.
-- The Kategori cell is a short domain label that the product uses or that the ledger defines.
+- The Feature cell states an observable behavior (input, action, and result), not a feature name.
+- The Category cell is a short domain label that the product uses or that the ledger defines.
 
 ## IDs
 
@@ -28,17 +30,19 @@ Every `features/README.md` starts with these fields, in this order:
 - Numbers start at 001 for each product and increase. The number is never reused, even when a row is removed. A removed row keeps its number and is noted in the Notes section.
 - The product code is recorded in the ledger (`<product>/README.md`). Do not invent a new code for an existing product.
 
-## Sumber (source)
+## Source
 
 - Use an immutable permalink to the pinned commit: `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>`.
 - Do not cite a branch name or a bare file name.
 - Prefix the cell with the label that the claim reached (`documented`, `source-reviewed`, `test-read`, `test-executed`, or `runtime-verified`). Use `UNKNOWN` when the claim is not verified.
 
-## Status (`Status di <subject>`)
+## Status (`Status in <subject>`)
 
-- `belum`: no code with a matching test covers the behavior.
-- `sebagian`: matching code and tests cover part of the behavior. Name the module and the test in the evidence note under the table.
-- `ada`: the full behavior is covered by a test. Use it only after reading the test and confirming it covers the whole behavior. Name the test in the evidence note.
+The status values are fixed codes. Existing data uses them, so do not rename them.
+
+- `belum` (not yet): no code with a matching test covers the behavior.
+- `sebagian` (partial): matching code and tests cover part of the behavior. Name the module and the test in the evidence note under the table.
+- `ada` (full): the full behavior is covered by a test. Use it only after reading the test and confirming it covers the whole behavior. Name the test in the evidence note.
 
 ## Evidence notes
 
@@ -52,11 +56,11 @@ Create a detail file only when one feature needs more space than a table row can
 - The file name is the feature in kebab-case, without the product prefix.
 - The file starts with the same pinned commit and the feature's ID.
 - It lists each behavior as its own numbered item, with the same evidence labels and permalinks as the table.
-- The table row links to the detail file in the Sumber or Catatan cell. The row keeps the status.
+- The table row links to the detail file in the Source or Notes cell. The row keeps the status.
 
 ## Before finishing
 
 - The header fields are all filled, and the pinned commit is a full SHA.
 - IDs are unique in the file. No number is reused.
 - Every `sebagian` and `ada` row has an evidence note.
-- Every Sumber cell is a permalink to the pinned commit.
+- Every Source cell is a permalink to the pinned commit.

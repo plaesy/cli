@@ -84,9 +84,9 @@ Use the same layout for all three. Change only the title and the kind of finding
 
 **Evidence labels.** The highest label reached, in this order: `documented`, `source-reviewed`, `test-read`, `test-executed`, `runtime-verified`. Use `UNKNOWN` when none was reached.
 
-**Status.** `open`, `fixed`, or `won't-fix`. Mark `fixed` only when a passing test is named in the `Bukti` cell.
+**Status.** `open`, `fixed`, or `won't-fix`. Mark `fixed` only when a passing test is named in the `Evidence` cell.
 
-| ID | Lokasi | Kondisi pemicu | Prinsip atau aturan yang dilanggar | Severitas | Bukti | Status | Rekomendasi |
+| ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
 | <KIND>-<AREA>-001 | `<path>:<line>` (`<function>`), or the test name | <condition that triggers the behaviour> | <the principle, contract, or rule broken, with its source> | <0-4> | <label>: <what was read or run> | open | <one concrete change> |
 
@@ -101,6 +101,6 @@ Use the same layout for all three. Change only the title and the kind of finding
 
 ## Notes for the author
 
-- A row needs all eight cells. If a cell does not apply, write `none` and explain it in the row's `Bukti` cell.
-- `Lokasi` gives a path with a line number, or a test name. A bare file name is not enough.
+- A row needs all eight cells. If a cell does not apply, write `none` and explain it in the row's `Evidence` cell.
+- `Location` gives a path with a line number, or a test name. A bare file name is not enough.
 - Cite each line range with the revision named in the header. Re-check ranges during revalidation (see `revalidation.md`).

@@ -27,7 +27,7 @@ Each term is stated. If a term is zero, write zero.
 
 ## Corrections
 
-When a count changes after a check, record the correction in the product file under a `Koreksi` heading. Give the old value, the new value, and the reason. Also correct the audits index so it matches the product file. Do not silently replace a number.
+When a count changes after a check, record the correction in the product file under a `Corrections` heading. Give the old value, the new value, and the reason. Also correct the audits index so it matches the product file. Do not silently replace a number. (Some existing files use the heading `Koreksi`; keep that heading in those files.)
 
 ## Reporting coverage honestly
 

@@ -33,7 +33,7 @@ Follow `references/layouts.md`. Start a new product from the skeletons: `referen
 5. Keep one row per testable behavior. Keep a command list together only when the source presents it as one item, and say so.
 6. Do not create tasks from an audit. Map each leaf to an existing task or backlog record of the subject, if one exists. Any new implementation need goes to the owner as a question.
 7. Build and test only when the user authorizes it. Audits read source; they do not run upstream builds or tests otherwise.
-8. Language. This skill and every file in `references/` are in English. New audit documents (ledgers, feature inventories, gap files) are written in English. Existing audit files keep their current language until the owner asks for a translation. Column names, status values, and ID formats stay exactly as the reference files define them, even when they are non-English words.
+8. Language. This skill and every file in `references/` are in English, and so are new audit documents (ledgers, feature inventories, gap files). Existing feature inventories keep their Indonesian text and column names until the owner asks for a translation. The status codes `belum`, `sebagian`, and `ada` are fixed data codes that existing files use; do not rename them.
 
 ## Ledger (`<product>/README.md`)
 
@@ -41,7 +41,7 @@ Sections, in order: identity and revision; evidence boundary (what was inspected
 
 ## Feature inventory (`<product>/features/README.md`)
 
-Follow `references/features.md`. It covers the header fields, the table columns (the status column is `Status di <subject>`), ID rules, permalinks in the Sumber column, status meanings, evidence notes, and when to create a detail file.
+Follow `references/features.md`. It covers the header fields, the table columns (the status column is `Status in <subject>`), ID rules, permalinks in the Source column, status meanings, evidence notes, and when to create a detail file.
 
 ## Cross-product (`cross-product/`)
 
@@ -70,7 +70,7 @@ Findings about the subject project itself: `bugs.md` (BUG), `missing-features.md
 - **Columns.** Every table has the columns its reference file defines, with the names as written there.
 - **Counts.** `belum + sebagian + ada` equals the unique row count for each product. The index matches the product files.
 - **Severity.** Every gap row has a severity from 0 to 4, computed from impact and frequency. Where assessors differ, the higher value is used unless a reason is written in the row.
-- **Evidence.** Every `sebagian` and `ada` feature row has an evidence note naming the module path and the test. Every gap row has an evidence label and a path or test in its `Bukti` or `Lokasi` cell.
+- **Evidence.** Every `sebagian` and `ada` feature row has an evidence note naming the module path and the test. Every gap row has an evidence label and a path or test in its `Evidence` or `Location` cell.
 - **Links.** Links resolve from the file's own location. The gap README links to `bugs.md`, `missing-features.md`, and `ux.md`, and each link resolves. Links from this skill to its references resolve. Relative links that point outside the audit root are noted, not silently changed.
 - **Lint.** Markdown in every changed file passes the project's Markdown lint. In this repository that is `plaesy validate markdown <files> --no-baseline`. Check the exit code, not only the last line of output.
 - **Index.** The audits index lists the product and its files.
