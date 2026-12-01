@@ -74,4 +74,3 @@ Use this procedure to reproduce every row marked `runtime-verified`. Work only i
 8. Dashboard: create `.plaesy/tasks/<status>/<folder>/` (with or without `task.md`), optionally `.plaesy/analysis/delegate-usage.jsonl`, then `plaesy dashboard --path <dir> --out <file>`.
 9. Server: `plaesy server --bind 127.0.0.1:8790 --db <temp file>`, then `curl http://127.0.0.1:8790/v1/documents/flow` (returns 200).
 10. Clean up: stop the servers and `plaesy` processes, remove the temp worktree with `git worktree remove`, and keep the screenshots and logs in the temp folder.
-
