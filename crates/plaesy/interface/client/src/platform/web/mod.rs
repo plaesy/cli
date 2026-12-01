@@ -35,7 +35,7 @@ fn App() -> Element {
     let store = use_hook(|| Rc::new(seeded_store()));
     let mut page = use_signal(|| Page::FlowEditor(seed_flow_id()));
     // Server availability diperiksa sekali saat aplikasi dimuat.
-    let server_available = use_hook(|| check_server_available());
+    let server_available = use_hook(check_server_available);
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
     let current = page();
     let content = if guard.allows(&current) {
@@ -601,6 +601,123 @@ fn describe(issue: &LocalIssue) -> String {
         LocalIssue::UnknownSource { module, source } => {
             format!("{module} references unknown {source}")
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_flow_id_mengambil_id_dari_fixture() {
+        assert_eq!(seed_flow_id(), "flw_01J9Z3K8");
+    }
+
+    #[test]
+    fn error_message_menurut_variasi_galat() {
+        assert_eq!(
+            error_message(&ActionError::NotFound("m9".into())),
+            "Modul m9 tidak ditemukan"
+        );
+        assert_eq!(
+            error_message(&ActionError::AlreadyExists("m1".into())),
+            "Id m1 sudah dipakai"
+        );
+    }
+
+    #[test]
+    fn operation_label_gunakan_operasi_atau_kind() {
+        let tanpa_operasi = ModuleView {
+            id: "m1".into(),
+            kind: "approval".into(),
+            operation: String::new(),
+            inputs: vec![],
+        };
+        assert_eq!(operation_label(&tanpa_operasi), "approval");
+
+        let dengan_operasi = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: "billing.get_invoice".into(),
+            inputs: vec![],
+        };
+        assert_eq!(operation_label(&dengan_operasi), "billing.get_invoice");
+    }
+
+    #[test]
+    fn input_summary_tampilkan_input_atau_kosong() {
+        let kosong = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: String::new(),
+            inputs: vec![],
+        };
+        assert_eq!(input_summary(&kosong), "Tanpa input");
+
+        let dengan_input = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: String::new(),
+            inputs: vec![("id".into(), "m0.invoice".into())],
+        };
+        assert_eq!(input_summary(&dengan_input), "id ← m0.invoice");
+    }
+
+    #[test]
+    fn kind_color_kembalikan_warna_dan_fallback() {
+        assert_eq!(kind_color("action"), "#7BA7FF");
+        assert_eq!(kind_color("approval"), "#F7C879");
+        assert_eq!(kind_color("tidak_dikenal"), "#9EB0C1");
+    }
+
+    #[test]
+    fn describe_menurut_variasi_masalah() {
+        assert_eq!(describe(&LocalIssue::EmptyId), "Module has no id");
+        assert_eq!(
+            describe(&LocalIssue::DuplicateId("m1".into())),
+            "Duplicate id: m1"
+        );
+        assert_eq!(
+            describe(&LocalIssue::UnknownSource {
+                module: "m2".into(),
+                source: "m9".into()
+            }),
+            "m2 references unknown m9"
+        );
+    }
+
+    #[test]
+    fn fallback_positions_menyebarkan_modul_dalam_grid() {
+        let positions =
+            fallback_positions(&["a".into(), "b".into(), "c".into(), "d".into(), "e".into()]);
+        assert_eq!(positions.len(), 5);
+        assert_eq!(positions.get("a"), Some(&Position { x: 0, y: 0 }));
+        assert_eq!(positions.get("e"), Some(&Position { x: 0, y: 120 }));
+    }
+
+    #[test]
+    fn node_coordinates_mentranslasikan_posisi() {
+        let posisi = Position { x: 100, y: 200 };
+        assert_eq!(node_x(&posisi), 28 + 100 * 3 / 4);
+        assert_eq!(node_y(&posisi), 52 + 200 * 3 / 5);
+    }
+
+    #[test]
+    fn load_flow_membaca_dokumen_yang_disimpan() {
+        let store = MemoryStore::default();
+        let id = seed_flow_id();
+        services::save(&store, &id, FIXTURE).expect("simpan dokumen contoh");
+        let loaded = load_flow(&store, &id).expect("muat dokumen contoh");
+        assert_eq!(loaded.name, "kirim-faktur");
+        assert!(!loaded.modules.is_empty());
+    }
+
+    #[test]
+    fn load_flow_laporkan_dokumen_hilang() {
+        let store = MemoryStore::default();
+        let err = load_flow(&store, "tidak_ada").expect_err("dokumen hilang harus galat");
+        assert!(!err.is_empty());
     }
 }
 

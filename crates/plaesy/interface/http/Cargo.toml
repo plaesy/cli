@@ -14,10 +14,11 @@ plaesy-adapter-codegen-js = { path = "../../adapter/codegen-js" }
 plaesy-adapter-codegen-go = { path = "../../adapter/codegen-go" }
 axum = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
-tokio = { workspace = true }
 tower = { workspace = true }
 tempfile = { workspace = true }
 

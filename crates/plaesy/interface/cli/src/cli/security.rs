@@ -100,6 +100,11 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
         let display = safe_path(rel);
         let text = fs::read_to_string(&file)?;
         let ext = file.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let file_name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        let is_mcp_config = matches!(file_name, ".mcp.json" | "mcp.json");
         if ext == "json" && serde_json::from_str::<serde_json::Value>(&text).is_err()
             || ext == "jsonc" && jsonc_to_json(&text).is_err()
         {
@@ -111,6 +116,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                 message: "malformed JSON configuration",
             });
         }
+        let parsed_json = if ext == "json" {
+            serde_json::from_str::<serde_json::Value>(&text).ok()
+        } else if ext == "jsonc" {
+            jsonc_to_json(&text)
+                .ok()
+                .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        } else {
+            None
+        };
         if ext == "toml" && toml::from_str::<toml::Value>(&text).is_err() {
             findings.push(Finding {
                 severity: "high",
@@ -120,11 +134,17 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                 message: "malformed TOML configuration",
             });
         }
-        let file_name = file
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        let is_mcp_config = matches!(file_name, ".mcp.json" | "mcp.json");
+        if let Some(value) = parsed_json.as_ref() {
+            if contains_hook_shell_hazard(value) {
+                findings.push(Finding {
+                    severity: "high",
+                    rule_id: "HOOK001",
+                    path: display.clone(),
+                    line: key_line(&text, "hooks").unwrap_or(1),
+                    message: "hook contains shell execution or pipeline hazard",
+                });
+            }
+        }
         for (idx, line) in text.lines().enumerate() {
             let lower = line.to_ascii_lowercase();
             if secret_like(line) {
@@ -156,6 +176,9 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
             }
             if lower.contains("allow")
                 && (line.contains("\"*\"")
+                    || lower.contains("allow *")
+                    || lower.contains("allow: *")
+                    || lower.contains("allow: [*]")
                     || lower.contains("allowall")
                     || lower.contains("dangerouslyskippermissions"))
             {
@@ -167,7 +190,8 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "overly broad agent permission detected",
                 });
             }
-            if lower.contains("hooks")
+            if parsed_json.is_none()
+                && lower.contains("hooks")
                 && (lower.contains("sh -c")
                     || lower.contains("bash -c")
                     || lower.contains("eval ")
@@ -179,18 +203,6 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     path: display.clone(),
                     line: idx + 1,
                     message: "hook contains shell execution or pipeline hazard",
-                });
-            }
-            if is_mcp_config
-                && (lower.contains("url") || lower.contains("endpoint"))
-                && (lower.contains("https://") || lower.contains("http://"))
-            {
-                findings.push(Finding {
-                    severity: "medium",
-                    rule_id: "MCP003",
-                    path: display.clone(),
-                    line: idx + 1,
-                    message: "remote MCP HTTP(S) endpoint configured; review and explicitly consent before network access",
                 });
             }
             if (lower.contains("command") || lower.contains("args"))
@@ -216,10 +228,57 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "MCP/server endpoint uses plaintext HTTP",
                 });
             }
+            if is_mcp_config
+                && (lower.contains("url") || lower.contains("endpoint"))
+                && (lower.contains("https://") || lower.contains("http://"))
+            {
+                findings.push(Finding {
+                    severity: "medium",
+                    rule_id: "MCP003",
+                    path: display.clone(),
+                    line: idx + 1,
+                    message: "remote MCP HTTP(S) endpoint configured; review and explicitly consent before network access",
+                });
+            }
         }
     }
     findings.sort_by(|a, b| (&a.path, a.line, a.rule_id).cmp(&(&b.path, b.line, b.rule_id)));
     Ok(findings)
+}
+
+fn key_line(text: &str, key: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| line.to_ascii_lowercase().contains(&format!("\"{key}\"")))
+        .map(|index| index + 1)
+}
+
+fn contains_hook_shell_hazard(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(object) => object.iter().any(|(key, child)| {
+            if key.eq_ignore_ascii_case("hooks") {
+                contains_shell_hazard(child)
+            } else {
+                contains_hook_shell_hazard(child)
+            }
+        }),
+        serde_json::Value::Array(values) => values.iter().any(contains_hook_shell_hazard),
+        _ => false,
+    }
+}
+
+fn contains_shell_hazard(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(value) => {
+            let lower = value.to_ascii_lowercase();
+            lower.contains("sh -c")
+                || lower.contains("bash -c")
+                || lower.contains("eval ")
+                || lower.contains("curl ") && lower.contains("|")
+        }
+        serde_json::Value::Object(object) => object.values().any(contains_shell_hazard),
+        serde_json::Value::Array(values) => values.iter().any(contains_shell_hazard),
+        _ => false,
+    }
 }
 
 fn is_regular_non_symlink(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {

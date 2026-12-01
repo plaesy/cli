@@ -150,26 +150,36 @@ fn scan_reports_each_policy_rule_from_real_configuration() {
 }
 
 #[test]
-fn remote_mcp_endpoint_is_flagged_without_network_access() {
+fn unquoted_allow_all_permission_is_reported() {
     use plaesy_interface_cli::cli::security;
 
     let root = tempdir().expect("temporary project");
-    fs::write(
-        root.path().join(".mcp.json"),
-        r#"{"mcpServers":{"remote":{"url":"https://tools.example.test/mcp"}}}"#,
-    )
-    .expect("write static MCP endpoint config");
+    fs::write(root.path().join("AGENTS.md"), "permissions: allow *\n")
+        .expect("write broad permission");
+    let findings = security::scan(root.path()).expect("scan permission");
+    assert!(findings.iter().any(|finding| finding.rule_id == "PERM001"));
+}
 
-    let findings = security::scan(root.path()).expect("scan does not contact remote URL");
-    let mcp_finding = findings
-        .iter()
-        .find(|finding| finding.rule_id == "MCP003")
-        .expect("remote endpoint warning");
-    assert_eq!(mcp_finding.severity, "medium");
-    assert!(mcp_finding
-        .message
-        .contains("consent before network access"));
-    assert!(findings.iter().all(|finding| finding.path == ".mcp.json"));
+#[test]
+fn multiline_hook_command_is_reported() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::create_dir(root.path().join(".claude")).expect("create settings directory");
+    fs::write(
+        root.path().join(".claude/settings.json"),
+        r#"{
+  "hooks": {
+    "PreToolUse": [{
+      "command": "bash -c unsafe"
+    }]
+  }
+}
+"#,
+    )
+    .expect("write multiline hook config");
+    let findings = security::scan(root.path()).expect("scan hooks");
+    assert!(findings.iter().any(|finding| finding.rule_id == "HOOK001"));
 }
 
 #[test]
@@ -232,4 +242,27 @@ fn ecc_private_key_detected_as_sec002() {
             assert!(stdout.contains("ECC private key detected"));
         }
     }
+}
+
+#[test]
+fn remote_mcp_endpoint_is_flagged_without_network_access() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::write(
+        root.path().join(".mcp.json"),
+        r#"{"mcpServers":{"remote":{"url":"https://tools.example.test/mcp"}}}"#,
+    )
+    .expect("write static MCP endpoint config");
+
+    let findings = security::scan(root.path()).expect("scan does not contact remote URL");
+    let mcp_finding = findings
+        .iter()
+        .find(|finding| finding.rule_id == "MCP003")
+        .expect("remote endpoint warning");
+    assert_eq!(mcp_finding.severity, "medium");
+    assert!(mcp_finding
+        .message
+        .contains("consent before network access"));
+    assert!(findings.iter().all(|finding| finding.path == ".mcp.json"));
 }
