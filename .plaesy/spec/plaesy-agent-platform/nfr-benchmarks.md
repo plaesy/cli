@@ -172,17 +172,19 @@ Interpretasi:
 
 | Kriteria | Status |
 | --- | --- |
-| Jendela dan penyebut ketersediaan dicatat | Terpenuhi (bagian 2 dan 3.4). Bukan hasil. |
-| Latensi p95 dengan workload, jumlah sampel, dan perintah yang dapat diulang | Terpenuhi untuk mesin pengembangan (bagian 3.2, 4, 6.1). Belum untuk target. |
-| RPO ≤ 1 jam, RTO ≤ 4 jam, dan prosedur restore drill pada data disposable | Drill library dijalankan dan lulus (bagian 3.3, 6.2). RPO dan RTO operasional belum diukur. |
+| Jendela dan penyebut ketersediaan dicatat | Terpenuhi (bagian 2 dan 3.4). Pengukuran 99,9% dipindah ke `high_chore-measure-control-plane-availability-over-28-days`. |
+| Latensi p95 dengan workload, jumlah sampel, dan perintah yang dapat diulang | Terpenuhi untuk mesin pengembangan (bagian 3.2, 4, 6.1). Target dipindah ke `high_chore-qualify-nfr-on-target-deployment-profile`. |
+| RPO ≤ 1 jam, RTO ≤ 4 jam, dan prosedur restore drill pada data disposable | Terbuka. Drill library lulus (bagian 3.3, 6.2). RPO dan RTO operasional serta cadence bulanan belum diukur dan dipindah ke `high_chore-qualify-nfr-on-target-deployment-profile`. |
 | Baseline mencatat host, perangkat lunak, warm/cold, sampel, variasi, dan perintah | Terpenuhi untuk mesin pengembangan (bagian 5 dan 6.1). |
 | Akselerator, performa, atau kapasitas yang tidak diukur ditandai UNKNOWN | Terpenuhi (bagian 5 dan 7). |
 | Pilihan delegasi ditandai revocable dan ditautkan ke log keputusan | Terpenuhi (bagian 1 dan 2). |
+
+Status task: kriteria RPO/RTO operasional masih terbuka, jadi task ini tetap di `review` dan belum `done`. `done` hanya lewat `tasks complete` oleh reviewer.
 
 ## Tautan
 
 - Keputusan delegasi: `.plaesy/decisions.md` (bagian "Delegated decisions (2026-11-19, revocable by the owner)").
 - Spec induk: [README.md](README.md).
 - Probe: `scripts/nfr/read_latency.py`. Drill: `crates/plaesy/adapter/runstore/src/restore_drill_test.rs`.
-- Task lanjutan (backlog): `high_chore-measure-control-plane-availability-over-28-days`, `high_chore-qualify-nfr-on-target-deployment-profile`.
+- Task lanjutan (backlog): `high_chore-measure-control-plane-availability-over-28-days` (ketersediaan 99,9% selama 28 hari), `high_chore-qualify-nfr-on-target-deployment-profile` (RPO/RTO operasional, restore drill bulanan, dan latensi di target).
 - Task terkait (backlog): `high_chore-verify-install-backup-restore-and-rollback-lifecycle`, `high_chore-establish-local-hardware-capacity-baseline`.

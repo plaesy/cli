@@ -6,13 +6,7 @@
       "check": "Task file exists",
       "run": "test -s .plaesy/tasks/*/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task.md",
       "expected": "pass",
-      "status": "passed",
-      "histories": [],
-      "receipt": {
-        "output": ".plaesy/receipts/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task-file-present.out",
-        "exit_code": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
+      "status": "pending",
       "evidence": "doc"
     },
     {
@@ -20,13 +14,7 @@
       "check": "Task has acceptance criteria section",
       "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task.md",
       "expected": "pass",
-      "status": "passed",
-      "histories": [],
-      "receipt": {
-        "output": ".plaesy/receipts/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/acceptance-section-present.out",
-        "exit_code": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
+      "status": "pending",
       "evidence": "doc"
     },
     {
@@ -34,13 +22,7 @@
       "check": "Spec task index lists this task",
       "run": "grep -q 'high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds' .plaesy/spec/plaesy-agent-platform/README.md",
       "expected": "pass",
-      "status": "passed",
-      "histories": [],
-      "receipt": {
-        "output": ".plaesy/receipts/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/spec-index-lists-task.out",
-        "exit_code": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
+      "status": "pending",
       "evidence": "doc"
     },
     {
@@ -48,14 +30,56 @@
       "check": "task.md has spec, topic and status frontmatter",
       "run": "head -1 .plaesy/tasks/*/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task.md | grep -q '^---$' && grep -q '^spec:' .plaesy/tasks/*/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task.md && grep -q '^status:' .plaesy/tasks/*/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/task.md",
       "expected": "pass",
-      "status": "passed",
-      "histories": [],
-      "receipt": {
-        "output": ".plaesy/receipts/high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds/frontmatter-present.out",
-        "exit_code": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
+      "status": "pending",
       "evidence": "doc"
+    },
+    {
+      "id": "nfr-doc-present",
+      "check": "NFR document with thresholds, protocol and observed results exists",
+      "run": "grep -q 'Hasil yang diamati' .plaesy/spec/plaesy-agent-platform/nfr-benchmarks.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "latency-probe-present",
+      "check": "Read-latency probe script exists",
+      "run": "test -s scripts/nfr/read_latency.py",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "latency-results-recorded",
+      "check": "Warm and cold latency results with sample counts are recorded",
+      "run": "grep -q 'Cold: proses server baru' .plaesy/spec/plaesy-agent-platform/nfr-benchmarks.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "host-baseline-recorded",
+      "check": "Host baseline with hardware and software is recorded",
+      "run": "grep -q 'Ryzen 7 5700U' .plaesy/spec/plaesy-agent-platform/nfr-benchmarks.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "restore-drill-test-present",
+      "check": "Library restore drill test exists",
+      "run": "grep -q 'fn restore_drill_keeps_every_backed_up_record' crates/plaesy/adapter/runstore/src/restore_drill_test.rs",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "restore-drill-runs",
+      "check": "Library restore drill passes on disposable data",
+      "run": "cargo test -p plaesy-adapter-runstore --locked restore_drill_keeps_every_backed_up_record",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "test"
     }
   ]
 }

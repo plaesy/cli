@@ -14,31 +14,34 @@ Tetapkan NFR dan benchmark yang dapat diukur untuk workflow/profile terpilih ber
 
 ## Scope
 
-- Measure the delegated first-slice thresholds recorded in `docs/platform/decisions.md`: 99.9% control-plane availability over 28 days, read latency p95 below 200 ms, run-state RPO at most 1 hour and RTO at most 4 hours, and monthly restore drill.
-- Use the delegated cohort of 3–5 people already running agent workflows on the same project, with one operator as primary; do not expose production data or external side effects during synthetic tests.
-- Keep hardware/resource sizing and production capacity separate from this development-host evidence. Do not claim the SLOs are met until measured in the target deployment profile.
+- Ukur threshold delegated di `.plaesy/decisions.md` (bagian "Delegated decisions (2026-11-19, revocable by the owner)"; `docs/platform/decisions.md` sudah tidak ada): ketersediaan control plane 99,9% selama 28 hari, latensi baca p95 di bawah 200 ms, RPO paling lama 1 jam, RTO paling lama 4 jam, dan restore drill bulanan.
+- Gunakan cohort delegated 3–5 orang dengan satu operator utama. Jangan membuka data produksi atau efek samping eksternal selama uji sintetis.
+- Pisahkan sizing hardware dan kapasitas produksi dari bukti host pengembangan. Jangan menyatakan SLO terpenuhi sebelum diukur di profil target deployment.
 
 ## Non-goals
 
-- Do not infer production capacity from a development VM.
-- Do not infer parity or mark work complete without execution evidence.
-- Do not redefine delegated thresholds; they are revocable and recorded in the decision log.
+- Tidak menyimpulkan kapasitas produksi dari VM pengembangan.
+- Tidak menyatakan paritas atau menandai pekerjaan selesai tanpa bukti eksekusi.
+- Tidak mengubah threshold delegated. Threshold itu revocable dan tercatat di log keputusan.
 
 ## Deliverables
 
-- NFR table with the delegated metric/threshold, workload, environment, reproducible measurement protocol, observed results and limitations.
-- A synthetic workload plan for 3–5 users; a capacity baseline and clear UNKNOWNs wherever the target environment cannot be measured.
+- Tabel NFR: metrik dan threshold delegated, workload, lingkungan, protokol pengukuran yang dapat diulang, hasil yang diamati, dan batasannya. Ada di `.plaesy/spec/plaesy-agent-platform/nfr-benchmarks.md`.
+- Rencana workload sintetis untuk 3–5 pengguna, baseline kapasitas, dan UNKNOWN yang jelas di mana lingkungan target belum bisa diukur.
 
 ## Dependencies
 
-- Cohort, success, baseline and initial NFR thresholds are delegated and revocable in `docs/platform/decisions.md`; selected provider and deployment profile details remain UNKNOWN.
-- Link measured hardware capacity and the approved first-slice spec. Do not begin production qualification until a target deployment environment exists.
+- Cohort, keberhasilan, baseline, dan threshold NFR awal delegated dan revocable di `.plaesy/decisions.md`. Provider dan detail profil deployment tetap UNKNOWN.
+- Pengukuran ketersediaan 28 hari: `high_chore-measure-control-plane-availability-over-28-days`.
+- Kualifikasi di target deployment (termasuk RPO/RTO operasional dan restore drill bulanan): `high_chore-qualify-nfr-on-target-deployment-profile`.
 
 ## Acceptance criteria
 
-- [ ] Record availability measurement window and denominator; 99.9% over 28 days is the delegated target, not a result claim.
-- [ ] Measure read latency at p95 with a declared workload, sample count and repeatable commands; target is below 200 ms.
-- [ ] Demonstrate run-state RPO ≤1 hour, RTO ≤4 hours and monthly restore-drill procedure on disposable data; keep target-profile qualification separate.
-- [ ] Baseline records host/software, warm/cold runs, samples, variation and commands; distinguish observed results from thresholds.
-- [ ] Accelerator, performance or production capacity not actually measured remains UNKNOWN; no synthetic numbers are presented as observed.
-- [ ] Delegated cohort/success/NFR choices are labeled revocable and linked to `docs/platform/decisions.md`.
+Status per kriteria. Kriteria yang terbuka tidak dinyatakan selesai.
+
+- [x] Jendela pengukuran dan penyebut ketersediaan dicatat: 28 hari, 40.320 jendela probe 1 menit (NFR doc §2, §3.4). Pengukuran 99,9% sendiri belum dilakukan dan dipindah ke `high_chore-measure-control-plane-availability-over-28-days`. 99,9% adalah target delegasi, bukan klaim hasil.
+- [x] Latensi baca p95 diukur dengan workload yang dinyatakan, jumlah sampel, dan perintah yang dapat diulang, di mesin pengembangan: p95 1,44–2,35 ms warm dan 0,98–1,18 ms cold, 27.600 sampel (NFR doc §3.2, §4, §6.1). Ini bukan pengukuran di target. Target ditangani task kualifikasi.
+- [ ] RPO ≤ 1 jam, RTO ≤ 4 jam, dan restore drill bulanan. Dibuktikan di level library pada data sementara: restore 2.000 record identik, 500 record setelah backup hilang sesuai jendela RPO, komponen RTO 19 ms (NFR doc §3.3, §6.2). Yang belum: RPO dan RTO operasional dengan jadwal backup yang sebenarnya, dan cadence bulanan. Dipindah ke `high_chore-qualify-nfr-on-target-deployment-profile`. Kriteria ini tetap terbuka di task ini.
+- [x] Baseline mencatat host dan perangkat lunak, run warm dan cold, jumlah sampel, variasi, dan perintah. Hasil yang diamati dipisahkan dari threshold (NFR doc §5, §6).
+- [x] Akselerator, performa, atau kapasitas yang belum diukur ditandai UNKNOWN. Tidak ada angka sintetis yang disajikan sebagai hasil target (NFR doc §5, §7).
+- [x] Pilihan cohort, keberhasilan, dan NFR delegated ditandai revocable dan ditautkan ke `.plaesy/decisions.md` (NFR doc §1).
