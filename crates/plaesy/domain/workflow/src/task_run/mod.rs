@@ -110,6 +110,25 @@ pub enum TransitionError {
     RunExists,
 }
 
+impl std::fmt::Display for TransitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid { state, event } => {
+                write!(f, "event {event} is not allowed in state {state}")
+            }
+            Self::EmptyEvidence => write!(f, "a success must carry evidence"),
+            Self::EmptyReason => write!(f, "a failure must carry a reason"),
+            Self::Log(error) => write!(f, "{error}"),
+            Self::InvalidOwner => {
+                write!(f, "owner must be non-empty and contain no `|` or newline")
+            }
+            Self::RunExists => write!(f, "a run with this id already exists"),
+        }
+    }
+}
+
+impl std::error::Error for TransitionError {}
+
 impl From<RunLogError> for TransitionError {
     fn from(error: RunLogError) -> Self {
         Self::Log(error)
