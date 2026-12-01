@@ -1,8 +1,8 @@
 # Layout
 
 ```text
+.plaesy/audits.md        index of all audits (beside the folder, not inside it)
 .plaesy/audits/
-  README.md              index of all audits
   <product>/
     README.md            capability ledger: identity, evidence boundary, leaves, Plaesy crosswalk
     features/
