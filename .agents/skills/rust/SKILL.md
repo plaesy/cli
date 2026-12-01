@@ -65,6 +65,7 @@ Read references on demand:
 - [Coding style and API design](references/coding-style.md) for naming, ownership, module/API design, errors, concurrency, performance, and idioms.
 - [Testing and verification](references/testing.md) for test placement, feature/target selection, tool commands, and evidence reporting.
 - [Security](references/security.md) for dependencies, unsafe, filesystem boundaries, concurrency/atomicity, and security-audit workflow.
+- [Project layouts](references/layouts.md) for crate and folder structure, workspace manifests, layered boundaries, facade crates, and test placement.
 - [Development workflow](references/workflow.md) for CI diagnosis, stale diagnostics, cross-adapter architecture, and review practices.
 - [Patterns](references/patterns.md) for illustrative design patterns.
 - [Filesystem security](references/filesystem-security.md) for path-resolution details and TOCTOU guarantees.
