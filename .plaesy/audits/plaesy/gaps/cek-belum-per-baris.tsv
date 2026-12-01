@@ -1,0 +1,700 @@
+product	id	n_identifier	n_ditemukan	verdict_cek	verdict_akhir	detail
+agent-orchestrator	AOR-001	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (AO_PORT)
+agent-orchestrator	AOR-002	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao status --json | running.json | /healthz | /readyz)
+agent-orchestrator	AOR-004	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao stop | POST /shutdown)
+agent-orchestrator	AOR-005	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao daemon | ao start)
+agent-orchestrator	AOR-006	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao completion <shell>)
+agent-orchestrator	AOR-007	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (AO_REQUEST_TIMEOUT | AO_SHUTDOWN_TIMEOUT | AO_INSTALLER_SHUTDOWN_TIMEOUT)
+agent-orchestrator	AOR-008	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (GET /api/v1/events | Last-Event-ID)
+agent-orchestrator	AOR-009	1	1	perlu-tinjau	belum	specific identifier found: change_log
+agent-orchestrator	AOR-011	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (brew install --cask agent-orchestrator)
+agent-orchestrator	AOR-012	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (winget install --id OrchestratorInc.AgentOrchestrator -e)
+agent-orchestrator	AOR-014	2	1	perlu-tinjau	belum	specific identifier found: [y/N]
+agent-orchestrator	AOR-016	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao project add --path <dir>)
+agent-orchestrator	AOR-018	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao project set-config | --config-json)
+agent-orchestrator	AOR-019	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--as-workspace)
+agent-orchestrator	AOR-020	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao spawn --standalone --agent)
+agent-orchestrator	AOR-021	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (canonicalRepoURL)
+agent-orchestrator	AOR-023	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (agentRules | agentRulesFile | orchestratorRules | orchestratorRulesFile)
+agent-orchestrator	AOR-024	5	3	generik	belum	identifier matches only a common word or flag: symlinks | env | auto
+agent-orchestrator	AOR-025	2	1	generik	belum	identifier matches only a common word or flag: .env
+agent-orchestrator	AOR-026	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (agentConfig.mode)
+agent-orchestrator	AOR-029	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao spawn --kind orchestrator)
+agent-orchestrator	AOR-031	3	1	belum (ditinjau)	belum	`--agent` exists in chat_agents.rs; the default worker.agent from the project configuration has not been checked
+agent-orchestrator	AOR-032	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao spawn --output artifact)
+agent-orchestrator	AOR-036	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao session get <id> | --transcript N)
+agent-orchestrator	AOR-037	4	1	generik	belum	identifier matches only a common word or flag: restore
+agent-orchestrator	AOR-038	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao session rename <id> <nama>)
+agent-orchestrator	AOR-039	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao session delete | --delete-artifacts)
+agent-orchestrator	AOR-040	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao send <id> | POST /api/v1/sessions/{id}/send)
+agent-orchestrator	AOR-041	2	1	generik	belum	identifier matches only a common word or flag: --from
+agent-orchestrator	AOR-043	2	1	generik	belum	identifier matches only a common word or flag: --check
+agent-orchestrator	AOR-045	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (review trigger)
+agent-orchestrator	AOR-047	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao import | ~/.agent-orchestrator)
+agent-orchestrator	AOR-049	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao report)
+agent-orchestrator	AOR-050	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--done)
+agent-orchestrator	AOR-051	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao report --needs-input)
+agent-orchestrator	AOR-052	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao report --stuck)
+agent-orchestrator	AOR-055	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (GET /api/v1/reports?projectId=)
+agent-orchestrator	AOR-057	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao/<session-id>/root | backend/internal/adapters/workspace/gitworktree/workspace.go)
+agent-orchestrator	AOR-058	1	1	generik	belum	identifier matches only a common word or flag: HEAD
+agent-orchestrator	AOR-060	3	1	perlu-tinjau	belum	specific identifier found: --dry-run
+agent-orchestrator	AOR-063	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (~/.ao/data/worktrees)
+agent-orchestrator	AOR-064	3	1	generik	belum	identifier matches only a common word or flag: node_modules
+agent-orchestrator	AOR-067	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/mux)
+agent-orchestrator	AOR-069	2	2	belum (ditinjau)	belum	tmux is checked in doctor.rs (AOR-003); tmux process management does not exist
+agent-orchestrator	AOR-077	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (claude-agent-acp)
+agent-orchestrator	AOR-081	5	3	belum (ditinjau)	belum	no per-session Docker config; ANTHROPIC_API_KEY is used in delegate.rs, not in Docker
+agent-orchestrator	AOR-124	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (CLAUDE_CONFIG_DIR | CODEX_HOME)
+agent-orchestrator	AOR-125	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao review trigger <session>)
+agent-orchestrator	AOR-126	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (turn_ended_without_submit)
+agent-orchestrator	AOR-127	2	1	belum (ditinjau)	belum	--rerun and --agent for review were not found in the review code
+agent-orchestrator	AOR-129	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (autoReview)
+agent-orchestrator	AOR-131	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao review trigger | workersRequestReview)
+agent-orchestrator	AOR-133	3	2	generik	belum	identifier matches only a common word or flag: cancel | submit
+agent-orchestrator	AOR-135	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao session claim-pr <pr>)
+agent-orchestrator	AOR-137	3	1	belum (ditinjau)	belum	--review exists in validate.rs for validation, not for PR review
+agent-orchestrator	AOR-143	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao pr merge <pr> --url <url> --expected-head-sha <sha>)
+agent-orchestrator	AOR-144	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao pr resolve-comments <pr> [comment-id...])
+agent-orchestrator	AOR-145	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (AO_TRACKER_INTAKE=on)
+agent-orchestrator	AOR-146	2	2	generik	belum	identifier matches only a common word or flag: github | gitlab
+agent-orchestrator	AOR-162	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao browser | AO_SESSION_ID)
+agent-orchestrator	AOR-163	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (STALE_REFERENCE)
+agent-orchestrator	AOR-168	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao browser devtools)
+agent-orchestrator	AOR-169	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao preview <target>)
+agent-orchestrator	AOR-170	3	1	generik	belum	identifier matches only a common word or flag: stop
+agent-orchestrator	AOR-171	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao artifact add | ao preview)
+agent-orchestrator	AOR-174	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (GET /api/v1/identity)
+agent-orchestrator	AOR-177	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (AO_DATA_DIR/mobile/config.json)
+agent-orchestrator	AOR-179	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao remote-host enable/status/disable/pair/devices | require-device-credentials on)
+agent-orchestrator	AOR-180	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ao remote-host link)
+agent-orchestrator	AOR-190	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (frontend/package.json | packages/ao/package.json)
+agent-orchestrator	AOR-191	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (Untrivial, Inc.)
+hermes-agent	HRM-001	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (browser_exec | goto_url | capture_screenshot)
+hermes-agent	HRM-002	3	2	generik	belum	identifier matches only a common word or flag: session | timeout_s
+hermes-agent	HRM-003	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (browser_cdp)
+hermes-agent	HRM-004	3	1	belum (ditinjau)	belum	browser_dialog does not exist; `prompt_text` appears only in acp_test/lib.rs (an ACP method)
+hermes-agent	HRM-005	6	3	generik	belum	identifier matches only a common word or flag: list | fill | unlock
+hermes-agent	HRM-006	2	1	belum (ditinjau)	belum	`clarify` appears in advisor.rs as a different term; it is not a clarification tool
+hermes-agent	HRM-007	2	1	belum (ditinjau)	belum	same as HRM-006
+hermes-agent	HRM-008	6	4	generik	belum	identifier matches only a common word or flag: display | status | connect | rename
+hermes-agent	HRM-009	5	3	generik	belum	identifier matches only a common word or flag: install | enable | authorize
+hermes-agent	HRM-010	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (execute_code)
+hermes-agent	HRM-011	8	7	generik	belum	identifier matches only a common word or flag: create | list | update | pause | resume | run | remove
+hermes-agent	HRM-012	3	2	generik	belum	identifier matches only a common word or flag: goal | tasks
+hermes-agent	HRM-013	2	1	generik	belum	identifier matches only a common word or flag: file_type
+hermes-agent	HRM-014	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (feishu_drive_add_comment)
+hermes-agent	HRM-015	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (feishu_drive_list_comments)
+hermes-agent	HRM-016	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (feishu_drive_list_comment_replies)
+hermes-agent	HRM-017	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (feishu_drive_reply_comment)
+hermes-agent	HRM-018	1	1	generik	belum	identifier matches only a common word or flag: patch
+hermes-agent	HRM-019	4	3	generik	belum	identifier matches only a common word or flag: read_file | offset | limit
+hermes-agent	HRM-020	1	1	generik	belum	identifier matches only a common word or flag: read_file
+hermes-agent	HRM-021	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (search_files)
+hermes-agent	HRM-022	1	1	generik	belum	identifier matches only a common word or flag: write_file
+hermes-agent	HRM-023	1	1	generik	belum	identifier matches only a common word or flag: write_file
+hermes-agent	HRM-024	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (computer_use | list_apps | focus_app | cua-driver)
+hermes-agent	HRM-025	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (image_generate)
+hermes-agent	HRM-026	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_show)
+hermes-agent	HRM-027	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_list)
+hermes-agent	HRM-028	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_complete)
+hermes-agent	HRM-029	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_block)
+hermes-agent	HRM-030	2	1	generik	belum	identifier matches only a common word or flag: review
+hermes-agent	HRM-031	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_request_changes)
+hermes-agent	HRM-032	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_heartbeat)
+hermes-agent	HRM-033	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_comment)
+hermes-agent	HRM-034	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_create)
+hermes-agent	HRM-035	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_link)
+hermes-agent	HRM-036	3	2	generik	belum	identifier matches only a common word or flag: ready | todo
+hermes-agent	HRM-037	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_attach)
+hermes-agent	HRM-038	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_attach_url)
+hermes-agent	HRM-039	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (kanban_attachments)
+hermes-agent	HRM-040	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (desktop_project)
+hermes-agent	HRM-042	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (manage_catalog)
+hermes-agent	HRM-043	3	2	generik	belum	identifier matches only a common word or flag: after | before
+hermes-agent	HRM-044	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (session_search | around_message_id)
+hermes-agent	HRM-045	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (skill_manage | ~/.hermes/skills/)
+hermes-agent	HRM-046	2	1	generik	belum	identifier matches only a common word or flag: SKILL.md
+hermes-agent	HRM-047	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (skills_list)
+hermes-agent	HRM-048	7	6	generik	belum	identifier matches only a common word or flag: list | poll | log | wait | kill | write
+hermes-agent	HRM-049	3	1	generik	belum	identifier matches only a common word or flag: terminal
+hermes-agent	HRM-050	2	1	generik	belum	identifier matches only a common word or flag: terminal
+hermes-agent	HRM-051	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (read_terminal)
+hermes-agent	HRM-052	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (close_terminal)
+hermes-agent	HRM-053	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (desktop_preview)
+hermes-agent	HRM-054	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (drive_preview)
+hermes-agent	HRM-055	4	3	generik	belum	identifier matches only a common word or flag: add | remove | clear
+hermes-agent	HRM-056	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (read_window_below)
+hermes-agent	HRM-057	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (focus_pane)
+hermes-agent	HRM-058	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (react_to_message | display.message_reactions)
+hermes-agent	HRM-059	3	2	generik	belum	identifier matches only a common word or flag: quick | full
+hermes-agent	HRM-060	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (show_tip)
+hermes-agent	HRM-061	1	1	perlu-tinjau	belum	specific identifier found: set_theme
+hermes-agent	HRM-062	2	1	generik	belum	identifier matches only a common word or flag: parent
+hermes-agent	HRM-063	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (vision_analyze)
+hermes-agent	HRM-064	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (video_analyze)
+hermes-agent	HRM-065	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (video_generate)
+hermes-agent	HRM-066	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (xai_video_edit | xai_video_extend | video_url)
+hermes-agent	HRM-067	2	2	belum (ditinjau)	belum	web_search exists in chat_tools.rs (flag --web); the test only covers refusal when it is off (chat_tools_test.rs:394); no results, 1-100 limit, or backend
+hermes-agent	HRM-068	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (web_extract)
+hermes-agent	HRM-069	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (x_search)
+hermes-agent	HRM-070	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (text_to_speech)
+hermes-agent	HRM-071	7	2	belum (ditinjau)	belum	no Discord tool
+hermes-agent	HRM-072	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (discord_admin)
+hermes-agent	HRM-073	3	1	generik	belum	identifier matches only a common word or flag: tool_call
+hermes-agent	HRM-074	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes tools | /tools enable | /tools disable)
+hermes-agent	HRM-075	7	5	perlu-tinjau	belum	specific identifier found: delegation
+hermes-agent	HRM-076	1	1	generik	belum	identifier matches only a common word or flag: read_file
+hermes-agent	HRM-077	2	1	generik	belum	identifier matches only a common word or flag: /new
+hermes-agent	HRM-078	1	1	generik	belum	identifier matches only a common word or flag: /clear
+hermes-agent	HRM-079	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/history | /timestamps)
+hermes-agent	HRM-080	2	1	generik	belum	identifier matches only a common word or flag: redact
+hermes-agent	HRM-081	3	1	belum (ditinjau)	belum	`/prompt` exists only as an ACP method name, not as an editor command
+hermes-agent	HRM-082	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/retry)
+hermes-agent	HRM-083	1	1	belum (ditinjau)	belum	/undo exists in chat.rs and chat_tui.rs, with no test that names it
+hermes-agent	HRM-084	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/rewind | fork N)
+hermes-agent	HRM-085	1	1	generik	belum	identifier matches only a common word or flag: /title
+hermes-agent	HRM-086	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (/compress | /compress here [N] | /compress focus <topik>)
+hermes-agent	HRM-087	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/rollback)
+hermes-agent	HRM-088	4	3	perlu-tinjau	belum	specific identifier found: staged
+hermes-agent	HRM-089	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/snapshot | /snap)
+hermes-agent	HRM-090	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/stop)
+hermes-agent	HRM-091	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/queue)
+hermes-agent	HRM-092	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/steer)
+hermes-agent	HRM-093	1	1	generik	belum	identifier matches only a common word or flag: /goal
+hermes-agent	HRM-094	4	2	generik	belum	identifier matches only a common word or flag: clear | /goal
+hermes-agent	HRM-095	5	3	generik	belum	identifier matches only a common word or flag: status | pause | resume
+hermes-agent	HRM-096	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/loop [interval] <prompt> [--times N] [--until <kondisi>] | /proactive)
+hermes-agent	HRM-097	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/refine [focus])
+hermes-agent	HRM-098	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/review [instructions])
+hermes-agent	HRM-099	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/moa <prompt>)
+hermes-agent	HRM-101	4	1	generik	belum	identifier matches only a common word or flag: all
+hermes-agent	HRM-102	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/egress [status])
+hermes-agent	HRM-103	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/redraw)
+hermes-agent	HRM-104	1	1	perlu-tinjau	belum	specific identifier found: /status
+hermes-agent	HRM-105	3	1	generik	belum	identifier matches only a common word or flag: all
+hermes-agent	HRM-106	2	2	perlu-tinjau	belum	specific identifier found: /agents
+hermes-agent	HRM-107	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/bg <prompt>)
+hermes-agent	HRM-108	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/btw <question>)
+hermes-agent	HRM-109	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/branch | /fork)
+hermes-agent	HRM-110	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/worktree new [name] | /worktree list)
+hermes-agent	HRM-111	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/handoff <platform>)
+hermes-agent	HRM-112	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (/journey | /learning | /memory-graph)
+hermes-agent	HRM-113	1	1	generik	belum	identifier matches only a common word or flag: /config
+hermes-agent	HRM-114	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/model [provider:model] | custom:model)
+hermes-agent	HRM-115	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/codex-runtime [auto, codex_app_server, on, off])
+hermes-agent	HRM-116	4	3	perlu-tinjau	belum	specific identifier found: neutral
+hermes-agent	HRM-117	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/verbose)
+hermes-agent	HRM-118	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/focus [on, off, status])
+hermes-agent	HRM-119	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/fast [normal, fast, auto, cold, status])
+hermes-agent	HRM-120	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/reasoning [level, show, hide, full, clamp] | --global)
+hermes-agent	HRM-121	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/skin)
+hermes-agent	HRM-122	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/export [profile] [-o out.tar.gz] | .tar.gz)
+hermes-agent	HRM-123	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/import <archive.tar.gz> [--name])
+hermes-agent	HRM-124	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/statusbar | /sb)
+hermes-agent	HRM-125	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/battery [on, off, status])
+hermes-agent	HRM-126	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/voice [on, off, tts, status] | voice.record_key)
+hermes-agent	HRM-127	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/yolo)
+hermes-agent	HRM-128	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/approvals [manual, smart, off])
+hermes-agent	HRM-129	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/footer [on, off, status])
+hermes-agent	HRM-130	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/busy [queue, steer, interrupt, status])
+hermes-agent	HRM-131	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/autoprune [on, off, later, status])
+hermes-agent	HRM-132	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/indicator [kaomoji, emoji, unicode, ascii])
+hermes-agent	HRM-133	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (/timestamps [on, off, status] | [HH:MM] | /history)
+hermes-agent	HRM-134	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/wake [on, off, status])
+hermes-agent	HRM-135	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/tools [list, disable, enable] [name...])
+hermes-agent	HRM-136	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/toolsets)
+hermes-agent	HRM-137	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/browser [connect, disconnect, status])
+hermes-agent	HRM-138	2	1	belum (ditinjau)	belum	Plaesy's /skills manages local skills (skills.rs), not an online registry; no write approval
+hermes-agent	HRM-139	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/memory [pending, approve, reject, approval] | memory.write_approval)
+hermes-agent	HRM-140	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/bundles | /<nama>)
+hermes-agent	HRM-141	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/learn <sumber>)
+hermes-agent	HRM-142	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/plan [task] | .hermes/plans/)
+hermes-agent	HRM-143	2	1	belum (ditinjau)	belum	`plaesy init` exists (init_test.rs); the behaviour of /init writing AGENTS.md from a scan has not been read
+hermes-agent	HRM-144	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/cron)
+hermes-agent	HRM-145	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/suggestions | /suggest)
+hermes-agent	HRM-146	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/blueprint [name] [slot=value] | /bp)
+hermes-agent	HRM-147	5	4	generik	belum	identifier matches only a common word or flag: status | run | pin | archive
+hermes-agent	HRM-148	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/kanban <action> | hermes kanban)
+hermes-agent	HRM-149	3	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-150	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/connectors)
+hermes-agent	HRM-151	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (/reload-skills | /reload_skills | ~/.hermes/skills/)
+hermes-agent	HRM-152	2	1	generik	belum	identifier matches only a common word or flag: .env
+hermes-agent	HRM-153	2	1	generik	belum	identifier matches only a common word or flag: update
+hermes-agent	HRM-154	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/pet [list, <slug>] | /hatch)
+hermes-agent	HRM-155	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/hatch <description> | /generate-pet)
+hermes-agent	HRM-156	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/help | /help skills)
+hermes-agent	HRM-157	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/palette)
+hermes-agent	HRM-158	1	1	belum (ditinjau)	belum	/version appears only as text in settings.rs; no chat command was found
+hermes-agent	HRM-159	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/whoami)
+hermes-agent	HRM-160	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/usage)
+hermes-agent	HRM-161	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/topup)
+hermes-agent	HRM-162	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/subscription | /upgrade)
+hermes-agent	HRM-163	1	1	belum (ditinjau)	belum	/login was not found as a command; it appears only in the domain/app examples
+hermes-agent	HRM-164	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/insights [days])
+hermes-agent	HRM-165	1	1	perlu-tinjau	belum	specific identifier found: /update
+hermes-agent	HRM-166	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/platforms | /gateway)
+hermes-agent	HRM-167	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/paste)
+hermes-agent	HRM-168	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/copy [number])
+hermes-agent	HRM-169	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/image <path>)
+hermes-agent	HRM-170	2	1	generik	belum	identifier matches only a common word or flag: /debug
+hermes-agent	HRM-171	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/profile)
+hermes-agent	HRM-172	2	2	ada	ada	chat_test.rs:420-421 (parse /exit and /quit), chat_test.rs:484 (text after /exit is not sent)
+hermes-agent	HRM-173	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/<skill-name>)
+hermes-agent	HRM-174	1	1	perlu-tinjau	belum	specific identifier found: /start
+hermes-agent	HRM-175	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/sethome | /set-home)
+hermes-agent	HRM-176	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/topic [off, help, session-id])
+hermes-agent	HRM-177	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/discard)
+hermes-agent	HRM-178	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/pause [reason, off])
+hermes-agent	HRM-179	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/diff)
+hermes-agent	HRM-180	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/queue | /steer)
+hermes-agent	HRM-181	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (/voice join | /voice channel | /voice leave)
+hermes-agent	HRM-182	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/handoff)
+hermes-agent	HRM-183	4	1	generik	belum	identifier matches only a common word or flag: /loop
+hermes-agent	HRM-184	1	1	perlu-tinjau	belum	specific identifier found: /review
+hermes-agent	HRM-185	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/bg)
+hermes-agent	HRM-186	2	1	belum (ditinjau)	belum	gateway /approve and /deny were not found; `chat_hooks.rs` mentions /approve with no test
+hermes-agent	HRM-187	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/sessions search <query>)
+hermes-agent	HRM-188	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/usage reset [--force])
+hermes-agent	HRM-189	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/whoami)
+hermes-agent	HRM-190	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/help)
+hermes-agent	HRM-191	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes chat)
+hermes-agent	HRM-193	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes chat --format stream-json)
+hermes-agent	HRM-194	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes model)
+hermes-agent	HRM-195	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes moa)
+hermes-agent	HRM-197	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes gateway)
+hermes-agent	HRM-198	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes proxy)
+hermes-agent	HRM-199	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes egress)
+hermes-agent	HRM-200	3	2	generik	belum	identifier matches only a common word or flag: write_file | patch
+hermes-agent	HRM-201	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes setup)
+hermes-agent	HRM-202	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes setup --portal)
+hermes-agent	HRM-203	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes portal)
+hermes-agent	HRM-204	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes whatsapp)
+hermes-agent	HRM-205	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes whatsapp-cloud)
+hermes-agent	HRM-206	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes slack)
+hermes-agent	HRM-207	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes auth)
+hermes-agent	HRM-208	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes login | hermes logout | hermes auth)
+hermes-agent	HRM-209	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes send)
+hermes-agent	HRM-210	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes peer)
+hermes-agent	HRM-211	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes secrets | ~/.hermes/.env)
+hermes-agent	HRM-212	4	2	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-213	4	3	perlu-tinjau	belum	specific identifier found: ~/.codex/config.toml, --dry-run, --json
+hermes-agent	HRM-214	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes status)
+hermes-agent	HRM-215	2	1	perlu-tinjau	belum	specific identifier found: --json
+hermes-agent	HRM-216	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes cron)
+hermes-agent	HRM-217	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes pause | hermes resume)
+hermes-agent	HRM-219	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes project)
+hermes-agent	HRM-220	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes webhook)
+hermes-agent	HRM-221	2	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-222	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes doctor)
+hermes-agent	HRM-223	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes security audit)
+hermes-agent	HRM-224	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes approvals)
+hermes-agent	HRM-225	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes dump)
+hermes-agent	HRM-226	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes prompt-size)
+hermes-agent	HRM-227	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes debug)
+hermes-agent	HRM-228	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes backup)
+hermes-agent	HRM-229	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes import | --keep-host)
+hermes-agent	HRM-230	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes checkpoints | ~/.hermes/checkpoints/ | /rollback)
+hermes-agent	HRM-231	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes logs)
+hermes-agent	HRM-232	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes config | config get | config set)
+hermes-agent	HRM-233	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes skin)
+hermes-agent	HRM-234	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes console)
+hermes-agent	HRM-235	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes pairing)
+hermes-agent	HRM-236	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes skills)
+hermes-agent	HRM-237	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes bundles | /<nama>)
+hermes-agent	HRM-238	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes curator)
+hermes-agent	HRM-239	3	1	generik	belum	identifier matches only a common word or flag: learning
+hermes-agent	HRM-240	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes memory)
+hermes-agent	HRM-242	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes mcp)
+hermes-agent	HRM-244	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes connectors)
+hermes-agent	HRM-245	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes plugins)
+hermes-agent	HRM-246	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes tools)
+hermes-agent	HRM-247	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes computer-use)
+hermes-agent	HRM-248	2	1	perlu-tinjau	belum	specific identifier found: --json
+hermes-agent	HRM-249	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes pets)
+hermes-agent	HRM-250	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes sessions)
+hermes-agent	HRM-251	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes insights)
+hermes-agent	HRM-252	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes import-agent | hermes claw | agent-importers)
+hermes-agent	HRM-253	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes dashboard)
+hermes-agent	HRM-254	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes serve)
+hermes-agent	HRM-255	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes webapp)
+hermes-agent	HRM-256	2	1	generik	belum	identifier matches only a common word or flag: gui
+hermes-agent	HRM-257	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes profile)
+hermes-agent	HRM-258	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes completion)
+hermes-agent	HRM-259	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes --version)
+hermes-agent	HRM-262	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes pm)
+hermes-agent	HRM-263	4	3	generik	belum	identifier matches only a common word or flag: list | use | create
+hermes-agent	HRM-264	2	2	belum (ditinjau)	belum	MEMORY.md/USER.md are mentioned in memory/mod.rs; Plaesy does not load either into the prompt (see HRM-041)
+hermes-agent	HRM-269	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (memory.write_approval | /memory approve)
+hermes-agent	HRM-270	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/refine | display.memory_notifications)
+hermes-agent	HRM-271	3	1	perlu-tinjau	belum	specific identifier found: defer
+hermes-agent	HRM-283	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (session_search)
+hermes-agent	HRM-284	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/journey)
+hermes-agent	HRM-285	1	1	generik	belum	identifier matches only a common word or flag: SKILL.md
+hermes-agent	HRM-286	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/<skill-name> | skill_view)
+hermes-agent	HRM-287	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (~/.hermes/skills/ | skill_manage)
+hermes-agent	HRM-288	1	1	generik	belum	identifier matches only a common word or flag: /learn
+hermes-agent	HRM-289	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (external skill directories)
+hermes-agent	HRM-295	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes skills install)
+hermes-agent	HRM-296	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (skills.write_approval | /skills pending)
+hermes-agent	HRM-297	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (skills.create_dir)
+hermes-agent	HRM-298	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/<nama>)
+hermes-agent	HRM-299	3	3	generik	belum	identifier matches only a common word or flag: active | stale | archived
+hermes-agent	HRM-304	1	1	belum (ditinjau)	belum	AGENTS.md is scanned in security.rs (scan), not loaded into the system prompt
+hermes-agent	HRM-305	1	1	belum (ditinjau)	belum	progressive loading of subdirectory AGENTS.md was not found
+hermes-agent	HRM-306	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (SOUL.md | HERMES_HOME)
+hermes-agent	HRM-307	1	1	perlu-tinjau	belum	specific identifier found: .cursorrules
+hermes-agent	HRM-309	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (@file | @url | --- Attached Context ---)
+hermes-agent	HRM-311	4	3	perlu-tinjau	belum	specific identifier found: neutral
+hermes-agent	HRM-312	1	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-313	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (SOUL.md)
+hermes-agent	HRM-323	4	4	generik	belum	identifier matches only a common word or flag: order | sort | only | ignore
+hermes-agent	HRM-324	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (require_parameters | data_collection)
+hermes-agent	HRM-329	2	1	generik	belum	identifier matches only a common word or flag: /model
+hermes-agent	HRM-334	2	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-337	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (delegate_task)
+hermes-agent	HRM-338	1	1	generik	belum	identifier matches only a common word or flag: tasks
+hermes-agent	HRM-339	1	1	belum (ditinjau)	belum	output_schema exists in MCP (mcp_test.rs), not for subagents
+hermes-agent	HRM-340	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (delegation.backend)
+hermes-agent	HRM-342	1	1	perlu-tinjau	belum	specific identifier found: /agents
+hermes-agent	HRM-346	1	1	perlu-tinjau	belum	specific identifier found: /review
+hermes-agent	HRM-347	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (moa)
+hermes-agent	HRM-348	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (fanout)
+hermes-agent	HRM-349	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (execute_code)
+hermes-agent	HRM-350	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (execute_code)
+hermes-agent	HRM-354	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (trajectory-format)
+hermes-agent	HRM-355	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/cron | cronjob_manage)
+hermes-agent	HRM-357	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (no-agent)
+hermes-agent	HRM-358	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (context_from | wakeAgent)
+hermes-agent	HRM-360	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes pause | hermes cron cancel)
+hermes-agent	HRM-362	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes cron doctor)
+hermes-agent	HRM-363	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/heartbeat every <interval>)
+hermes-agent	HRM-365	1	1	generik	belum	identifier matches only a common word or flag: /loop
+hermes-agent	HRM-366	1	1	generik	belum	identifier matches only a common word or flag: /goal
+hermes-agent	HRM-367	1	1	generik	belum	identifier matches only a common word or flag: /goal
+hermes-agent	HRM-368	2	1	generik	belum	identifier matches only a common word or flag: /goal
+hermes-agent	HRM-369	1	1	generik	belum	identifier matches only a common word or flag: /goal
+hermes-agent	HRM-370	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (HOOK.yaml | handler.py)
+hermes-agent	HRM-371	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (pre_tool_call | post_tool_call)
+hermes-agent	HRM-372	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (pre_llm_call | post_llm_call | transform_llm_output)
+hermes-agent	HRM-373	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (on_session_start | on_session_end | on_session_reset)
+hermes-agent	HRM-374	1	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-375	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes hooks)
+hermes-agent	HRM-377	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (~/.hermes/plugins/ | ./.hermes/plugins/)
+hermes-agent	HRM-380	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (plugins.isolation)
+hermes-agent	HRM-382	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes plugins install <nama>)
+hermes-agent	HRM-388	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (tool_search)
+hermes-agent	HRM-392	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/reload-mcp)
+hermes-agent	HRM-400	1	1	generik	belum	identifier matches only a common word or flag: mcpServers
+hermes-agent	HRM-402	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /v1/chat/completions)
+hermes-agent	HRM-403	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /v1/responses | previous_response_id)
+hermes-agent	HRM-404	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /v1/runs)
+hermes-agent	HRM-405	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/api/jobs)
+hermes-agent	HRM-406	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (X-Hermes-Session-Key)
+hermes-agent	HRM-408	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/p/<profile>/)
+hermes-agent	HRM-409	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (browser_exec)
+hermes-agent	HRM-412	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/browser connect)
+hermes-agent	HRM-414	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (computer_use)
+hermes-agent	HRM-415	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes computer-use doctor)
+hermes-agent	HRM-418	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes tools)
+hermes-agent	HRM-421	1	1	generik	belum	identifier matches only a common word or flag: read_file
+hermes-agent	HRM-423	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (x_search)
+hermes-agent	HRM-427	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (vision_analyze)
+hermes-agent	HRM-432	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--completion-contract OWNER/REPO)
+hermes-agent	HRM-433	2	1	generik	belum	identifier matches only a common word or flag: review
+hermes-agent	HRM-440	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--goal)
+hermes-agent	HRM-443	2	2	generik	belum	identifier matches only a common word or flag: write_file | patch
+hermes-agent	HRM-445	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes dashboard)
+hermes-agent	HRM-447	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/skin | hermes skin)
+hermes-agent	HRM-451	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/focus)
+hermes-agent	HRM-452	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/yolo)
+hermes-agent	HRM-454	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (approvals.deny)
+hermes-agent	HRM-456	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (HERMES_WRITE_SAFE_ROOT)
+hermes-agent	HRM-464	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/sessions search | /branch)
+hermes-agent	HRM-465	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (session-storage-recovery)
+hermes-agent	HRM-466	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/rollback)
+hermes-agent	HRM-467	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes backup | hermes import)
+hermes-agent	HRM-469	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (profile-distributions)
+hermes-agent	HRM-470	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (multi-profile-gateways)
+hermes-agent	HRM-471	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (remote-config)
+hermes-agent	HRM-472	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (git-worktrees)
+hermes-agent	HRM-474	3	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-476	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes doctor)
+hermes-agent	HRM-479	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes egress)
+hermes-agent	HRM-480	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes proxy)
+hermes-agent	HRM-483	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes honcho)
+hermes-agent	HRM-485	3	2	generik	belum	identifier matches only a common word or flag: resume | status
+hermes-agent	HRM-486	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/insights)
+hermes-agent	HRM-487	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/autoprune)
+hermes-agent	HRM-492	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes whatsapp)
+hermes-agent	HRM-522	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/platforms)
+hermes-agent	HRM-526	3	3	belum (ditinjau)	belum	queue and steer modes exist in chat (chat_test.rs:1048, 1064), not in the gateway; the interrupt mode is untested
+hermes-agent	HRM-527	4	4	perlu-tinjau	belum	specific identifier found: concise
+hermes-agent	HRM-528	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/bg)
+hermes-agent	HRM-535	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/sethome)
+hermes-agent	HRM-538	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (gateway-ssh-clients)
+hermes-agent	HRM-539	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (apple-apple-notes | ~/.hermes/skills/)
+hermes-agent	HRM-540	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (apple-apple-reminders | ~/.hermes/skills/)
+hermes-agent	HRM-541	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (apple-findmy | ~/.hermes/skills/)
+hermes-agent	HRM-542	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (apple-imessage | ~/.hermes/skills/)
+hermes-agent	HRM-543	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (autonomous-ai-agents-claude-code | ~/.hermes/skills/)
+hermes-agent	HRM-544	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (autonomous-ai-agents-codex | ~/.hermes/skills/)
+hermes-agent	HRM-545	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (autonomous-ai-agents-computer-use | ~/.hermes/skills/)
+hermes-agent	HRM-546	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (autonomous-ai-agents-hermes-agent | ~/.hermes/skills/)
+hermes-agent	HRM-547	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-architecture-diagram | ~/.hermes/skills/)
+hermes-agent	HRM-548	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-ascii-video | ~/.hermes/skills/)
+hermes-agent	HRM-549	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-baoyu-infographic | ~/.hermes/skills/)
+hermes-agent	HRM-550	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-claude-design | ~/.hermes/skills/)
+hermes-agent	HRM-551	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-humanizer | ~/.hermes/skills/)
+hermes-agent	HRM-552	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-manim-video | ~/.hermes/skills/)
+hermes-agent	HRM-553	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-p5js | ~/.hermes/skills/)
+hermes-agent	HRM-554	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-popular-web-designs | ~/.hermes/skills/)
+hermes-agent	HRM-555	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (creative-songwriting-and-ai-music | ~/.hermes/skills/)
+hermes-agent	HRM-556	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (devops-sdlc-review | ~/.hermes/skills/)
+hermes-agent	HRM-557	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (email-email-inbox-triage | ~/.hermes/skills/)
+hermes-agent	HRM-558	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (email-himalaya | ~/.hermes/skills/)
+hermes-agent	HRM-559	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (media-youtube-content | ~/.hermes/skills/)
+hermes-agent	HRM-560	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (note-taking-obsidian | ~/.hermes/skills/)
+hermes-agent	HRM-561	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-document-to-action-items | ~/.hermes/skills/)
+hermes-agent	HRM-562	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-google-workspace | ~/.hermes/skills/)
+hermes-agent	HRM-563	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-maps | ~/.hermes/skills/)
+hermes-agent	HRM-564	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-meeting-action-items | ~/.hermes/skills/)
+hermes-agent	HRM-565	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-microsoft-office | ~/.hermes/skills/)
+hermes-agent	HRM-566	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-pdf | ~/.hermes/skills/)
+hermes-agent	HRM-567	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-product-price-monitor | ~/.hermes/skills/)
+hermes-agent	HRM-568	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-teams-meeting-pipeline | ~/.hermes/skills/)
+hermes-agent	HRM-569	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (productivity-weekly-review-planning | ~/.hermes/skills/)
+hermes-agent	HRM-570	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (research-arxiv | ~/.hermes/skills/)
+hermes-agent	HRM-571	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (research-competitor-news-monitor | ~/.hermes/skills/)
+hermes-agent	HRM-572	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (research-grounded-citations | ~/.hermes/skills/)
+hermes-agent	HRM-573	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (social-media-xurl | ~/.hermes/skills/)
+hermes-agent	HRM-574	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-codebase-inspection | ~/.hermes/skills/)
+hermes-agent	HRM-575	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-dogfood | ~/.hermes/skills/)
+hermes-agent	HRM-576	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-github | ~/.hermes/skills/)
+hermes-agent	HRM-577	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-requesting-code-review | ~/.hermes/skills/)
+hermes-agent	HRM-578	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-simplify-code | ~/.hermes/skills/)
+hermes-agent	HRM-579	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-spike | ~/.hermes/skills/)
+hermes-agent	HRM-580	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-systematic-debugging | ~/.hermes/skills/)
+hermes-agent	HRM-581	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (software-development-test-driven-development | ~/.hermes/skills/)
+hermes-agent	HRM-582	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (web-blocked-page-recovery | ~/.hermes/skills/)
+hermes-agent	HRM-583	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (google-workspace | ~/.hermes/skills/)
+hermes-agent	HRM-584	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (optional-skills/ | hermes skills install)
+hermes-agent	HRM-586	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (optional-mcps/)
+hermes-agent	HRM-587	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (skill_view)
+hermes-agent	HRM-595	1	1	generik	belum	identifier matches only a common word or flag: state.db
+hermes-agent	HRM-597	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (model-provider-plugin)
+hermes-agent	HRM-598	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (memory-provider-plugin)
+hermes-agent	HRM-600	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (install.sh)
+hermes-agent	HRM-602	2	1	generik	belum	identifier matches only a common word or flag: stable
+hermes-agent	HRM-606	2	1	perlu-tinjau	belum	specific identifier found: config.yaml
+hermes-agent	HRM-607	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (hermes config get | hermes config set)
+hermes-agent	HRM-608	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (./.hermes/)
+openbot	OBT-002	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (OpenBot-*-x64.exe)
+openbot	OBT-005	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot.desktop)
+openbot	OBT-006	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot://)
+openbot	OBT-007	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (nix run github:nightly-labs/openbot | nix profile install)
+openbot	OBT-008	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (pkgs.openbot)
+openbot	OBT-009	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (install-server.sh | openbot login)
+openbot	OBT-010	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ghcr.io/nightly-labs/openbot | openbot login)
+openbot	OBT-014	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (OpenBot-Host | openbot-host setup --create-user | openbot-host verify)
+openbot	OBT-015	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot-host status --json | openbot-host watch)
+openbot	OBT-016	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (userData)
+openbot	OBT-018	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (<name>.json | themes)
+openbot	OBT-020	4	2	perlu-tinjau	belum	specific identifier found: #rrggbb, #rrggbbaa
+openbot	OBT-025	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (~/OpenBot/Agents/<agent-id> | ~/OpenBot/Shared)
+openbot	OBT-033	1	0	identifier-absent	belum	verbatim identifier not found in crates/ ([SILENT])
+openbot	OBT-035	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (error.provider.accountLimit)
+openbot	OBT-042	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (.openbot-transfer.json)
+openbot	OBT-047	2	1	belum (ditinjau)	belum	send_message exists in agent_http.rs, with no expectsReply test
+openbot	OBT-065	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (codex:doctor)
+openbot	OBT-067	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (grok login | XAI_API_KEY)
+openbot	OBT-071	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (cursor-agent acp | CURSOR_API_KEY)
+openbot	OBT-072	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (cline --acp)
+openbot	OBT-073	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (kimi acp | ~/.kimi/config.toml)
+openbot	OBT-074	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (devin acp)
+openbot	OBT-075	4	1	perlu-tinjau	belum	specific identifier found: GH_TOKEN
+openbot	OBT-076	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (vibe-acp)
+openbot	OBT-077	3	2	perlu-tinjau	belum	specific identifier found: ~/.hermes
+openbot	OBT-079	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--mode rpc)
+openbot	OBT-080	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (@muse-code/sdk | muse serve)
+openbot	OBT-081	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (native-runtime.lock.json)
+openbot	OBT-082	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (OPENBOT_<ID>_PATH)
+openbot	OBT-084	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot-provider-use-v1.json)
+openbot	OBT-098	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (<agentId>/<model> | <agentId>/default)
+openbot	OBT-102	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (local-skill-)
+openbot	OBT-108	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (create_skill)
+openbot	OBT-113	1	1	generik	belum	identifier matches only a common word or flag: SKILL.md
+openbot	OBT-114	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (example-prompt)
+openbot	OBT-117	2	2	generik	belum	identifier matches only a common word or flag: stdio | http
+openbot	OBT-118	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot.run/plugins/<slug>)
+openbot	OBT-119	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (marketplace/production-catalog | marketplace/plugin-catalog)
+openbot	OBT-120	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (runIn: thread)
+openbot	OBT-122	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (routine_no_update | [[no-update]])
+openbot	OBT-123	1	0	identifier-absent	belum	verbatim identifier not found in crates/ ([SILENT])
+openbot	OBT-124	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (routine_report_failure)
+openbot	OBT-125	1	1	perlu-tinjau	belum	specific identifier found: run_source
+openbot	OBT-133	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/routines/<token>.ics)
+openbot	OBT-137	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /v1/agents/:agentId/routines/:routineId/run | runId)
+openbot	OBT-139	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot.await_event | waitId)
+openbot	OBT-142	3	3	generik	belum	identifier matches only a common word or flag: url | token | headers
+openbot	OBT-144	2	1	perlu-tinjau	belum	specific identifier found: --json
+openbot	OBT-146	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot-cli agent set-model | set-account | new-chat)
+openbot	OBT-150	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (X-OpenBot-Timestamp | X-OpenBot-Delivery-Id | X-OpenBot-Signature: sha256=)
+openbot	OBT-162	1	1	generik	belum	identifier matches only a common word or flag: decide
+openbot	OBT-165	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (rotate-webhook-secret)
+openbot	OBT-168	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ask_user)
+openbot	OBT-183	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (MessagingDriver)
+openbot	OBT-185	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/v1/github/events)
+openbot	OBT-188	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (push-notifications-android-v1)
+openbot	OBT-192	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (react-native-webview)
+openbot	OBT-194	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (queue-changed | queue-invalidated)
+openbot	OBT-196	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (window.openbot)
+openbot	OBT-197	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (ownBrowserSession | browserProfileId)
+openbot	OBT-198	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (close_tab)
+openbot	OBT-199	2	2	generik	belum	identifier matches only a common word or flag: alert | confirm
+openbot	OBT-200	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (run_script)
+openbot	OBT-201	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (fill_fields)
+openbot	OBT-203	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (submit_secret)
+openbot	OBT-204	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (list_logins | fill_card)
+openbot	OBT-205	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (~/OpenBot/Downloads)
+openbot	OBT-206	1	1	generik	belum	identifier matches only a common word or flag: /app
+openbot	OBT-207	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (cua-driver)
+openbot	OBT-208	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (cua-driver | native-runtime.lock.json)
+openbot	OBT-209	2	1	generik	belum	identifier matches only a common word or flag: serve
+openbot	OBT-210	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (cua-driver:doctor)
+openbot	OBT-221	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (mp4-attachments)
+openbot	OBT-222	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot.attach_files_to_response)
+openbot	OBT-228	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (userData/openbot.db)
+openbot	OBT-229	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (bots.json | mailbox.json | legacy-backup-v1)
+openbot	OBT-231	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (danger-full-access | approvalPolicy: never)
+openbot	OBT-235	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (agent-access-v1)
+openbot	OBT-240	1	1	perlu-tinjau	belum	specific identifier found: /join
+openbot	OBT-245	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (siteLimitForPlan)
+openbot	OBT-249	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (bun run remote:up)
+openbot	OBT-250	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (openbot)
+openbot	OBT-254	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (status.openbot.run)
+openbot	OBT-257	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (STATUS_WEBHOOKS)
+openbot	OBT-258	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (release:patch | release:minor | release:major)
+openbot	OBT-261	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (bun run dev)
+openbot	OBT-262	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dev:bootstrap | .worktreeinclude)
+openbot	OBT-263	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dev:seed | dev:reset)
+openbot	OBT-264	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (bun run check)
+openbot	OBT-265	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (check:ui | check:assets | check:doc-links | knip:check)
+openbot	OBT-266	6	2	perlu-tinjau	belum	specific identifier found: controls, evaluation
+openbot	OBT-267	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (marketplace:seed:local)
+openbot	OBT-269	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dev:cpu | dev:memory)
+openbot	OBT-270	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (perf:remote)
+deepseek-harness	DSH-001	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (npx @deepseek-ai/dsh web | http://127.0.0.1:3080)
+deepseek-harness	DSH-002	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--no-open)
+deepseek-harness	DSH-003	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (pnpm install | pnpm run build | pnpm dsh web)
+deepseek-harness	DSH-004	8	4	perlu-tinjau	belum	specific identifier found: headless, sdk
+deepseek-harness	DSH-005	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--from-default-profile <templat>)
+deepseek-harness	DSH-006	2	1	perlu-tinjau	belum	specific identifier found: desktop
+deepseek-harness	DSH-007	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (--dump-config | --dump-default-config | --patch)
+deepseek-harness	DSH-008	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--dump-config-schema)
+deepseek-harness	DSH-009	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--patch <path>)
+deepseek-harness	DSH-010	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh.profile.bundles | cordis.patch.yml | $DSH_HOME/cordis.patch.yml | --patch)
+deepseek-harness	DSH-011	1	1	perlu-tinjau	belum	specific identifier found: --help
+deepseek-harness	DSH-012	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh plugin --profile <nama> <args>)
+deepseek-harness	DSH-013	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (engines.dsh)
+deepseek-harness	DSH-014	3	1	generik	belum	identifier matches only a common word or flag: prepare
+deepseek-harness	DSH-015	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (cordis.patch.yml)
+deepseek-harness	DSH-016	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh-hmr)
+deepseek-harness	DSH-018	3	3	belum (ditinjau)	belum	AGENTS.md is scanned in security.rs; loading AGENTS.md into the prompt with a 65,536-byte budget was not found
+deepseek-harness	DSH-019	3	1	generik	belum	identifier matches only a common word or flag: .env
+deepseek-harness	DSH-020	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh plugin add | github:owner/repo)
+deepseek-harness	DSH-021	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh web --port <n> | --port 0)
+deepseek-harness	DSH-022	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh web --host)
+deepseek-harness	DSH-023	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (--tls-cert | --tls-key)
+deepseek-harness	DSH-024	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (--public-url | --trusted-host)
+deepseek-harness	DSH-025	2	1	generik	belum	identifier matches only a common word or flag: /api
+deepseek-harness	DSH-026	5	4	perlu-tinjau	belum	specific identifier found: Upgrade
+deepseek-harness	DSH-027	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/connect)
+deepseek-harness	DSH-029	1	0	identifier-absent	belum	verbatim identifier not found in crates/ ($DSH_HOME/.credentials.yaml)
+deepseek-harness	DSH-034	4	2	generik	belum	identifier matches only a common word or flag: anthropic | openai
+deepseek-harness	DSH-035	4	0	identifier-absent	belum	verbatim identifier not found in crates/ (openai-completions | openai-responses | anthropic-messages | google-generative-ai)
+deepseek-harness	DSH-037	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (GET /models)
+deepseek-harness	DSH-041	1	1	generik	belum	identifier matches only a common word or flag: image
+deepseek-harness	DSH-042	1	1	generik	belum	identifier matches only a common word or flag: off
+deepseek-harness	DSH-043	4	1	generik	belum	identifier matches only a common word or flag: off
+deepseek-harness	DSH-044	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (supportsDeveloperRole | maxTokensField)
+deepseek-harness	DSH-046	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (CLIENT_UPGRADE_REQUIRED)
+deepseek-harness	DSH-049	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (MISSING_CREDENTIAL | UNKNOWN_MODEL)
+deepseek-harness	DSH-051	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh --profile headless --session-id <id>)
+deepseek-harness	DSH-053	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (headless --json)
+deepseek-harness	DSH-054	4	2	generik	belum	identifier matches only a common word or flag: ask | never
+deepseek-harness	DSH-055	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (headless --add-dir <path> | workspace-write)
+deepseek-harness	DSH-056	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (workspace-write)
+deepseek-harness	DSH-061	1	1	sebagian	sebagian	chat_test.rs:803-810, 871-877 (/compact summarises history). The option that trims large tool output is untested
+deepseek-harness	DSH-063	2	1	generik	belum	identifier matches only a common word or flag: /plan
+deepseek-harness	DSH-066	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (maxInlineTokens)
+deepseek-harness	DSH-068	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh-fs-observation-policy)
+deepseek-harness	DSH-069	5	3	generik	belum	identifier matches only a common word or flag: view | create | insert
+deepseek-harness	DSH-070	1	1	generik	belum	identifier matches only a common word or flag: bash
+deepseek-harness	DSH-071	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (pwsh)
+deepseek-harness	DSH-074	2	1	generik	belum	identifier matches only a common word or flag: bash
+deepseek-harness	DSH-075	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (job_output | job_list | job_kill)
+deepseek-harness	DSH-076	1	1	generik	belum	identifier matches only a common word or flag: lsp
+deepseek-harness	DSH-079	2	1	generik	belum	identifier matches only a common word or flag: skill
+deepseek-harness	DSH-080	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (office_render | office_convert | office_recalculate)
+deepseek-harness	DSH-081	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (todo_write)
+deepseek-harness	DSH-083	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh-sdk)
+deepseek-harness	DSH-084	1	1	generik	belum	identifier matches only a common word or flag: claude-code
+deepseek-harness	DSH-085	1	1	generik	belum	identifier matches only a common word or flag: codex
+deepseek-harness	DSH-086	1	1	generik	belum	identifier matches only a common word or flag: acp
+deepseek-harness	DSH-087	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (tool-agent-team)
+deepseek-harness	DSH-088	1	1	generik	belum	identifier matches only a common word or flag: workflow
+deepseek-harness	DSH-089	2	1	generik	belum	identifier matches only a common word or flag: timed
+deepseek-harness	DSH-092	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (ptc-runtime-node)
+deepseek-harness	DSH-093	3	1	generik	belum	identifier matches only a common word or flag: minimal
+deepseek-harness	DSH-094	4	1	generik	belum	identifier matches only a common word or flag: read-only
+deepseek-harness	DSH-095	3	2	generik	belum	identifier matches only a common word or flag: full | partial
+deepseek-harness	DSH-097	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (workspace-write | danger-full-access)
+deepseek-harness	DSH-098	3	3	generik	belum	identifier matches only a common word or flag: ask | never | unavailable
+deepseek-harness	DSH-099	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (DSH_*)
+deepseek-harness	DSH-100	1	1	belum (ditinjau)	belum	web_fetch exists in chat_tools.rs; the test only covers refusal (chat_tools_test.rs:372); there is no loopback or private-network test
+deepseek-harness	DSH-101	2	1	belum (ditinjau)	belum	web_fetch exists; refusal of a literal private IP with a proxy is untested
+deepseek-harness	DSH-102	2	2	belum (ditinjau)	belum	web_search and web_fetch are enabled by a single --web flag, not separately
+deepseek-harness	DSH-103	2	1	belum (ditinjau)	belum	web_search uses the Plaesy backend (see HRM-422), not DeepSeek native search
+deepseek-harness	DSH-105	1	1	belum (ditinjau)	belum	web_fetch exists; URL validation is tested only as refusal (chat_tools_test.rs:372); redirects and byte limits are untested
+deepseek-harness	DSH-106	8	2	generik	belum	identifier matches only a common word or flag: standard | minimal
+deepseek-harness	DSH-107	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (schedule_edit)
+deepseek-harness	DSH-115	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (deliveryHistoryDays | deliveryHistoryRecords)
+deepseek-harness	DSH-118	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /github | DSH_GITHUB_WEBHOOK_SECRET | ready_for_review)
+deepseek-harness	DSH-120	1	1	generik	belum	identifier matches only a common word or flag: run()
+deepseek-harness	DSH-121	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (mcp__<serverName>__<tool>)
+deepseek-harness	DSH-123	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (config.servers)
+deepseek-harness	DSH-124	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (mcp-resources)
+deepseek-harness	DSH-125	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (--patch)
+deepseek-harness	DSH-126	2	2	generik	belum	identifier matches only a common word or flag: http: | https:
+deepseek-harness	DSH-127	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (format: 1)
+deepseek-harness	DSH-129	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (plugin_market)
+deepseek-harness	DSH-134	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (dsh --profile sdk | sdk-minimal)
+deepseek-harness	DSH-135	2	1	generik	belum	identifier matches only a common word or flag: dsh
+deepseek-harness	DSH-136	5	1	perlu-tinjau	belum	specific identifier found: --workspace
+deepseek-harness	DSH-137	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (str_replace_editor | sdk-minimal)
+deepseek-harness	DSH-138	1	1	perlu-tinjau	belum	specific identifier found: desktop
+deepseek-harness	DSH-142	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (cordis.patch.yml)
+deepseek-harness	DSH-143	1	1	generik	belum	identifier matches only a common word or flag: enabled: false
+deepseek-harness	DSH-144	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (FEEDBACK_ONLY | DSH_TELEMETRY_MODE=DISABLED)
+deepseek-harness	DSH-146	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (HTTPS_PROXY | HTTP_PROXY | ALL_PROXY)
+deepseek-harness	DSH-148	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (NO_PROXY)
+deepseek-harness	DSH-149	1	1	generik	belum	identifier matches only a common word or flag: localhost
+deepseek-harness	DSH-150	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (socks5://)
+deepseek-harness	DSH-153	2	1	generik	belum	identifier matches only a common word or flag: dsh
+headroom	HDR-001	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (compress(messages, model=...))
+headroom	HDR-002	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (compress_user_messages=True)
+headroom	HDR-003	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (model_limit)
+headroom	HDR-004	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (HEADROOM_OFFLINE)
+headroom	HDR-023	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (headroom_retrieve)
+headroom	HDR-026	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (POST /v1/compress)
+headroom	HDR-028	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (/stats | /stats-history)
+headroom	HDR-029	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (/metrics)
+headroom	HDR-034	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (headroom wrap <agent>)
+headroom	HDR-035	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (headroom unwrap)
+headroom	HDR-036	1	0	identifier-absent	belum	verbatim identifier not found in crates/ (headroom mcp install)
+headroom	HDR-037	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (headroom_compress | headroom_retrieve | headroom_stats)
+headroom	HDR-042	3	2	perlu-tinjau	belum	specific identifier found: CLAUDE.md, AGENTS.md
+headroom	HDR-046	2	0	identifier-absent	belum	verbatim identifier not found in crates/ (compress() | withHeadroom())
+headroom	HDR-047	3	0	identifier-absent	belum	verbatim identifier not found in crates/ (HEADROOM_BEACON=off | HEADROOM_TELEMETRY=off | DO_NOT_TRACK=1)
+headroom	HDR-048	1	1	perlu-tinjau	belum	specific identifier found: /dashboard

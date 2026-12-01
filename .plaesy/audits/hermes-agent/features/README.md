@@ -189,7 +189,7 @@ Legenda Status di plaesy: `belum` = tidak ada padanan perilaku; `sebagian` = ada
 | HRM-169 | Perintah `/image <path>` melampirkan berkas gambar lokal ke prompt berikutnya. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
 | HRM-170 | Perintah `/debug [upload, nous upload, local]` membuat laporan debug; `/debug` tanpa argumen hanya menampilkan pemberitahuan privasi tanpa mengunggah apa pun. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
 | HRM-171 | Perintah `/profile` menampilkan nama dan direktori home profil aktif. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
-| HRM-172 | Perintah `/quit` (alias `/exit`) keluar dari CLI. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
+| HRM-172 | Perintah `/quit` (alias `/exit`) keluar dari CLI. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | `ada` |
 | HRM-173 | Setiap skill terpasang dapat dipanggil sebagai perintah `/<skill-name>` pada CLI dan gateway. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
 | HRM-174 | Perintah `/start` dikirim platform protokol (misalnya Telegram) saat pengguna pertama kali membuka percakapan bot, dan ditangani sebagai perintah Hermes. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
 | HRM-175 | Perintah `/sethome` (alias `/set-home`) menandai chat saat ini sebagai kanal utama untuk pengiriman. | https://github.com/NousResearch/hermes-agent/blob/40d1e95f37e409f9f618f32c170661c66b86a4f4/website/docs/reference/slash-commands.md | slash-command | belum |
@@ -654,6 +654,10 @@ Setiap baris `sebagian` memakai bukti berikut. Batas kesetaraan dicantumkan agar
 Baris yang diberi status `belum` walaupun ada modul terkait di `crates/` (misalnya `doctor`, `onboard`, dan `schedule` untuk prompt agen) tidak punya tes yang mencakup perilaku Hermes, sehingga tidak dihitung `sebagian`.
 
 - Sesi chat (`/resume`, `/find`): `interface/cli/src/cli/chat.rs` (parse `/resume`, `/find`), `chat_history.rs`, `chat_history_test.rs` (simpan, muat, daftar terbaru dahulu, cari tanpa membedakan huruf, hapus, bersihkan), `chat_test.rs` (parse `/resume`). Batas: sesi disimpan sebagai JSON Lines di `.plaesy/chats/`, bukan SQLite dengan FTS5 (HRM-463); nama sesi adalah nama berkas, tidak ada nama dari pengguna, dan tidak ada pemilih interaktif (HRM-100, HRM-101 belum).
+
+## Bukti status plaesy (baris `ada`)
+
+- HRM-172 (`/quit`, alias `/exit`, keluar dari CLI): `interface/cli/src/cli/chat_test.rs:420-421` menguji `parse_input("/exit")` dan `parse_input(" /quit ")` menghasilkan `Input::Exit`. `chat_test.rs:484` (`text after /exit must not be sent`) menguji bahwa sesi berhenti setelah `/exit`. Perintah dan alias keduanya ada di `interface/cli/src/cli/chat.rs`.
 
 ## Tidak bisa diverifikasi dari sumber
 

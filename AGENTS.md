@@ -15,6 +15,14 @@ See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learnin
 - Session state: at the start of a session, read `.plaesy/context.md` and search Plaesy memory with the `memory_search` MCP tool for this project's notes. Verify consequential claims against the repo files before relying on them. At closeout, update the context file when status, decisions, or open items change, following the `learning` skill. The file is tracked, so commit the update with the change it records.
 - Commit policy: `AGENTS.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
 
+## Product audits and gap analysis
+
+- Audit location for this project: the Plaesy vault at `projects/plaesy-cli/audits/` (not in this git tree). Index: `projects/plaesy-cli/audits.md`. This is the `<audits-root>` of the `audits` skill.
+- Gap analysis of Plaesy against the 14 audited products: `projects/plaesy-cli/audits/plaesy/gaps/` (start with `README.md`, one file per product).
+- Per-product audits (ledger `README.md` and inventory `features/README.md`): `projects/plaesy-cli/audits/<produk>/`.
+- Existing Indonesian inventories in this project use the column `Status di plaesy` (the `<subject>` name filled in).
+- Markdown lint for audit files: `plaesy validate markdown <files> --no-baseline`.
+
 ## Commands
 
 The Rust toolchain is pinned in `rust-toolchain.toml` (1.99.1, with rustfmt and clippy). `Cargo.lock` is committed; always build with `--locked`.
