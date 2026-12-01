@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- Run and audit logs recover after an interrupted write. An append that followed an incomplete final line no longer merges into it, so the next `recover` keeps every complete record. Task and run ids that contain `|` or a newline are refused before anything is written, instead of silently losing the run's history on recovery. A container user written as `00`, `+0`, `-0`, or `0x0` (and the same forms in the gid part) is refused like `0`, so the container cannot run as root. A native or container run that times out returns on time even when a child process it started still holds the output pipes open.
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
 - Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
 - `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.

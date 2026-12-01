@@ -32,6 +32,33 @@ fn task_run_happy_path_succeeds_only_with_evidence() {
 }
 
 #[test]
+fn task_run_rejects_separator_in_ids_before_writing() {
+    let log = MemoryLog::default();
+    for (task, run) in [
+        ("task|1", "run-1"),
+        ("task-1", "run|1"),
+        ("task-1", "run\n1"),
+    ] {
+        let mut item = Run::new(task, run, 3);
+        assert_eq!(
+            item.apply_logged(&log, &Event::Start),
+            Err(TransitionError::Log(RunLogError::InvalidPayload))
+        );
+        assert_eq!(item.state, RunState::Queued);
+    }
+    assert!(log.recover().unwrap().records.is_empty());
+}
+
+#[test]
+fn task_run_recover_rejects_separator_in_ids() {
+    let log = MemoryLog::default();
+    assert_eq!(
+        recover(&log, "task|1", "run-1", 3),
+        Err(TransitionError::Log(RunLogError::InvalidPayload))
+    );
+}
+
+#[test]
 fn task_run_terminal_state_refuses_further_events() {
     let mut run = Run::new("task-1", "run-1", 3);
     run.apply(&Event::Start).unwrap();
