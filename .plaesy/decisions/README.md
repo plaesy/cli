@@ -35,6 +35,8 @@ Folder ini berisi keputusan arsitektur untuk IR (representasi antara), struktur 
 | [0009](0009-ir-conventions.md) | Konvensi bersama untuk semua IR | diterima lewat delegasi | Versi, `extensions`, skema tertutup, ID, laporan kehilangan, batas input, pemisahan validasi | CI; korpus dari desain nyata |
 | [0010](0010-design-ir.md) | Design IR dan konversi desain-kode | diterima lewat delegasi | Format DTCG (sudah diterapkan), kind node, sumber desain JSON Plaesy, target Rust/Dioxus, edit B, korpus sintetis 20 fixture | Korpus dari desain nyata |
 | [0011](0011-client-structure.md) | Struktur klien | diterima lewat delegasi | Struktur fitur, aturan dependensi | Library WebSocket; format diff; sinkronisasi real-time |
+| [0012](0012-tenant-ownership.md) | Model tenant, kepemilikan, dan otorisasi minimum | diterima (pemilik, 2026-12-01) | Hierarki organisasi > workspace > proyek, default-deny, peran per fitur, grant agen | Rujukan `docs/platform/` yang tidak ada (lihat ADR 0013 nomor 8); batas anggota dan proyek |
+| [0013](0013-identity-boundary.md) | Batas modul identitas (kode reusable vs IdP yang dikonfigurasi) | diusulkan (belum disetujui) | - (usulan) | Pilihan IdP; BFF cookie vs asumsi threat model; status D2; posisi `/v1/messages`; waktu abstraksi |
 
 ## Istilah
 
@@ -69,7 +71,7 @@ Kode Rust ada di `crates/plaesy/adapter/design-ir/src/designir/` (design-ir/1: v
 
 ## Struktur folder
 
-- `0001`-`0011`: ADR. `template.md`: templat ADR baru. Nomor berikutnya: `0012`.
+- `0001`-`0013`: ADR. `template.md`: templat ADR baru. Nomor berikutnya: `0014`.
 - `schemas/`: JSON Schema draft 2020-12, satu per IR. Objek tertutup dengan `unevaluatedProperties: false` dan `extensions`.
 - `examples/`: contoh positif. Harus VALID dan lolos semantik.
 - `examples-negative/`: fixture negatif bentuk. Harus INVALID.
