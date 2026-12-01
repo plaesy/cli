@@ -22,7 +22,7 @@ Still open:
 5. Third-party accounts (chat, Slack, Telegram), audio devices, and UI on real devices: needs owner access.
 6. Multi-instance concurrency for tenancy writes (currently the whole state is rewritten per request).
 7. Rate limiting and request logging for tenancy routes.
-8. Authorization (branch `ao/authz-cli/root`, gap register FTR-AUTHZ on `origin/ao/gap-analysis/root`): decisions persist to `<root>/.plaesy/audit.log` (`AuthzAuditLog::in_project`), tested. Still open, pending owner decisions: (001) no binary entry point calls `authz::check` for tool requests, run start, or run cancel; (003) start and cancel do not check the run owner, and no run-control grant form is defined, so cross-principal control within a project is undecided. Cross-project denial already holds.
+8. Authorization (branch `ao/authz-cli/root`; gap register FTR-AUTHZ on `origin/ao/gap-analysis/root`). Done: decisions persist to `<root>/.plaesy/audit.log`; project roles owner and operator with run-control rules (spec section 12); run owner recorded and migrated on open; `plaesy run submit|start|cancel` and `plaesy principal add|set-role` check authz on every command. Still open: (001) tool requests have no binary entry point, so `check` is not called for them; (002 follow-up) identity is self-declared on the CLI (T13), not authenticated; VS-16 correlation ids (task_id, run_id) are not in the audit record; BUG-RUN-001 (append after a torn tail) is refused in the run CLI but still open for other writers.
 
 ## How to run and test
 
