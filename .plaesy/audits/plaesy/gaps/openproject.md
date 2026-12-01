@@ -1,9 +1,9 @@
 # OpenProject: gap analysis
 
-- **Upstream revision:** `729734e478b19b009b856c96d53eaad89d436254`.
-- **Ledger:** [README](../../openproject/README.md).
-- **Rows:** 366. belum 347, sebagian 18, ada 1 (OPN-012).
-- **Disposition:** work packages, projects, permissions and roles, relations, wiki, API, and notifications are in domain (partial). Gantt, sprints, time tracking, meetings, budget, BIM, calendar, forum, and news are out of domain (project management features, not Plaesy targets).
+- Upstream revision: `729734e478b19b009b856c96d53eaad89d436254`.
+- Ledger: [README](../../openproject/README.md).
+- Rows: 366. belum 347, sebagian 18, ada 1 (OPN-012).
+- Disposition: work packages, projects, permissions and roles, relations, wiki, API, and notifications are in domain (partial). Gantt, sprints, time tracking, meetings, budget, BIM, calendar, forum, and news are out of domain (project management features, not Plaesy targets).
 
 ## Verified sebagian
 
@@ -69,6 +69,6 @@ Row `ada`: OPN-012 (assignee kept when other fields change). Evidence: `interfac
 
 ## Discrepancies
 
-- **Authz wiring:** seven sebagian rows (OPN-161, 163, 164, 165, 166, and others) depend on `authz`, which has no caller from the CLI or HTTP. This is a library strength, not a feature users can use.
-- **Gantt, budget, time:** keyword searches found no match. The inventory already records this.
-- **Index:** `.plaesy/audits.md` records 18 `sebagian` and 1 `ada`. This matches the raw count.
+- Authz wiring: seven sebagian rows (OPN-161, 163, 164, 165, 166, and others) depend on `authz`, which has no caller from the CLI or HTTP. This is a library strength, not a feature users can use.
+- Gantt, budget, time: keyword searches found no match. The inventory already records this.
+- Index: `.plaesy/audits.md` records 18 `sebagian` and 1 `ada`. This matches the raw count.

@@ -1,9 +1,9 @@
 # DeepSeek Harness: gap analysis
 
-- **Upstream revision:** `39163dd30f703a79079e2d2446545cff3c453738`.
-- **Ledger:** [README](../../deepseek-harness/README.md), no leaf table.
-- **Rows:** 153. belum 148, sebagian 5. No `ada`.
-- **Disposition:** in domain for most categories (agents and tools, models and credentials, security, automation, integration, profiles and plugins, CLI, sessions). Web UI and Desktop/SDK are out of domain.
+- Upstream revision: `39163dd30f703a79079e2d2446545cff3c453738`.
+- Ledger: [README](../../deepseek-harness/README.md), no leaf table.
+- Rows: 153. belum 148, sebagian 5. No `ada`.
+- Disposition: in domain for most categories (agents and tools, models and credentials, security, automation, integration, profiles and plugins, CLI, sessions). Web UI and Desktop/SDK are out of domain.
 
 ## Verified sebagian
 
@@ -33,4 +33,4 @@
 
 ## Discrepancies
 
-- **DSH-073 and DSH-133:** the evidence exists, but the gaps (notification, the `dsh` profile) need recording in the inventory so they are not read as full parity.
+- DSH-073 and DSH-133: the evidence exists, but the gaps (notification, the `dsh` profile) need recording in the inventory so they are not read as full parity.

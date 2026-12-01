@@ -1,9 +1,9 @@
 # Hermes Agent: gap analysis
 
-- **Upstream revision:** `40d1e95f37e409f9f618f32c170661c66b86a4f4`.
-- **Ledger:** [README](../../hermes-agent/README.md), no leaf table.
-- **Rows:** 608. belum 578, sebagian 30. No `ada`.
-- **Disposition:** most categories are in domain (slash-command, tool, skill, CLI, automation, security, configuration, integration, memory, agent, plugin, model, gateway, session). UI and messaging platforms are out of domain or partial.
+- Upstream revision: `40d1e95f37e409f9f618f32c170661c66b86a4f4`.
+- Ledger: [README](../../hermes-agent/README.md), no leaf table.
+- Rows: 608. belum 578, sebagian 30. No `ada`.
+- Disposition: most categories are in domain (slash-command, tool, skill, CLI, automation, security, configuration, integration, memory, agent, plugin, model, gateway, session). UI and messaging platforms are out of domain or partial.
 
 ## Verified sebagian
 
@@ -53,5 +53,5 @@ All evidence below comes from the section "Bukti status plaesy (baris `sebagian`
 
 ## Discrepancies
 
-- **HRM-196, HRM-320, HRM-378:** considered being lowered to `belum` because searches for the words "fallback" and "allowlist" found nothing. That was a mistake: the code uses the words "chain" and "grant". They stay `sebagian`.
-- **"Not wired" note:** AGENTS.md says `policy` is not wired. `approvals.rs` is wired through the CLI, so HRM-453 differs from that note.
+- HRM-196, HRM-320, HRM-378: considered being lowered to `belum` because searches for the words "fallback" and "allowlist" found nothing. That was a mistake: the code uses the words "chain" and "grant". They stay `sebagian`.
+- "Not wired" note: AGENTS.md says `policy` is not wired. `approvals.rs` is wired through the CLI, so HRM-453 differs from that note.

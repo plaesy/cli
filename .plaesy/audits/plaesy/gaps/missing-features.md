@@ -4,11 +4,11 @@ This file records capabilities that should exist because Plaesy already has a re
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
+Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Severity scale, 0 to 4.** Derived from impact and frequency.
+Severity scale, 0 to 4. Derived from impact and frequency.
 
 - 0: no problem.
 - 1: small. An inconvenience or a rare case, and there is a workaround.
@@ -18,9 +18,9 @@ Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-1
 
 If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
+Evidence labels. `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, or `won't-fix`.
+Status. `open`, `fixed`, or `won't-fix`.
 
 | ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
@@ -31,5 +31,5 @@ If two assessors disagree, use the higher value unless there is a strong reason.
 
 ## Observations (not gaps, not in the table)
 
-- **Relay uses expiring leases.** A claim whose lease has expired returns to `menunggu`. This is correct behaviour. The only thing missing is a way to release a claim earlier (FTR-RELAY-001).
-- **Deleting a notification by ID already exists.** `notify clear --id` (`interface/cli/src/cli/notify.rs:37-42`) covers the need that was suspected to be missing.
+- Relay uses expiring leases. A claim whose lease has expired returns to `menunggu`. This is correct behaviour. The only thing missing is a way to release a claim earlier (FTR-RELAY-001).
+- Deleting a notification by ID already exists. `notify clear --id` (`interface/cli/src/cli/notify.rs:37-42`) covers the need that was suspected to be missing.

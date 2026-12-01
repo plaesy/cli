@@ -1,9 +1,9 @@
 # Craft Anything: gap analysis
 
-- **Upstream revision:** `ba46f341abf0c31e83d050bbc0f0d7ebba295367`.
-- **Ledger:** [README](../../craft-anything/README.md).
-- **Rows:** 442. belum 433, sebagian 9. No `ada`.
-- **Disposition:** mostly out of domain. The product is a toolkit for reverse engineering and program analysis (native, Apple, Android, Frida, .NET, Java, Electron, telephone). The categories in domain are security, AI agents, AI providers, plugins, distribution, installation, files, and checks.
+- Upstream revision: `ba46f341abf0c31e83d050bbc0f0d7ebba295367`.
+- Ledger: [README](../../craft-anything/README.md).
+- Rows: 442. belum 433, sebagian 9. No `ada`.
+- Disposition: mostly out of domain. The product is a toolkit for reverse engineering and program analysis (native, Apple, Android, Frida, .NET, Java, Electron, telephone). The categories in domain are security, AI agents, AI providers, plugins, distribution, installation, files, and checks.
 
 ## Verified sebagian
 
@@ -62,5 +62,5 @@
 
 ## Discrepancies
 
-- **CRA-100 and CRA-101:** the evidence is a SQLite migration test, not a test of Craft project files. Lower these if equivalence cannot be shown.
-- **Out-of-domain categories:** about 360 rows. They were not checked row by row because this product is not a Plaesy target.
+- CRA-100 and CRA-101: the evidence is a SQLite migration test, not a test of Craft project files. Lower these if equivalence cannot be shown.
+- Out-of-domain categories: about 360 rows. They were not checked row by row because this product is not a Plaesy target.

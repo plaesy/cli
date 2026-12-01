@@ -4,11 +4,11 @@ This file records gaps in CLI and MCP flows, error messages, and unhandled state
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
+Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Severity scale, 0 to 4.** Derived from impact and frequency.
+Severity scale, 0 to 4. Derived from impact and frequency.
 
 - 0: no problem.
 - 1: small. An inconvenience or a rare case, and there is a workaround.
@@ -18,9 +18,9 @@ Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-1
 
 If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
+Evidence labels. `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, or `won't-fix`.
+Status. `open`, `fixed`, or `won't-fix`.
 
 | ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
@@ -29,5 +29,5 @@ If two assessors disagree, use the higher value unless there is a strong reason.
 
 ## Observations (not violations, not in the table)
 
-- **An error from `run-due` does not say which automation failed.** This is related to BUG-AUTOMATION-001, which records the behaviour. Fixing BUG-AUTOMATION-001 also fixes this part.
-- **The `hygiene --strict` error message** (`crates/plaesy/adapter/memory/src/cli/dispatch.rs:73`) prints failure details to stderr before exiting. This is consistent with the stdout rule. No gap is recorded.
+- An error from `run-due` does not say which automation failed. This is related to BUG-AUTOMATION-001, which records the behaviour. Fixing BUG-AUTOMATION-001 also fixes this part.
+- The `hygiene --strict` error message (`crates/plaesy/adapter/memory/src/cli/dispatch.rs:73`) prints failure details to stderr before exiting. This is consistent with the stdout rule. No gap is recorded.

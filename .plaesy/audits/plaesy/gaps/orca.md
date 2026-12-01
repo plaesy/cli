@@ -1,9 +1,9 @@
 # Orca: gap analysis
 
-- **Upstream revision:** `65c84d41101e2e6255f64155985de873fc81c902`.
-- **Ledger:** [README](../../orca/README.md), no leaf table.
-- **Rows:** 451. belum 437, sebagian 14. No `ada`.
-- **Disposition:** agent orchestration, worktree, git, agent, configuration, CLI, remote, tasks, automation, notifications, and usage are in domain. Editor, browser, mobile, UI, computer use, and emulator are out of domain.
+- Upstream revision: `65c84d41101e2e6255f64155985de873fc81c902`.
+- Ledger: [README](../../orca/README.md), no leaf table.
+- Rows: 451. belum 437, sebagian 14. No `ada`.
+- Disposition: agent orchestration, worktree, git, agent, configuration, CLI, remote, tasks, automation, notifications, and usage are in domain. Editor, browser, mobile, UI, computer use, and emulator are out of domain.
 
 ## Verified sebagian
 
@@ -57,5 +57,5 @@
 
 ## Discrepancies
 
-- **ORC-451:** evidence with no test. Owner decision: keep `sebagian` with the `notify_test.rs` evidence, or lower it to `belum`.
-- **Categories "publishing" and "account":** not broken down per row. Not analysed further.
+- ORC-451: evidence with no test. Owner decision: keep `sebagian` with the `notify_test.rs` evidence, or lower it to `belum`.
+- Categories "publishing" and "account": not broken down per row. Not analysed further.

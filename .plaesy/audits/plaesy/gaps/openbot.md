@@ -1,9 +1,9 @@
 # OpenBot: gap analysis
 
-- **Upstream revision:** `0f1737857e878a8f46c5a5bce2fdd1e80f5eefe5`.
-- **Ledger:** none. The analysis comes only from the [inventory](../../openbot/features/README.md).
-- **Rows:** 270. belum 260, sebagian 10. No `ada`.
-- **Disposition:** providers, routines, skills, server, local automation, webhooks, queues, workflows, agents, memory, and security are in domain. Browser, mobile, computer use, remote desktop, display, billing, and localisation are out of domain.
+- Upstream revision: `0f1737857e878a8f46c5a5bce2fdd1e80f5eefe5`.
+- Ledger: none. The analysis comes only from the [inventory](../../openbot/features/README.md).
+- Rows: 270. belum 260, sebagian 10. No `ada`.
+- Disposition: providers, routines, skills, server, local automation, webhooks, queues, workflows, agents, memory, and security are in domain. Browser, mobile, computer use, remote desktop, display, billing, and localisation are out of domain.
 
 ## Verified sebagian
 
@@ -56,5 +56,5 @@
 
 ## Discrepancies
 
-- **No ledger:** the upstream architecture claims cannot be checked. A ledger is needed before the gaps can be examined in depth.
-- **OBT-104 and OBT-105:** the evidence exists, but the tool names differ. The status stays `sebagian`, with a note that the tool contract is not the same.
+- No ledger: the upstream architecture claims cannot be checked. A ledger is needed before the gaps can be examined in depth.
+- OBT-104 and OBT-105: the evidence exists, but the tool names differ. The status stays `sebagian`, with a note that the tool contract is not the same.

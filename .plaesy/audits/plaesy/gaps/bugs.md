@@ -4,11 +4,11 @@ This file records behaviour that violates a contract, an invariant, or a convent
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (`crates/` has not changed since then). Date: 2026-12-01.
 
-**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
+Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Severity scale, 0 to 4.** Derived from impact and frequency.
+Severity scale, 0 to 4. Derived from impact and frequency.
 
 - 0: no problem.
 - 1: small. An inconvenience or a rare case, and there is a workaround.
@@ -18,9 +18,9 @@ Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (`crates/` ha
 
 If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
+Evidence labels. `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, or `won't-fix`.
+Status. `open`, `fixed`, or `won't-fix`.
 
 | ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
@@ -32,9 +32,9 @@ If two assessors disagree, use the higher value unless there is a strong reason.
 
 ## Observations (not violations, not in the table)
 
-- **Flaky test `concurrent_workers_claim_a_task_only_once`** (`crates/plaesy/support/tasks/src/tasks/claim_test.rs:30-39`). Both tests passed on the first build. Repeating the run 40 times in `plaesy-tasks` passed every time (`test-executed`, no code change). The root cause noted in `.plaesy/context.md` has not been found. No violation can be pointed to in the code.
-- **`unwrap` and `expect` in library code** (81 uses). Nearly all are static regexes or marked invariants. `designlint` has no panic from user input. No violation.
-- **stdout protocol output** in `interface/mcp`, `interface/acp`, and `adapter/memory/src/serve`. No `println!` on the protocol path. Only `eprintln!` in `interface/http/src/auth.rs`, which is consistent with the stdout rule.
+- Flaky test `concurrent_workers_claim_a_task_only_once` (`crates/plaesy/support/tasks/src/tasks/claim_test.rs:30-39`). Both tests passed on the first build. Repeating the run 40 times in `plaesy-tasks` passed every time (`test-executed`, no code change). The root cause noted in `.plaesy/context.md` has not been found. No violation can be pointed to in the code.
+- `unwrap` and `expect` in library code (81 uses). Nearly all are static regexes or marked invariants. `designlint` has no panic from user input. No violation.
+- stdout protocol output in `interface/mcp`, `interface/acp`, and `adapter/memory/src/serve`. No `println!` on the protocol path. Only `eprintln!` in `interface/http/src/auth.rs`, which is consistent with the stdout rule.
 
 ## Checks with no findings
 

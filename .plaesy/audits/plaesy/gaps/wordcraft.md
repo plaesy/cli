@@ -1,9 +1,9 @@
 # WordCraft: gap analysis
 
-- **Upstream revision:** `29d862fabca05ba1e273a60041905c5ee8a7fb52`.
-- **Ledger:** [README](../../wordcraft/README.md).
-- **Rows:** 488. belum 487, sebagian 1. No `ada`.
-- **Disposition:** out of domain. WordCraft is a word processor (character formatting, tables, paragraphs, references, mail merge, comments, revisions, ink, equations). Only document inspection touches Plaesy.
+- Upstream revision: `29d862fabca05ba1e273a60041905c5ee8a7fb52`.
+- Ledger: [README](../../wordcraft/README.md).
+- Rows: 488. belum 487, sebagian 1. No `ada`.
+- Disposition: out of domain. WordCraft is a word processor (character formatting, tables, paragraphs, references, mail merge, comments, revisions, ink, equations). Only document inspection touches Plaesy.
 
 ## Verified sebagian
 

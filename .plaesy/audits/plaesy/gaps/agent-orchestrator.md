@@ -1,9 +1,9 @@
 # Agent Orchestrator: gap analysis
 
-- **Upstream revision:** `0d22e2cd06e95f80e18fd9b13f7df19a39a9d445`.
-- **Ledger:** none. The analysis comes only from the [inventory](../../agent-orchestrator/features/README.md).
-- **Rows:** 191. belum 139, sebagian 51, ada 1 (unchanged after verification).
-- **Disposition:** most categories are in domain (orchestration, PR/SCM, worktree, daemon, tracker, automation). Mobile, browser, chat UI, and cloud are out of domain or partial.
+- Upstream revision: `0d22e2cd06e95f80e18fd9b13f7df19a39a9d445`.
+- Ledger: none. The analysis comes only from the [inventory](../../agent-orchestrator/features/README.md).
+- Rows: 191. belum 139, sebagian 51, ada 1 (unchanged after verification).
+- Disposition: most categories are in domain (orchestration, PR/SCM, worktree, daemon, tracker, automation). Mobile, browser, chat UI, and cloud are out of domain or partial.
 
 ## Verified sebagian
 
@@ -48,6 +48,6 @@ Row `ada`: AOR-153 (prompt limited to 4,096 bytes). Evidence: `interface/cli/src
 
 ## Discrepancies
 
-- **Harness (41 rows):** `sebagian` only for the registration part. The TUI, chat, and reviewer claims in those rows go beyond the evidence. They need fixing in the inventory or splitting per feature.
-- **AOR-150:** Plaesy's behaviour is the opposite of upstream on cron ranges and steps. The row stays `sebagian` because the five-field cron part exists, but the limit needs recording in the inventory.
-- **Index:** the `sebagian` count of 0 in `.plaesy/audits.md` was wrong; it has been corrected to the raw 51.
+- Harness (41 rows): `sebagian` only for the registration part. The TUI, chat, and reviewer claims in those rows go beyond the evidence. They need fixing in the inventory or splitting per feature.
+- AOR-150: Plaesy's behaviour is the opposite of upstream on cron ranges and steps. The row stays `sebagian` because the five-field cron part exists, but the limit needs recording in the inventory.
+- Index: the `sebagian` count of 0 in `.plaesy/audits.md` was wrong; it has been corrected to the raw 51.

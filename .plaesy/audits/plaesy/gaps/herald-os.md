@@ -1,9 +1,9 @@
 # Herald OS: gap analysis
 
-- **Upstream revision:** `d8733e9393c7186e5e8c843ea4abc97d9173ee45`.
-- **Ledger:** [README](../../herald-os/README.md), no leaf table.
-- **Rows:** 402. belum 394, sebagian 8. No `ada`.
-- **Disposition:** mostly out of domain. Herald OS is a consumer desktop assistant (Office, Pet, Canvas, Calculator, Voice, Screen, Theme, Window, Mac, Studio, Dictation). The categories in domain are permissions, automation, security, keys, CLI, memory, Hermes, installation, updates, notifications, usage, and terminal.
+- Upstream revision: `d8733e9393c7186e5e8c843ea4abc97d9173ee45`.
+- Ledger: [README](../../herald-os/README.md), no leaf table.
+- Rows: 402. belum 394, sebagian 8. No `ada`.
+- Disposition: mostly out of domain. Herald OS is a consumer desktop assistant (Office, Pet, Canvas, Calculator, Voice, Screen, Theme, Window, Mac, Studio, Dictation). The categories in domain are permissions, automation, security, keys, CLI, memory, Hermes, installation, updates, notifications, usage, and terminal.
 
 ## Verified sebagian
 
@@ -57,4 +57,4 @@ Evidence from the section "Catatan status plaesy" in the [inventory](../../heral
 
 ## Discrepancies
 
-- **"Not wired" note:** the notes say that the `policy` and `authz` evidence is not wired to the binary. `approvals` is wired through the CLI. The sentence in the notes needs updating.
+- "Not wired" note: the notes say that the `policy` and `authz` evidence is not wired to the binary. `approvals` is wired through the CLI. The sentence in the notes needs updating.

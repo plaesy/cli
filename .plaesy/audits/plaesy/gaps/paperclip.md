@@ -1,9 +1,9 @@
 # Paperclip: gap analysis
 
-- **Upstream revision:** `7685b7a4fc00fb5469c4e1fb38b1d8ba534322af`.
-- **Ledger:** [README](../../paperclip/README.md).
-- **Rows:** 250 unique (235 belum, 15 sebagian). The index records 265 because 15 evidence rows duplicate inventory IDs.
-- **Disposition:** tasks, MCP, approvals, CLI, agents, routines, execution, cost, secrets, and inbox are in domain. Document categories (specifications, plans, roadmap claims) are not measurable features.
+- Upstream revision: `7685b7a4fc00fb5469c4e1fb38b1d8ba534322af`.
+- Ledger: [README](../../paperclip/README.md).
+- Rows: 250 unique (235 belum, 15 sebagian). The index records 265 because 15 evidence rows duplicate inventory IDs.
+- Disposition: tasks, MCP, approvals, CLI, agents, routines, execution, cost, secrets, and inbox are in domain. Document categories (specifications, plans, roadmap claims) are not measurable features.
 
 ## Verified sebagian
 
@@ -68,5 +68,5 @@ Evidence from the evidence table (4 columns: ID, path, test, note). This table h
 
 ## Discrepancies
 
-- **Row count:** the index says 265, but the unique inventory has 250. The other 15 are duplicates in the evidence table.
-- **Document categories:** specifications, plans, roadmap claims, and model targets are document claims. They are not counted as feature gaps until there is testable behaviour.
+- Row count: the index says 265, but the unique inventory has 250. The other 15 are duplicates in the evidence table.
+- Document categories: specifications, plans, roadmap claims, and model targets are document claims. They are not counted as feature gaps until there is testable behaviour.

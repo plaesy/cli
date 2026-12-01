@@ -1,9 +1,9 @@
 # DeckCraft: gap analysis
 
-- **Upstream revision:** `5c698493bc1f7ec36f90deb29df247b93330e654`.
-- **Ledger:** [README](../../deckcraft/README.md).
-- **Rows:** 366. belum 365, sebagian 1. No `ada`.
-- **Disposition:** out of domain. The product is a presentation editor (text, slides, animation, transitions, themes, masters, diagrams, SmartArt, presenter).
+- Upstream revision: `5c698493bc1f7ec36f90deb29df247b93330e654`.
+- Ledger: [README](../../deckcraft/README.md).
+- Rows: 366. belum 365, sebagian 1. No `ada`.
+- Disposition: out of domain. The product is a presentation editor (text, slides, animation, transitions, themes, masters, diagrams, SmartArt, presenter).
 
 ## Verified sebagian
 
@@ -19,4 +19,4 @@ All of them are out of domain. Plaesy has no presentation editor, and the Plaesy
 
 ## Discrepancies
 
-- **Inconsistent tag:** the text of DCK-005 contains "[DeckCraft: ada]", although its status is `sebagian`. That tag should be removed from the inventory text.
+- Inconsistent tag: the text of DCK-005 contains "[DeckCraft: ada]", although its status is `sebagian`. That tag should be removed from the inventory text.

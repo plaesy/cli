@@ -11,10 +11,10 @@ The Plaesy surfaces found in the code, with `file:line` evidence or test names, 
 
 ## How to read this
 
-- **Evidence:** the location of the enum or route in the code, and the test file checked to exist. Line numbers are taken from the source at the revision above.
-- **Matches (sections A to F):** results of a keyword search over the inventories. These are candidates and have not been verified. The count does not mean there is evidence.
-- **Verified matches (section G):** only rows whose behaviour evidence has been read. Only this section is used to conclude coverage.
-- **Outside the catalogue (section H):** surfaces with no verified match.
+- Evidence: the location of the enum or route in the code, and the test file checked to exist. Line numbers are taken from the source at the revision above.
+- Matches (sections A to F): results of a keyword search over the inventories. These are candidates and have not been verified. The count does not mean there is evidence.
+- Verified matches (section G): only rows whose behaviour evidence has been read. Only this section is used to conclude coverage.
+- Outside the catalogue (section H): surfaces with no verified match.
 
 ## A. Top-level CLI commands
 
@@ -267,8 +267,8 @@ This list contains only matches whose evidence has been read: evidence notes in 
 
 These are Plaesy surfaces that have no audit row with verified evidence. This does not mean no audited product has them: section A shows keyword candidates that have not yet been read.
 
-- **CLI commands:** `advisor`, `decisions`, `dashboard`, `init`, `gateway`, `agent` (serve), `server`, `security`, `files` (claim and watch), `workspace`, `export`, `telemetry`, `voice` (parse only), `skills` (local sync), `import`, `openapi`, `analyze`, `version`, `status`, `onboard`, `chat-schedule`, `audit` (list), `triage` (diagnostic bundle), `projects` (except AOR-017, which is partial), `notify` (only ORC-451, which is disputed), `codegen` (except FGC-178).
-- **MCP tools:** `memory_archive`, `memory_backlinks`, `memory_curate`, `memory_fingerprint`, `memory_hygiene`, `memory_missing`, `memory_resolve_gap`, and `memory_stats` have not been mapped one by one to rows. `memory_search`, `memory_remember`, and `memory_update` are covered in section G.
-- **HTTP routes:** `/v1/codegen/flow/{lang}`, `/v1/documents/{kind}`, `/v1/validate`, `/v1/openapi`, `/v1/ready`, and the `/v1/tenancy/*` routes (except the effect on `/v1/health`).
-- **Crates with no match:** `support/designlint`, `support/mdlint`, `support/collab`, `adapter/design-ir`, `adapter/http-client`, `adapter/pty` (terminal), `adapter/codegen-go`, `adapter/codegen-js`, `adapter/codegen-rust`, `adapter/codegen-sql`, `adapter/import-code-*`, `adapter/import-sql`, `adapter/import-tasks`, `domain/flow`, `domain/api`, `domain/data`, `domain/design`, `dto`, `kernel`, `service`, `interface/ws`, and `interface/client` (except preferences).
-- **ACP methods:** `initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/update`, `session/request_permission` have no separately verified audit row. `acp` is covered in section G.
+- CLI commands: `advisor`, `decisions`, `dashboard`, `init`, `gateway`, `agent` (serve), `server`, `security`, `files` (claim and watch), `workspace`, `export`, `telemetry`, `voice` (parse only), `skills` (local sync), `import`, `openapi`, `analyze`, `version`, `status`, `onboard`, `chat-schedule`, `audit` (list), `triage` (diagnostic bundle), `projects` (except AOR-017, which is partial), `notify` (only ORC-451, which is disputed), `codegen` (except FGC-178).
+- MCP tools: `memory_archive`, `memory_backlinks`, `memory_curate`, `memory_fingerprint`, `memory_hygiene`, `memory_missing`, `memory_resolve_gap`, and `memory_stats` have not been mapped one by one to rows. `memory_search`, `memory_remember`, and `memory_update` are covered in section G.
+- HTTP routes: `/v1/codegen/flow/{lang}`, `/v1/documents/{kind}`, `/v1/validate`, `/v1/openapi`, `/v1/ready`, and the `/v1/tenancy/*` routes (except the effect on `/v1/health`).
+- Crates with no match: `support/designlint`, `support/mdlint`, `support/collab`, `adapter/design-ir`, `adapter/http-client`, `adapter/pty` (terminal), `adapter/codegen-go`, `adapter/codegen-js`, `adapter/codegen-rust`, `adapter/codegen-sql`, `adapter/import-code-*`, `adapter/import-sql`, `adapter/import-tasks`, `domain/flow`, `domain/api`, `domain/data`, `domain/design`, `dto`, `kernel`, `service`, `interface/ws`, and `interface/client` (except preferences).
+- ACP methods: `initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/update`, `session/request_permission` have no separately verified audit row. `acp` is covered in section G.

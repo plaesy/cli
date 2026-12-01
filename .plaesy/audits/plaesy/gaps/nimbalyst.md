@@ -1,9 +1,9 @@
 # Nimbalyst: gap analysis
 
-- **Upstream revision:** `30482d5b719cd7609fb02645008c2f5088565ab9`.
-- **Ledger:** [README](../../nimbalyst/README.md), no leaf table.
-- **Rows:** 661. belum 634, sebagian 27 (NMB-006 downgraded from `ada`), ada 0.
-- **Disposition:** collaboration, tracker, agent, CLI, session, super loop, MCP, and AI providers are in domain. Editor, mobile, windows, navigation, themes, dictation, and license are out of domain.
+- Upstream revision: `30482d5b719cd7609fb02645008c2f5088565ab9`.
+- Ledger: [README](../../nimbalyst/README.md), no leaf table.
+- Rows: 661. belum 634, sebagian 27 (NMB-006 downgraded from `ada`), ada 0.
+- Disposition: collaboration, tracker, agent, CLI, session, super loop, MCP, and AI providers are in domain. Editor, mobile, windows, navigation, themes, dictation, and license are out of domain.
 
 ## Verified sebagian
 
@@ -82,6 +82,6 @@ Evidence from the section "Bukti status plaesy (baris bukan `belum`)" in the [in
 
 ## Discrepancies
 
-- **NMB-006:** `ada` was written with evidence of a test file, not a function name. Downgraded.
-- **NMB-523, NMB-660:** the evidence notes say that the blocked status or status movement exists in code, but its test has not been matched. Either could drop to `belum` if no test exists.
-- **Index:** `.plaesy/audits.md` records 26 `sebagian` and 1 `ada`. After verification: 27 `sebagian`, 0 `ada`.
+- NMB-006: `ada` was written with evidence of a test file, not a function name. Downgraded.
+- NMB-523, NMB-660: the evidence notes say that the blocked status or status movement exists in code, but its test has not been matched. Either could drop to `belum` if no test exists.
+- Index: `.plaesy/audits.md` records 26 `sebagian` and 1 `ada`. After verification: 27 `sebagian`, 0 `ada`.

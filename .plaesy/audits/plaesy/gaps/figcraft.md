@@ -1,9 +1,9 @@
 # FigCraft: gap analysis
 
-- **Upstream revision:** `e1883565479f3c763488fe0d7a149fafee33ebb9`.
-- **Ledger:** [README](../../figcraft/README.md).
-- **Rows:** 239. belum 233, sebagian 6. No `ada`.
-- **Disposition:** out of domain. FigCraft is an interface design editor (canvas, auto layout, components, variables, prototyping, Dev Mode). The export and import categories, and platform and automation, partly overlap with `codegen-*` and `design-ir`.
+- Upstream revision: `e1883565479f3c763488fe0d7a149fafee33ebb9`.
+- Ledger: [README](../../figcraft/README.md).
+- Rows: 239. belum 233, sebagian 6. No `ada`.
+- Disposition: out of domain. FigCraft is an interface design editor (canvas, auto layout, components, variables, prototyping, Dev Mode). The export and import categories, and platform and automation, partly overlap with `codegen-*` and `design-ir`.
 
 ## Verified sebagian
 
@@ -37,4 +37,4 @@
 
 ## Discrepancies
 
-- **Evidence notes without a mapped path:** five of the six sebagian rows have no path on the row itself. The inventory notes need reading to confirm the evidence.
+- Evidence notes without a mapped path: five of the six sebagian rows have no path on the row itself. The inventory notes need reading to confirm the evidence.

@@ -1,10 +1,10 @@
 # Plaesy gap analysis against the audited products
 
-- **Sources:** the inventories `.plaesy/audits/<product>/features/README.md` and the ledgers `.plaesy/audits/<product>/README.md` for 14 products. Total 4,935 unique feature rows.
-- **Plaesy revision:** `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (HEAD when the analysis was made).
-- **Date:** 2026-12-01.
-- **Status values used:** `belum`, `sebagian`, `ada`, following the audits skill. The status tokens stay in Indonesian because they are the keys used in the inventories. Category dispositions (in or out of the Plaesy domain) are a layer of this analysis, not an audit status.
-- **Not:** a parity claim, an approved scope, or an implementation task list. No RP or backlog mapping was made because the RP-001..046 table is not in this checkout.
+- Sources: the inventories `.plaesy/audits/<product>/features/README.md` and the ledgers `.plaesy/audits/<product>/README.md` for 14 products. Total 4,935 unique feature rows.
+- Plaesy revision: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (HEAD when the analysis was made).
+- Date: 2026-12-01.
+- Status values used: `belum`, `sebagian`, `ada`, following the audits skill. The status tokens stay in Indonesian because they are the keys used in the inventories. Category dispositions (in or out of the Plaesy domain) are a layer of this analysis, not an audit status.
+- Not: a parity claim, an approved scope, or an implementation task list. No RP or backlog mapping was made because the RP-001..046 table is not in this checkout.
 
 ## Scope
 
@@ -27,8 +27,8 @@ This gap analysis covers two things: a comparison of Plaesy's capabilities with 
 
 ## Category dispositions
 
-- **In the Plaesy domain:** agents, orchestration, sessions, tasks, memory, models and providers, permissions, automation, MCP and ACP, CLI, plugins, notifications, secrets.
-- **Out of domain:** design and document editors, mobile, browser, desktop UI, computer use, reverse engineering, consumer products, and similar categories. These are not Plaesy gaps, so they are not analysed further.
+- In the Plaesy domain: agents, orchestration, sessions, tasks, memory, models and providers, permissions, automation, MCP and ACP, CLI, plugins, notifications, secrets.
+- Out of domain: design and document editors, mobile, browser, desktop UI, computer use, reverse engineering, consumer products, and similar categories. These are not Plaesy gaps, so they are not analysed further.
 
 ## Counts per product
 
@@ -56,15 +56,15 @@ Three rows are `ada`: AOR-153 (`automation.rs:28,168`, test `automation_test.rs:
 
 ## Corrections during verification
 
-- **NMB-006:** `ada` → `sebagian`. The evidence only names the file `storage_test.rs`, with no function name. Downgraded until a test name is given.
-- **Harness AOR-082..121 (41 rows):** kept `sebagian`, but only for the part "registered, checked on PATH, version". The claim "TUI yes, Chat yes, reviewer yes" is not supported by the code (the evidence note itself says "no spawn, TUI, chat, or reviewer"). This is recorded in the product file.
-- **HRM-196, HRM-320:** kept `sebagian`. The provider chain exists (`support/loop/src/delegate/providers.rs:50`, `fallback_models`), but the management command `hermes fallback` does not exist.
-- **HRM-378:** kept `sebagian`. A plugin is loaded only with a capability grant (`plugin/sdk/src/lib.rs:4,97`).
-- **OPN-012:** kept `ada`.
-- **ORC-451:** suspected to be overstated. The evidence points to `interface/client/src/state/notifications.rs`, which according to the agent-orchestrator notes has no test. The owner needs to decide whether the CLI `notify_test.rs` evidence fits better.
+- NMB-006: `ada` → `sebagian`. The evidence only names the file `storage_test.rs`, with no function name. Downgraded until a test name is given.
+- Harness AOR-082..121 (41 rows): kept `sebagian`, but only for the part "registered, checked on PATH, version". The claim "TUI yes, Chat yes, reviewer yes" is not supported by the code (the evidence note itself says "no spawn, TUI, chat, or reviewer"). This is recorded in the product file.
+- HRM-196, HRM-320: kept `sebagian`. The provider chain exists (`support/loop/src/delegate/providers.rs:50`, `fallback_models`), but the management command `hermes fallback` does not exist.
+- HRM-378: kept `sebagian`. A plugin is loaded only with a capability grant (`plugin/sdk/src/lib.rs:4,97`).
+- OPN-012: kept `ada`.
+- ORC-451: suspected to be overstated. The evidence points to `interface/client/src/state/notifications.rs`, which according to the agent-orchestrator notes has no test. The owner needs to decide whether the CLI `notify_test.rs` evidence fits better.
 
-- **HRM-172** (`/quit`, alias `/exit`): `belum` → `ada`. The test `chat_test.rs:420-421` checks both commands, and `chat_test.rs:484` checks that the session stops after `/exit`.
-- **DSH-061** (`/compact`): `belum` → `sebagian`. `chat_test.rs:871-877` checks the history summary. The option that trims large tool output is not yet tested.
+- HRM-172 (`/quit`, alias `/exit`): `belum` → `ada`. The test `chat_test.rs:420-421` checks both commands, and `chat_test.rs:484` checks that the session stops after `/exit`.
+- DSH-061 (`/compact`): `belum` → `sebagian`. `chat_test.rs:871-877` checks the history summary. The option that trims large tool output is not yet tested.
 
 ## Index notes
 
@@ -94,17 +94,17 @@ The note "not wired" in AGENTS.md needs updating for `policy`, `secrets`, and `t
 - Gantt, board, time tracking, budget, and work-package attachments (OpenProject). Checked in the openproject notes.
 - External tracker integration (Linear, Jira). Keywords matched in two files, but there is no integration. Those files were not read further.
 
-**2. Candidates not yet counted in the inventory.** These are not new status claims. Each candidate needs a test per behaviour before it can be raised.
+Candidates not yet counted in the inventory. These are not new status claims. Each candidate needs a test per behaviour before it can be raised.
 
 - `chat_subagent.rs` (worktree), `tasks board` (`tasks.rs:59`), `memory_backlinks` (`adapter/memory/src/mcp/mod.rs:363`, tested by `mcp_test.rs:222`), `notify.rs` (durable notifications), `dashboard.rs` (static HTML), `gateway.rs` (local listener), `skills.rs` (copy skills between providers), `triage.rs` (diagnostic bundle), `voice.rs` (parsing only, no audio), `images.rs` (one backend), `chat_tools.rs:475` (web_search in chat).
 
-**3. Existing CLI surface.** The subcommands in `interface/cli/src/cli/mod.rs:97-195` cover approvals, audit, security, gateway, notify, skills, dashboard, voice, triage, harness, automation, delegate, loop, reach, install/update/uninstall, acp, mcp, and remote. Many `belum` rows in CLI categories may be raised after each command is checked against its tests.
+Existing CLI surface. The subcommands in `interface/cli/src/cli/mod.rs:97-195` cover approvals, audit, security, gateway, notify, skills, dashboard, voice, triage, harness, automation, delegate, loop, reach, install/update/uninstall, acp, mcp, and remote. Many `belum` rows in CLI categories may be raised after each command is checked against its tests.
 
 ## Coverage
 
 This section states how far each `belum` row was checked. Two methods were used and are reported separately.
 
-**Per-row checks.** Done for 699 `belum` rows in in-domain products that have an identifier in backticks (agent-orchestrator 71, hermes-agent 419, openbot 95, deepseek-harness 98, headroom 16). Each identifier was searched exactly in `crates/plaesy/**/*.rs`, distinguishing source from tests. The results are in `cek-belum-per-baris.tsv`:
+Per-row checks. Done for 699 `belum` rows in in-domain products that have an identifier in backticks (agent-orchestrator 71, hermes-agent 419, openbot 95, deepseek-harness 98, headroom 16). Each identifier was searched exactly in `crates/plaesy/**/*.rs`, distinguishing source from tests. The results are in `cek-belum-per-baris.tsv`:
 
 | Result | Rows | Meaning |
 |---|---:|---|
@@ -115,7 +115,7 @@ This section states how far each `belum` row was checked. Two methods were used 
 
 Per-row total: 699 rows, of which 697 remain `belum`.
 
-**Per-category checks.** The other rows were not checked one by one. For the products below, the `belum` status is stated per category, with the disposition and candidates in each product file:
+Per-category checks. The other rows were not checked one by one. For the products below, the `belum` status is stated per category, with the disposition and candidates in each product file:
 
 | Group | Products | `belum` rows |
 |---|---|---:|
@@ -124,18 +124,18 @@ Per-row total: 699 rows, of which 697 remain `belum`.
 
 Overall total: 697 (per row) + 1,775 + 2,259 = 4,731 `belum` rows.
 
-**Mapping of the Plaesy surface.** The Plaesy capability inventory is in [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 top-level CLI commands, 201 subcommand variants, 16 memory MCP tools, 4 document tools, 14 HTTP routes, 7 ACP methods, and 49 crates with 2,247 test functions. Section G there lists the mappings whose evidence was read. Sections A to F are keyword candidates only.
+Mapping of the Plaesy surface. The Plaesy capability inventory is in [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 top-level CLI commands, 201 subcommand variants, 16 memory MCP tools, 4 document tools, 14 HTTP routes, 7 ACP methods, and 49 crates with 2,247 test functions. Section G there lists the mappings whose evidence was read. Sections A to F are keyword candidates only.
 
 ## Finding rules
 
 These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for authors are in the audits skill, `references/gaps.md`.
 
-- **ID.** `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN is three digits starting at 001 per area. IDs are never reused.
-- **Table columns.** `ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation`. Location is `file:line` or a test name.
-- **Violations and observations.** Every table row breaks a principle, a contract, or a rule named in the Principle column. Anything that breaks no rule is recorded in the Observations section, not in the table.
-- **Severity scale 0 to 4.** Derived from impact and frequency. If two assessors differ, use the higher value unless there is a strong reason, written in the row. The definition of each level is in the header of each file.
-- **Evidence labels.** A claim gets the highest label reached, in order from lowest to highest: `documented`, `source-reviewed`, `test-read`, `test-executed`, `runtime-verified`. `UNKNOWN` if not yet verified.
-- **Status.** `open`, `fixed`, or `won't-fix`. `fixed` requires a passing test recorded in the Evidence column.
+- ID. `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN is three digits starting at 001 per area. IDs are never reused.
+- Table columns. `ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation`. Location is `file:line` or a test name.
+- Violations and observations. Every table row breaks a principle, a contract, or a rule named in the Principle column. Anything that breaks no rule is recorded in the Observations section, not in the table.
+- Severity scale 0 to 4. Derived from impact and frequency. If two assessors differ, use the higher value unless there is a strong reason, written in the row. The definition of each level is in the header of each file.
+- Evidence labels. A claim gets the highest label reached, in order from lowest to highest: `documented`, `source-reviewed`, `test-read`, `test-executed`, `runtime-verified`. `UNKNOWN` if not yet verified.
+- Status. `open`, `fixed`, or `won't-fix`. `fixed` requires a passing test recorded in the Evidence column.
 
 ## Findings in Plaesy
 

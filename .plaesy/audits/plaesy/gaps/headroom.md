@@ -1,9 +1,9 @@
 # Headroom: gap analysis
 
-- **Upstream revision:** `3fc26bae0e49a135eb09870c383af44c6caeba4f`.
-- **Ledger:** [README](../../headroom/README.md). The only ledger with a leaf table (`HDR-LIB-001` to `HDR-TEL-001`).
-- **Rows:** 48. belum 43, sebagian 5. No `ada`.
-- **Disposition:** LLM and agent context compression (most of it), cache, CCR, proxy, and memory are in domain. The TypeScript SDK and the telemetry beacon are partly in domain.
+- Upstream revision: `3fc26bae0e49a135eb09870c383af44c6caeba4f`.
+- Ledger: [README](../../headroom/README.md). The only ledger with a leaf table (`HDR-LIB-001` to `HDR-TEL-001`).
+- Rows: 48. belum 43, sebagian 5. No `ada`.
+- Disposition: LLM and agent context compression (most of it), cache, CCR, proxy, and memory are in domain. The TypeScript SDK and the telemetry beacon are partly in domain.
 
 ## Verified sebagian
 
@@ -36,6 +36,6 @@ Evidence read from the notes in the [inventory](../../headroom/features/README.m
 
 ## Discrepancies
 
-- **Ledger method:** the ledger states that HDR-010, HDR-036, HDR-046, and HDR-047 are based only on test names or documents. Their contents need reading.
-- **Match without a test:** `plaesy trim` (Layer 1) is for logs and test output only. The ledger records it separately, pending an owner decision.
-- **No RP in the ledger:** the RP column is `UNKNOWN` because the RP-001..046 table is not in the checkout.
+- Ledger method: the ledger states that HDR-010, HDR-036, HDR-046, and HDR-047 are based only on test names or documents. Their contents need reading.
+- Match without a test: `plaesy trim` (Layer 1) is for logs and test output only. The ledger records it separately, pending an owner decision.
+- No RP in the ledger: the RP column is `UNKNOWN` because the RP-001..046 table is not in the checkout.
