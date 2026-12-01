@@ -92,6 +92,48 @@ fn relative_root_is_rejected() {
 }
 
 #[test]
+fn user_config_key_is_read_from_the_tasks_table_of_toml() {
+    let folder = tempdir().unwrap();
+    fs::write(
+        folder.path().join("config.toml"),
+        "[tasks]\nplaesy_root = \"/vault\"\n",
+    )
+    .unwrap();
+    let value = plaesy_common::config::project::read_config_dir(folder.path()).unwrap();
+
+    assert_eq!(
+        root_from_user_value(&value).unwrap(),
+        Some("/vault".to_owned())
+    );
+}
+
+#[test]
+fn user_config_without_the_key_is_unset() {
+    let folder = tempdir().unwrap();
+    fs::write(
+        folder.path().join("config.toml"),
+        "[search]\nrerank = true\n",
+    )
+    .unwrap();
+    let value = plaesy_common::config::project::read_config_dir(folder.path()).unwrap();
+
+    assert_eq!(root_from_user_value(&value).unwrap(), None);
+    assert_eq!(
+        root_from_user_value(&serde_json::Value::Null).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn user_config_key_that_is_not_a_string_is_an_error() {
+    let value = serde_json::json!({ "tasks": { "plaesy_root": 5 } });
+
+    let err = root_from_user_value(&value).unwrap_err();
+
+    assert!(matches!(err, TasksError::UserConfigNotString));
+}
+
+#[test]
 fn environment_wins_over_user_config() {
     assert_eq!(
         choose(Some("/env"), Some("/config")),

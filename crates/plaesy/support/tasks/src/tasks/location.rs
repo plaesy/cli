@@ -131,9 +131,14 @@ pub fn locate(start: &Path) -> Result<Location, TasksError> {
     resolve(start, chosen.as_ref().map(|(v, o)| (v.as_str(), *o)))
 }
 
-/// `[tasks] plaesy_root` from `~/.plaesy/config.toml`. `None` when the key is absent or empty.
+/// `[tasks] plaesy_root` from `~/.plaesy/config.toml`. `None` when the key is absent.
 fn user_config_root() -> Result<Option<String>, TasksError> {
     let value = read_user_value().map_err(TasksError::UserConfig)?;
+    root_from_user_value(&value)
+}
+
+/// `[tasks] plaesy_root` in an already-parsed user config. `None` when the key is absent or null.
+fn root_from_user_value(value: &serde_json::Value) -> Result<Option<String>, TasksError> {
     match value.get(CONFIG_SECTION).and_then(|t| t.get(CONFIG_KEY)) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
