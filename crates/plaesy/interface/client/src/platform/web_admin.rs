@@ -1,9 +1,10 @@
 //! Standalone admin onboarding surface. Deliberately does not collect passwords or tokens.
 use crate::adapter::http::web::{
-    authorized_json_get, authorized_json_mutation, decode_org_list, tenancy_add_org_member_request,
-    tenancy_assign_workspace_role_request, tenancy_create_org_request,
-    tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
-    tenancy_list_orgs_path, OrgSummary,
+    authorized_json_get, authorized_json_mutation, decode_member_list, decode_org_list,
+    tenancy_add_org_member_request, tenancy_assign_workspace_role_request,
+    tenancy_create_org_request, tenancy_create_project_request, tenancy_create_workspace_request,
+    tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
+    OrgSummary,
 };
 use dioxus::prelude::*;
 use serde_json::json;
@@ -291,6 +292,9 @@ fn AdminApp() -> Element {
     // `None` means "not loaded". It is never filled with placeholder rows.
     let mut orgs = use_signal(|| None::<Vec<OrgSummary>>);
     let mut orgs_error = use_signal(|| None::<String>);
+    // Member list of one organization: (organization id, members). `None` is "not loaded".
+    let mut members = use_signal(|| None::<(String, Vec<OrgMember>)>);
+    let mut members_error = use_signal(|| None::<String>);
     rsx! {
         style { {STYLE} }
         div { class: "admin-shell",
@@ -332,7 +336,7 @@ fn AdminApp() -> Element {
                     article { class: "card",
                         span { class: "badge pending", "Partial read API" }
                         h3 { "Tenant overview" }
-                        p { "The organization list is served by an authenticated read route. Members, workspaces and projects have no read endpoints yet, so their screens show no data." }
+                        p { "The organization list and each organization's member list come from authenticated read routes. Workspace and project lists exist on the server but are not shown on this page yet." }
                     }
                     article { class: "card",
                         span { class: "badge pending", "API missing" }
@@ -383,10 +387,41 @@ fn AdminApp() -> Element {
                                                 li { key: "{feature}", "{feature}: {status}" }
                                             }
                                         }
+                                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: {
+                                            let org_id = org.id.clone();
+                                            move |_| {
+                                                let Some(config) = api else { members_error.set(Some("Admin API URL is not configured.".into())); return; };
+                                                let org_id = org_id.clone();
+                                                busy.set(true); members_error.set(None);
+                                                spawn(async move {
+                                                    let path = tenancy_list_org_members_path(&org_id);
+                                                    match authorized_json_get(config.base_url, &path, token().as_deref().unwrap_or_default()).await {
+                                                        Ok(value) => match decode_member_list(&value) {
+                                                            Ok(list) => members.set(Some((org_id.clone(), list))),
+                                                            Err(problem) => members_error.set(Some(problem.to_string())),
+                                                        },
+                                                        Err(problem) => members_error.set(Some(problem.to_string())),
+                                                    }
+                                                    busy.set(false);
+                                                });
+                                            }
+                                        }, "Show members" }
                                     }
                                 }
                             }
                         },
+                    }
+                }
+                if let Some(message) = members_error() {
+                    p { role: "alert", "{message}" }
+                }
+                if let Some((org_name, list)) = members() {
+                    section { class: "admin-actions", "aria-label": "Organization members", h2 { "Members of {org_name}" }
+                        ul { "aria-label": "Members",
+                            for member in list {
+                                li { key: "{member.user}", "{member.user} · {member.role}" }
+                            }
+                        }
                     }
                 }
                 section { class: "admin-actions", h2 { "Tenant administration" }

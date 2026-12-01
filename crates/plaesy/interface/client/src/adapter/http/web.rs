@@ -280,6 +280,65 @@ pub fn tenancy_list_orgs_path() -> &'static str {
     "/v1/tenancy/orgs"
 }
 
+/// Path of one organization's member list.
+#[must_use]
+pub fn tenancy_list_org_members_path(org: &str) -> String {
+    format!("/v1/tenancy/orgs/{}/members", super::encode_segment(org))
+}
+
+/// Path of one organization's workspace list.
+#[must_use]
+pub fn tenancy_list_org_workspaces_path(org: &str) -> String {
+    format!("/v1/tenancy/orgs/{}/workspaces", super::encode_segment(org))
+}
+
+/// Path of one workspace's project list.
+#[must_use]
+pub fn tenancy_list_workspace_projects_path(ws: &str) -> String {
+    format!(
+        "/v1/tenancy/workspaces/{}/projects",
+        super::encode_segment(ws)
+    )
+}
+
+/// One member of an organization, as returned by the member list route.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgMember {
+    /// User identity.
+    pub user: String,
+    /// `admin` or `member`.
+    pub role: String,
+}
+
+/// Decodes the member list strictly. An unexpected shape is an error, never a partial list.
+///
+/// # Errors
+///
+/// `InvalidJson` if the value is not an array of well-formed member objects.
+pub fn decode_member_list(value: &Value) -> Result<Vec<OrgMember>, FetchError> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| FetchError::InvalidJson("member list is not an array".to_owned()))?;
+    items
+        .iter()
+        .map(|item| {
+            let user = item
+                .get("user")
+                .and_then(Value::as_str)
+                .filter(|user| !user.is_empty())
+                .ok_or_else(|| FetchError::InvalidJson("member user missing".to_owned()))?;
+            let role = match item.get("role").and_then(Value::as_str) {
+                Some(role @ ("admin" | "member")) => role,
+                _ => return Err(FetchError::InvalidJson("unknown member role".to_owned())),
+            };
+            Ok(OrgMember {
+                user: user.to_owned(),
+                role: role.to_owned(),
+            })
+        })
+        .collect()
+}
+
 /// Decodes the organization list strictly. An unexpected shape is an error, never a partial list.
 ///
 /// # Errors

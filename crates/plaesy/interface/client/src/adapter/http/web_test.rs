@@ -1,12 +1,62 @@
 use super::web::{
-    decode_or_fallback, decode_org_list, decode_validation_report, ensure_success_status,
-    tenancy_add_org_member_request, tenancy_assign_project_role_request,
+    decode_member_list, decode_or_fallback, decode_org_list, decode_validation_report,
+    ensure_success_status, tenancy_add_org_member_request, tenancy_assign_project_role_request,
     tenancy_assign_workspace_role_request, tenancy_bootstrap_request, tenancy_create_org_request,
     tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
-    tenancy_list_orgs_path, validation_request_url, FetchError, OrgSummary, ValidationOutcome,
-    ValidationReport, ValidationSource,
+    tenancy_list_org_members_path, tenancy_list_org_workspaces_path, tenancy_list_orgs_path,
+    tenancy_list_workspace_projects_path, validation_request_url, FetchError, OrgMember,
+    OrgSummary, ValidationOutcome, ValidationReport, ValidationSource,
 };
 use serde_json::json;
+
+#[test]
+fn member_workspace_and_project_paths_encode_each_segment() {
+    assert_eq!(
+        tenancy_list_org_members_path("org/a"),
+        "/v1/tenancy/orgs/org%2Fa/members"
+    );
+    assert_eq!(
+        tenancy_list_org_workspaces_path("org-a"),
+        "/v1/tenancy/orgs/org-a/workspaces"
+    );
+    assert_eq!(
+        tenancy_list_workspace_projects_path("ws a"),
+        "/v1/tenancy/workspaces/ws%20a/projects"
+    );
+}
+
+#[test]
+fn member_list_decodes_users_and_roles_strictly() {
+    assert_eq!(
+        decode_member_list(&json!([
+            {"user": "alice", "role": "admin"},
+            {"user": "carol", "role": "member"}
+        ])),
+        Ok(vec![
+            OrgMember {
+                user: "alice".to_owned(),
+                role: "admin".to_owned(),
+            },
+            OrgMember {
+                user: "carol".to_owned(),
+                role: "member".to_owned(),
+            },
+        ])
+    );
+    for bad in [
+        json!({"user": "alice", "role": "admin"}),
+        json!([{"role": "admin"}]),
+        json!([{"user": "", "role": "admin"}]),
+        json!([{"user": "alice", "role": "owner"}]),
+        json!([{"user": "alice"}]),
+        json!([{"user": "alice", "role": "admin"}, {"user": 7, "role": "member"}]),
+    ] {
+        assert!(
+            matches!(decode_member_list(&bad), Err(FetchError::InvalidJson(_))),
+            "accepted malformed member list: {bad}"
+        );
+    }
+}
 
 #[test]
 fn org_list_uses_the_read_route() {
