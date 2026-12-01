@@ -34,20 +34,20 @@ Kolom "verifikasi" adalah hitungan setelah pemeriksaan (lihat "Koreksi"). Pada 1
 | Agent Orchestrator | 191 | 139 | 51 | 1 | [agent-orchestrator.md](agent-orchestrator.md) |
 | Craft Anything | 442 | 433 | 9 | 0 | [craft-anything.md](craft-anything.md) |
 | DeckCraft | 366 | 365 | 1 | 0 | [deckcraft.md](deckcraft.md) |
-| DeepSeek Harness | 153 | 148 | 5 | 0 | [deepseek-harness.md](deepseek-harness.md) |
+| DeepSeek Harness | 153 | 147 | 6 | 0 | [deepseek-harness.md](deepseek-harness.md) |
 | FigCraft | 239 | 233 | 6 | 0 | [figcraft.md](figcraft.md) |
 | Headroom | 48 | 43 | 5 | 0 | [headroom.md](headroom.md) |
 | Herald OS | 402 | 394 | 8 | 0 | [herald-os.md](herald-os.md) |
-| Hermes Agent | 608 | 578 | 30 | 0 | [hermes-agent.md](hermes-agent.md) |
+| Hermes Agent | 608 | 577 | 30 | 1 | [hermes-agent.md](hermes-agent.md) |
 | Nimbalyst | 661 | 634 | 27 | 0 | [nimbalyst.md](nimbalyst.md) |
 | OpenBot | 270 | 260 | 10 | 0 | [openbot.md](openbot.md) |
 | OpenProject | 366 | 347 | 18 | 1 | [openproject.md](openproject.md) |
 | Orca | 451 | 437 | 14 | 0 | [orca.md](orca.md) |
 | Paperclip | 250 | 235 | 15 | 0 | [paperclip.md](paperclip.md) |
 | WordCraft | 488 | 487 | 1 | 0 | [wordcraft.md](wordcraft.md) |
-| **Total** | **4.935** | **4.733** | **200** | **2** | |
+| **Total** | **4.935** | **4.731** | **201** | **3** | |
 
-Baris `ada` ada dua: AOR-153 (`automation.rs:28,168`, tes `automation_test.rs:46-47`) dan OPN-012 (tes `update_preserves_unspecified_fields`).
+Baris `ada` ada tiga: AOR-153 (`automation.rs:28,168`, tes `automation_test.rs:46-47`), OPN-012 (tes `update_preserves_unspecified_fields`), dan HRM-172 (`chat_test.rs:420-421,484`).
 
 ## Koreksi selama verifikasi
 
@@ -57,6 +57,9 @@ Baris `ada` ada dua: AOR-153 (`automation.rs:28,168`, tes `automation_test.rs:46
 - **HRM-378**: tetap `sebagian`. Plugin hanya dimuat dengan grant kapabilitas (`plugin/sdk/src/lib.rs:4,97`).
 - **OPN-012**: tetap `ada`.
 - **ORC-451**: dicurigai berlebih. Bukti menunjuk `interface/client/src/state/notifications.rs`, yang menurut catatan agent-orchestrator tidak punya tes. Pemilik perlu memutuskan apakah bukti `notify_test.rs` (CLI) lebih tepat.
+
+- **HRM-172** (`/quit`, alias `/exit`): `belum` -> `ada`. Tes `chat_test.rs:420-421` menguji kedua perintah dan `chat_test.rs:484` menguji bahwa sesi berhenti setelah `/exit`.
+- **DSH-061** (`/compact`): `belum` -> `sebagian`. `chat_test.rs:871-877` menguji ringkasan riwayat; opsi memangkas output tool belum diuji.
 
 ## Catatan indeks
 
@@ -91,6 +94,32 @@ Catatan "belum terhubung" di AGENTS.md perlu diperbarui untuk `policy`, `secrets
 - `chat_subagent.rs` (worktree), `tasks board` (`tasks.rs:59`), `memory_backlinks` (`adapter/memory/src/mcp/mod.rs:363`, diuji `mcp_test.rs:222`), `notify.rs` (notifikasi durable), `dashboard.rs` (HTML statis), `gateway.rs` (listener lokal), `skills.rs` (salin skill antar provider), `triage.rs` (bundle diagnostik), `voice.rs` (parse saja, tanpa audio), `images.rs` (satu backend), `chat_tools.rs:475` (web_search di chat).
 
 **3. Permukaan CLI yang ada.** Subcommand di `interface/cli/src/cli/mod.rs:97-195` mencakup approvals, audit, security, gateway, notify, skills, dashboard, voice, triage, harness, automation, delegate, loop, reach, install/update/uninstall, acp, mcp, dan remote. Banyak baris `belum` di kategori CLI mungkin bisa naik setelah tiap perintah diperiksa terhadap tesnya.
+
+## Cakupan
+
+Bagian ini menyatakan seberapa jauh setiap baris `belum` diperiksa. Dua cara dipakai dan dilaporkan terpisah.
+
+**Pemeriksaan per baris.** Dilakukan untuk 699 baris `belum` di produk domain yang punya identifier dalam backtick (agent-orchestrator 71, hermes-agent 419, openbot 95, deepseek-harness 98, headroom 16). Setiap identifier dicari persis di `crates/plaesy/**/*.rs`, dibedakan antara kode dan tes. Hasilnya ada di `cek-belum-per-baris.tsv`:
+
+| Hasil | Baris | Arti |
+|---|---:|---|
+| identifier tidak ada | 516 | Tidak ada satu pun identifier baris itu di `crates/`. Ini bukti negatif untuk nama, bukan untuk kapabilitas. |
+| hanya kata umum atau flag | 108 | Identifier cocok, tetapi hanya dengan kata seperti `list`, `all`, `--json`. Bukan bukti. |
+| ditinjau pada tingkat identifier | 73 | Identifier spesifik cocok. Teks baris penuh tidak dibaca. Semua tetap `belum`, dengan alasan per baris di TSV. |
+| naik status | 2 | HRM-172 ke `ada`, DSH-061 ke `sebagian`, dengan bukti tes. |
+
+Total per-baris: 699 baris, 697 tetap `belum`.
+
+**Pemeriksaan per kategori.** Baris lainnya tidak diperiksa satu per satu. Untuk produk berikut, status `belum` dinyatakan per kategori, dengan disposisi dan kandidat di file produk masing-masing:
+
+| Kelompok | Produk | Baris `belum` |
+|---|---|---:|
+| Domain, tanpa identifier dalam backtick | agent-orchestrator 68, hermes-agent 159, openbot 165, deepseek-harness 50, headroom 27, nimbalyst 634, orca 437, paperclip 235 | 1.775 |
+| Luar domain atau campuran | herald-os 394, openproject 347, craft-anything 433, deckcraft 365, figcraft 233, wordcraft 487 | 2.259 |
+
+Jumlah keseluruhan: 697 (per baris) + 1.775 + 2.259 = 4.731 baris `belum`.
+
+**Pemetaan permukaan Plaesy.** Inventaris kemampuan Plaesy ada di [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 perintah CLI tingkat atas, 201 varian subcommand, 16 tool MCP memori, 4 tool dokumen, 14 rute HTTP, 7 metode ACP, dan 49 crate dengan 2.247 fungsi tes. Bagian G di sana memuat padanan yang buktinya sudah dibaca. Bagian A sampai F hanya kandidat kata kunci.
 
 ## Keputusan untuk pemilik
 

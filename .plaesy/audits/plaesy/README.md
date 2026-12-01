@@ -4,7 +4,9 @@ Audit ini membandingkan kemampuan Plaesy dengan 14 produk yang sudah diaudit (`.
 
 ## Isi folder
 
-- [`gaps/README.md`](gaps/README.md): metode, hitungan per produk, koreksi selama verifikasi, tema lintas produk, dan keputusan untuk pemilik.
+- [`gaps/README.md`](gaps/README.md): metode, hitungan per produk, koreksi selama verifikasi, cakupan per baris dan per kategori, tema lintas produk, dan keputusan untuk pemilik.
+- [`gaps/plaesy-inventaris.md`](gaps/plaesy-inventaris.md): permukaan Plaesy (CLI, subcommand, MCP, HTTP, ACP, crate) dengan bukti `file:line`, dan padanannya ke baris audit.
+- [`gaps/cek-belum-per-baris.tsv`](gaps/cek-belum-per-baris.tsv): hasil pemeriksaan per baris untuk 699 baris `belum`.
 - `gaps/<produk>.md`: satu file per produk (14 file). Isinya: hitungan, tabel `sebagian` yang sudah diverifikasi (ID, fitur, bukti Plaesy, celah), tabel `belum` per kategori dengan disposisi dan kandidat `file:line`, serta diskrepansi.
 - Tidak ada `features/`. Plaesy bukan produk yang diaudit, jadi tidak punya inventori fitur sendiri. Gap per produk ada di `gaps/`.
 
@@ -19,7 +21,7 @@ Audit ini membandingkan kemampuan Plaesy dengan 14 produk yang sudah diaudit (`.
 
 - Revisi Plaesy yang diperiksa: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`.
 - Tanggal analisis: 2026-12-01.
-- Hitungan (4.935 baris unik dari 14 produk): `belum` 4.733, `sebagian` 200, `ada` 2 (AOR-153 dan OPN-012).
+- Hitungan (4.935 baris unik dari 14 produk): `belum` 4.731, `sebagian` 201, `ada` 3 (AOR-153, OPN-012, HRM-172).
 - Tidak ada build atau tes yang dijalankan. Verifikasi berbasis pembacaan kode dan nama tes.
 
 ## Batas

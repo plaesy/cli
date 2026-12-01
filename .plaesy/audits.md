@@ -1,8 +1,8 @@
 # Audits index
 
-Capability audits of incumbent products. They are discovery evidence, not parity claims, approved scope, or implementation tasks. Each product folder under `audits/` holds a capability ledger (`README.md`) and a feature inventory (`features/README.md`). Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests), `ada` (full; verified for AOR-153 and OPN-012 only).
+Capability audits of incumbent products. They are discovery evidence, not parity claims, approved scope, or implementation tasks. Each product folder under `audits/` holds a capability ledger (`README.md`) and a feature inventory (`features/README.md`). Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests), `ada` (full; verified for AOR-153, OPN-012, and HRM-172).
 
-Counts below are raw feature rows in each inventory and raw rows marked `sebagian`. The `ada` rows (AOR-153 and OPN-012) are verified against tests; see the gap analysis for the checked counts.
+Counts below are raw feature rows in each inventory and raw rows marked `sebagian`. The `ada` rows (AOR-153, OPN-012, and HRM-172) are verified against tests; see the gap analysis for the checked counts.
 
 ## Products
 
@@ -11,7 +11,7 @@ Counts below are raw feature rows in each inventory and raw rows marked `sebagia
 | Agent Orchestrator | — | [features](audits/agent-orchestrator/features/README.md) | 191 | 51 | No ledger yet; harness rows (41) only partly supported, see gaps |
 | Craft Anything | [README](audits/craft-anything/README.md) | [features](audits/craft-anything/features/README.md) | 442 | 9 | |
 | DeckCraft | [README](audits/deckcraft/README.md) | [features](audits/deckcraft/features/README.md) | 366 | 1 | |
-| DeepSeek Harness | [README](audits/deepseek-harness/README.md) | [features](audits/deepseek-harness/features/README.md) | 153 | 5 | |
+| DeepSeek Harness | [README](audits/deepseek-harness/README.md) | [features](audits/deepseek-harness/features/README.md) | 153 | 6 | |
 | FigCraft | [README](audits/figcraft/README.md) | [features](audits/figcraft/features/README.md) | 239 | 6 | |
 | Headroom | [README](audits/headroom/README.md) | [features](audits/headroom/features/README.md) | 48 | 5 | |
 | Herald OS | [README](audits/herald-os/README.md) | [features](audits/herald-os/features/README.md) | 402 | 8 | |
