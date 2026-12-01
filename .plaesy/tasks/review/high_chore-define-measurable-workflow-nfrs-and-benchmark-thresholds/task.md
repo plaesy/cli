@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: chore-define-measurable-workflow-nfrs-and-benchmark-thresholds
 title: Define measurable workflow NFRs and benchmark thresholds
 phase: implement
-status: backlog
+status: review
 ---
 
 # Define measurable workflow NFRs and benchmark thresholds
