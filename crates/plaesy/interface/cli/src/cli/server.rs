@@ -10,7 +10,13 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use std::sync::Mutex;
+
 use plaesy_adapter_sqlite::SqliteStore;
+use plaesy_adapter_tenancy_postgres::TenancyStore;
+use plaesy_domain_identity::tenancy::Tenancy;
+use plaesy_interface_http::auth::{KeySource, Verifier};
+use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
 use plaesy_interface_http::{router, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
@@ -201,17 +207,60 @@ pub fn run(args: &Args) -> CliResult {
     let env = layer_from_env(|name| std::env::var(name).ok())?;
     let config = resolve(file, env, args.layer())?;
     check_bind(&config, AUTH_ENABLED)?;
+    if !config.bind.ip().is_loopback() && tls_paths().is_none() {
+        return Err("bind non-loopback butuh TLS: set PLAESY_TLS_CERT dan PLAESY_TLS_KEY".into());
+    }
+    // The synchronous PostgreSQL client starts its own runtime, so it must connect before the
+    // async runtime is entered.
+    let tenancy = open_tenancy()?;
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(run_until_shutdown(config))
+    runtime.block_on(run_until_shutdown(config, tenancy))
 }
 
-async fn run_until_shutdown(config: ServerConfig) -> CliResult {
-    let listener = TcpListener::bind(config.bind).await?;
+async fn run_until_shutdown(config: ServerConfig, tenancy: Option<TenancyApp>) -> CliResult {
     let store = open_store(&config.db)?;
-    log_event("info", "listening", Some(listener.local_addr()?));
-    serve_on(listener, store, shutdown_signal()).await?;
+    let app = build_app(store, tenancy);
+    match tls_paths() {
+        Some((cert, key)) => {
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
+            let handle = axum_server::Handle::new();
+            let shutdown = handle.clone();
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                shutdown.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
+            });
+            log_event("info", "listening (tls)", Some(config.bind));
+            axum_server::bind_rustls(config.bind, tls)
+                .handle(handle)
+                .serve(app.into_make_service())
+                .await?;
+        }
+        None => {
+            let listener = TcpListener::bind(config.bind).await?;
+            log_event("info", "listening", Some(listener.local_addr()?));
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+        }
+    }
     log_event("info", "stopped", None);
     Ok(())
+}
+
+/// Path sertifikat dan kunci TLS dari `PLAESY_TLS_CERT` dan `PLAESY_TLS_KEY`. Keduanya harus
+/// diisi bersama; bila hanya satu, dianggap tidak ada agar tidak diam-diam jatuh ke HTTP.
+fn tls_paths() -> Option<(PathBuf, PathBuf)> {
+    let cert = std::env::var_os("PLAESY_TLS_CERT")?;
+    let key = std::env::var_os("PLAESY_TLS_KEY")?;
+    Some((PathBuf::from(cert), PathBuf::from(key)))
+}
+
+/// Menggabungkan router dokumen dengan router tenancy bila ada.
+fn build_app(store: SharedStore, tenancy: Option<TenancyApp>) -> axum::Router {
+    match tenancy {
+        Some(state) => router(store).merge(tenancy_router(state)),
+        None => router(store),
+    }
 }
 
 /// Opens the SQLite document store and migrates it on open.
@@ -235,9 +284,89 @@ pub async fn serve_on(
     store: SharedStore,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, router(store))
+    serve_with_tenancy(listener, store, None, shutdown).await
+}
+
+/// Like [`serve_on`], and also mounts the tenancy routes when `tenancy` is set.
+///
+/// # Errors
+///
+/// Accept or serve errors from the listener.
+pub async fn serve_with_tenancy(
+    listener: TcpListener,
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let app = match tenancy {
+        Some(state) => router(store).merge(tenancy_router(state)),
+        None => router(store),
+    };
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
+}
+
+/// Opens the PostgreSQL tenancy store when `PLAESY_TENANCY_DB` is set. Without it, the tenancy
+/// routes are not mounted. The URL is never printed.
+///
+/// # Errors
+///
+/// Connection or migration errors from PostgreSQL.
+pub fn open_tenancy() -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> {
+    let Ok(url) = std::env::var("PLAESY_TENANCY_DB") else {
+        return Ok(None);
+    };
+    let issuer = std::env::var("PLAESY_OIDC_ISSUER")
+        .map_err(|_| "PLAESY_OIDC_ISSUER wajib diisi bila PLAESY_TENANCY_DB dipakai")?;
+    let audience = std::env::var("PLAESY_OIDC_AUDIENCE")
+        .map_err(|_| "PLAESY_OIDC_AUDIENCE wajib diisi bila PLAESY_TENANCY_DB dipakai")?;
+    let source_issuer = issuer.clone();
+    let source: KeySource = Arc::new(move || fetch_jwks(&source_issuer).map_err(|e| e.to_string()));
+    let verifier = Verifier::with_source(issuer, audience, source)?;
+    let mut store = TenancyStore::connect(&url)?;
+    store.migrate()?;
+    let shared: SharedTenancy = Arc::new(Mutex::new(PgTenancy { store }));
+    Ok(Some(TenancyApp {
+        store: shared,
+        verifier: Arc::new(verifier),
+    }))
+}
+
+/// Mengambil JWKS dari discovery issuer. Hanya HTTPS, kecuali loopback untuk pengembangan lokal.
+fn fetch_jwks(issuer: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let issuer = issuer.trim_end_matches('/');
+    let local = issuer.starts_with("https://localhost")
+        || issuer.starts_with("http://localhost")
+        || issuer.starts_with("http://127.0.0.1");
+    if !issuer.starts_with("https://") && !local {
+        return Err("issuer OIDC harus HTTPS".into());
+    }
+    let discovery = ureq::get(&format!("{issuer}/.well-known/openid-configuration"))
+        .call()?
+        .body_mut()
+        .read_to_string()?;
+    let jwks_uri = serde_json::from_str::<serde_json::Value>(&discovery)?
+        .get("jwks_uri")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("discovery tanpa jwks_uri")?
+        .to_owned();
+    Ok(ureq::get(&jwks_uri).call()?.body_mut().read_to_string()?)
+}
+
+/// Adapter from the HTTP port to the PostgreSQL store.
+struct PgTenancy {
+    store: TenancyStore,
+}
+
+impl TenancyStorage for PgTenancy {
+    fn load(&mut self) -> Result<Tenancy, String> {
+        self.store.load().map_err(|e| e.to_string())
+    }
+
+    fn save(&mut self, tenancy: &Tenancy) -> Result<(), String> {
+        self.store.save(tenancy).map_err(|e| e.to_string())
+    }
 }
 
 /// Completes on Ctrl+C, or on SIGTERM where the platform has it.

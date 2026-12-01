@@ -32,6 +32,9 @@ use std::time::Duration;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+pub mod auth;
+pub mod tenancy;
+
 /// Maksimum body permintaan yang diterima (64 KiB).
 const MAX_BODY_BYTES: u64 = 64 * 1024;
 /// Waktu tunggu maksimum per permintaan.

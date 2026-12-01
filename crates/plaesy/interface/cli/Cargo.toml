@@ -23,6 +23,8 @@ rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
 plaesy-interface-http = { path = "../http" }
+plaesy-adapter-tenancy-postgres = { path = "../../adapter/tenancy-postgres" }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 axum = { workspace = true }
 plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }

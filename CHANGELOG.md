@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
+### Fixed
+
+- `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
+
 ### Added
 
 - `plaesy security scan [--root PATH] [--json]` performs an offline scan of supported agent/harness instruction files, settings, MCP configuration, hooks, agent definitions, and skills. It reports secret-like values without printing them, ECC private-key material (P-256/secp256r1, Ed25519, Curve25519/X25519) via `SEC002` without printing the key value, `PROMPT001` for selected prompt-injection directives without emitting instruction text, `MCP003` for remote HTTP(S) endpoints in MCP JSON requiring explicit network consent, broad permissions, selected hook/MCP hazards, and malformed JSON/TOML; high and critical findings return nonzero. Marker matching uses constant-time comparison. See `docs/agent-security-scan.md` for scope and limitations.

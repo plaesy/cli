@@ -282,6 +282,7 @@ pub fn run(cli: Cli) -> CliResult {
     let no_color = std::env::var_os("NO_COLOR");
     let style = output::Style::resolve(cli.plain, no_color.as_deref());
     crate::common::log::set_color_enabled(style.color);
+    output::set_glyphs(style.glyphs);
     let started = std::time::Instant::now();
     let result = dispatch(cli.command);
     if let Some(name) = name {

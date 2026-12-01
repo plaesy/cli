@@ -1,0 +1,296 @@
+use super::*;
+use crate::auth::Verifier;
+use axum::body::{to_bytes, Body};
+use axum::http::Request;
+use jsonwebtoken::{encode, Algorithm, DecodingKey, EncodingKey, Header};
+use tower::ServiceExt;
+
+// Kunci uji (lihat testdata/auth/README.txt). Bukan rahasia produksi.
+const PRIVATE_PEM: &[u8] = include_bytes!("testdata/auth/private.pem");
+const PUBLIC_PEM: &[u8] = include_bytes!("testdata/auth/public.pem");
+const ISSUER: &str = "https://auth.example.test/realms/plaesy";
+const AUDIENCE: &str = "plaesy-api";
+
+/// Penyimpanan di memori untuk test: menyimpan salinan snapshot.
+struct MemStore {
+    snapshot: plaesy_domain_identity::tenancy::Snapshot,
+}
+
+impl TenancyStorage for MemStore {
+    fn load(&mut self) -> Result<Tenancy, String> {
+        Ok(Tenancy::from_snapshot(self.snapshot.clone()))
+    }
+
+    fn save(&mut self, tenancy: &Tenancy) -> Result<(), String> {
+        self.snapshot = tenancy.snapshot();
+        Ok(())
+    }
+}
+
+fn app() -> Router {
+    let key = DecodingKey::from_rsa_pem(PUBLIC_PEM).unwrap();
+    let verifier = Verifier::new(
+        ISSUER,
+        AUDIENCE,
+        [("kid-1".to_owned(), Algorithm::RS256, key)],
+    );
+    let store = MemStore {
+        snapshot: Tenancy::new().snapshot(),
+    };
+    let shared: SharedTenancy = Arc::new(Mutex::new(store));
+    tenancy_router(TenancyApp {
+        store: shared,
+        verifier: Arc::new(verifier),
+    })
+}
+
+/// Access token uji untuk `sub` tertentu, ditandatangani kunci uji.
+fn token_for(sub: &str) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let claims = serde_json::json!({
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": sub,
+        "exp": now + 300,
+        "iat": now,
+    });
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("kid-1".to_owned());
+    let key = EncodingKey::from_rsa_pem(PRIVATE_PEM).unwrap();
+    encode(&header, &claims, &key).unwrap()
+}
+
+async fn send(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    actor: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(actor) = actor {
+        builder = builder.header("authorization", format!("Bearer {}", token_for(actor)));
+    }
+    let request = builder
+        .body(match body {
+            Some(value) => Body::from(value.to_string()),
+            None => Body::empty(),
+        })
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, json)
+}
+
+/// Super admin `root` (lewat bootstrap berbasis token), tenant `org-a` (admin alice),
+/// workspace `w1`, proyek `p1`, carol anggota dengan peran member.
+async fn seeded() -> Router {
+    let app = app();
+    let (s, body) = send(&app, "POST", "/v1/tenancy/bootstrap", Some("root"), None).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(body, json!({"super_admin": "root"}));
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs",
+        Some("root"),
+        Some(json!({"id": "org-a", "admin": "alice"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    for feature in ["tasks", "reports"] {
+        let (s, _) = send(
+            &app,
+            "PUT",
+            &format!("/v1/tenancy/orgs/org-a/features/{feature}"),
+            Some("root"),
+            Some(json!({"status": "active"})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs/org-a/members",
+        Some("root"),
+        Some(json!({"user": "carol", "role": "member"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/workspaces",
+        Some("alice"),
+        Some(json!({"id": "w1", "org": "org-a"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/projects",
+        Some("alice"),
+        Some(json!({"id": "p1", "workspace": "w1"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = send(
+        &app,
+        "PUT",
+        "/v1/tenancy/workspaces/w1/members/carol",
+        Some("alice"),
+        Some(json!({"role": "member"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    app
+}
+
+#[tokio::test]
+async fn missing_token_is_unauthorized_with_challenge() {
+    let app = app();
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs",
+        None,
+        Some(json!({"id": "org-a", "admin": "alice"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+}
+
+#[tokio::test]
+async fn forged_token_is_unauthorized() {
+    let app = app();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/tenancy/orgs")
+        .header("content-type", "application/json")
+        .header("authorization", "Bearer abc.def.ghi")
+        .body(Body::from(
+            json!({"id": "org-a", "admin": "alice"}).to_string(),
+        ))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.headers().get("www-authenticate").unwrap(),
+        "Bearer"
+    );
+}
+
+#[tokio::test]
+async fn bootstrap_uses_token_identity_and_runs_once() {
+    let app = app();
+    let (s, _) = send(&app, "POST", "/v1/tenancy/bootstrap", Some("root"), None).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, body) = send(&app, "POST", "/v1/tenancy/bootstrap", Some("mallory"), None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(body, json!({"error": "already_exists"}));
+}
+
+#[tokio::test]
+async fn only_super_admin_creates_tenant() {
+    let app = app();
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs",
+        Some("alice"),
+        Some(json!({"id": "org-a", "admin": "alice"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "not_super_admin"}));
+}
+
+#[tokio::test]
+async fn member_with_edit_level_is_authorized_and_reports_denial_reasons() {
+    let app = seeded().await;
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/authorize",
+        Some("carol"),
+        Some(json!({"project": "p1", "feature": "tasks", "level": "edit"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"allowed": true}));
+
+    // The built-in member role is uniform Edit, so a Full request is refused with a reason.
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/authorize",
+        Some("carol"),
+        Some(json!({"project": "p1", "feature": "tasks", "level": "full"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "insufficient_level"}));
+}
+
+#[tokio::test]
+async fn maintenance_refuses_writes_with_reason() {
+    let app = seeded().await;
+    let (s, _) = send(
+        &app,
+        "PUT",
+        "/v1/tenancy/orgs/org-a/features/reports",
+        Some("root"),
+        Some(json!({"status": "maintenance"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/authorize",
+        Some("carol"),
+        Some(json!({"project": "p1", "feature": "reports", "level": "edit"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "feature_in_maintenance"}));
+}
+
+#[tokio::test]
+async fn unknown_role_and_bad_level_are_bad_requests() {
+    let app = seeded().await;
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/v1/tenancy/workspaces/w1/members/carol",
+        Some("alice"),
+        Some(json!({"role": "ghost"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/v1/tenancy/workspaces/w1/roles/analyst",
+        Some("alice"),
+        Some(json!({"default": "everything"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

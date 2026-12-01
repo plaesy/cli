@@ -1,0 +1,15 @@
+[package]
+name = "plaesy-adapter-tenancy-postgres"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Penyimpanan PostgreSQL untuk model tenancy (ADR 0012)."
+
+[dependencies]
+plaesy-domain-identity = { path = "../../domain/identity" }
+postgres = { workspace = true }
+
+[lints]
+workspace = true

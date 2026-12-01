@@ -1,0 +1,162 @@
+//! Test integrasi penyimpanan tenancy. Butuh instance PostgreSQL yang bisa diakses lewat
+//! `PLAESY_TEST_POSTGRES_URL`, misalnya `postgres://root@127.0.0.1:5432/plaesy_test`.
+//! Tanpa variabel itu test dilewati dengan pesan.
+
+use std::collections::BTreeMap;
+
+use plaesy_adapter_tenancy_postgres::{TenancyStore, SCHEMA};
+use plaesy_domain_identity::identity::ProjectId;
+use plaesy_domain_identity::tenancy::{
+    AgentId, Denial, FeatureId, FeatureStatus, Level, OrgId, OrgRole, Tenancy, UserId, WorkspaceId,
+};
+use postgres::{Client, NoTls};
+
+const TABLES: &[&str] = &[
+    "audit_log",
+    "pending_transfers",
+    "agent_grants",
+    "agents",
+    "project_members",
+    "projects",
+    "workspace_members",
+    "workspace_role_overrides",
+    "workspace_roles",
+    "workspaces",
+    "org_features",
+    "org_members",
+    "orgs",
+    "super_admins",
+    "users",
+];
+
+fn user(id: &str) -> UserId {
+    UserId::new(id)
+}
+
+fn feature(id: &str) -> FeatureId {
+    FeatureId::new(id)
+}
+
+/// Membangun tenancy: root super admin, tenant `org-a` dengan W1 dan P1, agen di P1.
+fn build() -> Tenancy {
+    let mut t = Tenancy::new();
+    for name in ["root", "alice", "carol"] {
+        t.register_user(user(name));
+    }
+    t.bootstrap_super_admin(&user("root")).unwrap();
+    t.create_org(&user("root"), OrgId::new("org-a"), &user("alice"))
+        .unwrap();
+    t.set_org_feature_status(
+        &user("root"),
+        &OrgId::new("org-a"),
+        feature("tasks"),
+        FeatureStatus::Active,
+    )
+    .unwrap();
+    t.set_org_feature_status(
+        &user("root"),
+        &OrgId::new("org-a"),
+        feature("reports"),
+        FeatureStatus::Maintenance,
+    )
+    .unwrap();
+    t.create_workspace(WorkspaceId::new("w1"), &OrgId::new("org-a"), &user("alice"))
+        .unwrap();
+    t.create_project(
+        ProjectId::new("p1"),
+        &WorkspaceId::new("w1"),
+        &user("alice"),
+    )
+    .unwrap();
+    t.add_org_member(
+        &user("root"),
+        &OrgId::new("org-a"),
+        user("carol"),
+        OrgRole::Member,
+    )
+    .unwrap();
+    t.assign_workspace_role(
+        &user("alice"),
+        &WorkspaceId::new("w1"),
+        user("carol"),
+        plaesy_domain_identity::tenancy::RoleId::new("member"),
+    )
+    .unwrap();
+    t.add_agent(
+        AgentId::new("a1"),
+        ProjectId::new("p1"),
+        BTreeMap::from([(feature("tasks"), Level::Edit)]),
+    )
+    .unwrap();
+    // Keputusan yang masuk audit: satu izin, satu tolakan (maintenance untuk tulis).
+    t.authorize_user(
+        &user("carol"),
+        &ProjectId::new("p1"),
+        &feature("tasks"),
+        Level::Edit,
+    )
+    .unwrap();
+    assert_eq!(
+        t.authorize_user(
+            &user("carol"),
+            &ProjectId::new("p1"),
+            &feature("reports"),
+            Level::Edit
+        ),
+        Err(Denial::FeatureInMaintenance)
+    );
+    t
+}
+
+/// Mengosongkan semua tabel tenancy dan membuat ulang skema dari nol.
+fn reset(url: &str) {
+    let mut client = Client::connect(url, NoTls).unwrap();
+    for table in TABLES {
+        client
+            .batch_execute(&format!("DROP TABLE IF EXISTS {table} CASCADE;"))
+            .unwrap();
+    }
+    client.batch_execute(SCHEMA).unwrap();
+}
+
+#[test]
+fn postgres_round_trip_and_append_only_audit() {
+    let Ok(url) = std::env::var("PLAESY_TEST_POSTGRES_URL") else {
+        eprintln!("dilewati: set PLAESY_TEST_POSTGRES_URL untuk menjalankan test PostgreSQL");
+        return;
+    };
+    reset(&url);
+    let mut store = TenancyStore::connect(&url).unwrap();
+    store.migrate().unwrap();
+    store.migrate().unwrap(); // Skema harus aman diulang.
+
+    let original = build();
+    store.save(&original).unwrap();
+    let loaded = store.load().unwrap();
+    assert_eq!(loaded.snapshot(), original.snapshot());
+
+    // Menyimpan ulang tanpa perubahan tidak menggandakan audit.
+    store.save(&loaded).unwrap();
+    let again = store.load().unwrap();
+    assert_eq!(again.snapshot(), original.snapshot());
+    assert_eq!(again.audit().len(), original.audit().len());
+
+    // Keputusan baru bertambah di audit, dan baris lama tetap sama.
+    let mut changed = again;
+    let _ = changed.authorize_agent(
+        &AgentId::new("a1"),
+        &ProjectId::new("p1"),
+        &feature("tasks"),
+        Level::Full,
+    );
+    store.save(&changed).unwrap();
+    let reloaded = store.load().unwrap();
+    assert_eq!(reloaded.audit().len(), original.audit().len() + 1);
+    assert_eq!(
+        &reloaded.audit()[..original.audit().len()],
+        original.audit()
+    );
+    let last = reloaded.audit().last().unwrap();
+    assert!(!last.allowed);
+    assert_eq!(last.reason, Some(Denial::NoGrant));
+}

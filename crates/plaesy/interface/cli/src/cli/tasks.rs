@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use super::common::find_root;
+use super::output;
 use super::CliResult;
 use crate::common::git;
 use crate::tasks::{self, Status, STATUSES};
@@ -155,9 +156,19 @@ fn goal_summary(task: &str) -> Option<String> {
         .then_some(summary)
 }
 
+/// `[✓]` in fancy output, `[ok]` under `--plain`.
+fn ok_mark() -> &'static str {
+    output::glyph_or("[✓]", "[ok]")
+}
+
+/// Decorative prefix for the board heading; empty under `--plain`.
+fn board_icon() -> &'static str {
+    output::glyph_or("📋 ", "")
+}
+
 fn print_board(tasks_dir: &Path) -> CliResult {
     let refs = tasks::list_all_tasks(tasks_dir)?;
-    println!("📋 Task Board ({} tasks)\n", refs.len());
+    println!("{}Task Board ({} tasks)\n", board_icon(), refs.len());
     let mut current_spec = String::new();
     for r in &refs {
         if r.spec != current_spec {
@@ -186,7 +197,7 @@ fn print_board(tasks_dir: &Path) -> CliResult {
     let problems = tasks::check_integrity(tasks_dir)?;
     println!();
     if problems.is_empty() {
-        println!("[✓] No integrity problems");
+        println!("{} No integrity problems", ok_mark());
         return Ok(());
     }
     println!("[!] {} integrity problem(s)", problems.len());
@@ -200,9 +211,12 @@ fn sync_in_flight() -> CliResult {
     let root = find_root()?;
     let refs = tasks::list_all_tasks(&tasks::tasks_dir(&root))?;
     if tasks::inflight::sync_in_flight(&root, &refs)? {
-        println!("[✓] In-Flight Tasks written to .plaesy/context.md");
+        println!(
+            "{} In-Flight Tasks written to .plaesy/context.md",
+            ok_mark()
+        );
     } else {
-        println!("[✓] In-Flight Tasks already up to date");
+        println!("{} In-Flight Tasks already up to date", ok_mark());
     }
     Ok(())
 }
@@ -279,7 +293,7 @@ pub fn run(args: &Args) -> CliResult {
             if *all {
                 return print_board(&dir);
             }
-            println!("📋 Task Summary\n");
+            println!("{}Task Summary\n", board_icon());
             for status in STATUSES {
                 print_task_list(&dir, status)?;
                 println!();
@@ -293,7 +307,7 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Next => {
             let dir = tasks_dir()?;
             match tasks::pop_next_task(&dir, &spec)? {
-                Some(file) => println!("[✓] Moved: {file} (backlog → todo)"),
+                Some(file) => println!("{} Moved: {file} (backlog → todo)", ok_mark()),
                 None => println!("[!] No tasks in backlog"),
             }
             Ok(())
@@ -301,7 +315,7 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Start { task } => {
             let dir = tasks_dir()?;
             tasks::start_task(&dir, task)?;
-            println!("[✓] Moved: {task} (todo → doing)");
+            println!("{} Moved: {task} (todo → doing)", ok_mark());
             Ok(())
         }
         TasksCommand::Complete { task } => {
@@ -315,8 +329,8 @@ pub fn run(args: &Args) -> CliResult {
                 None => true,
             };
             tasks::complete_task(&dir, task)?;
-            println!("[✓] Moved: {task} (review → done)");
-            println!("[✓] Task completed: {task}");
+            println!("{} Moved: {task} (review → done)", ok_mark());
+            println!("{} Task completed: {task}", ok_mark());
             if unverified {
                 println!("[!] Manual completion only; checklist and goal were not verified.");
             } else {
@@ -327,14 +341,14 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Block { task, reason } => {
             let dir = tasks_dir()?;
             tasks::block_task(&dir, task, reason.as_deref().unwrap_or(""))?;
-            println!("[✓] Moved: {task} (doing → blocked)");
+            println!("{} Moved: {task} (doing → blocked)", ok_mark());
             Ok(())
         }
         TasksCommand::Unblock { task } => {
             let dir = tasks_dir()?;
             tasks::unblock_task(&dir, task)?;
-            println!("[✓] Moved: {task} (blocked → todo)");
-            println!("[✓] Task unblocked: {task}");
+            println!("{} Moved: {task} (blocked → todo)", ok_mark());
+            println!("{} Task unblocked: {task}", ok_mark());
             Ok(())
         }
         TasksCommand::Move {
@@ -345,7 +359,7 @@ pub fn run(args: &Args) -> CliResult {
             let (from, to) = (parse_status(from_status)?, parse_status(to_status)?);
             let dir = tasks_dir()?;
             tasks::move_task(&dir, task, from, to)?;
-            println!("[✓] Moved: {task} ({from_status} → {to_status})");
+            println!("{} Moved: {task} ({from_status} → {to_status})", ok_mark());
             Ok(())
         }
         TasksCommand::Show { task, status } => {
@@ -356,7 +370,7 @@ pub fn run(args: &Args) -> CliResult {
             };
             let (content, resolved) = read_task(&dir, task, status)?;
             let mut out = stdout.lock();
-            writeln!(out, "📄 Task: {task}")?;
+            writeln!(out, "{}Task: {task}", output::glyph_or("📄 ", ""))?;
             writeln!(out, "Status: {resolved}")?;
             writeln!(out)?;
             write!(out, "{content}")?;
