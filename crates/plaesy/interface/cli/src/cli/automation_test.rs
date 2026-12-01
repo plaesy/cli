@@ -280,3 +280,28 @@ fn list_sorts_by_name_and_ignores_lock_and_history_files() {
         .collect();
     assert_eq!(names, vec!["alpha".to_owned(), "zeta".to_owned()]);
 }
+
+#[test]
+fn the_skipped_message_gives_the_lock_age_and_how_to_clear_it() {
+    // Regression for UX-AUTOMATION-001: "skipped" alone left the user with no way forward.
+    let path = PathBuf::from("store").join(LOCK_FILE);
+    let held = LockHeld {
+        path: path.clone(),
+        age: Some(StdDuration::from_secs(125)),
+    };
+    let message = skipped_message(&held);
+    assert!(message.contains(&path.display().to_string()), "{message}");
+    assert!(message.contains("held for 2m 5s"), "{message}");
+    assert!(message.contains("delete that file"), "{message}");
+    assert!(message.contains("24 hours"), "{message}");
+
+    let unknown = skipped_message(&LockHeld { path, age: None });
+    assert!(unknown.contains("age unknown"), "{unknown}");
+}
+
+#[test]
+fn format_age_picks_a_readable_unit() {
+    assert_eq!(format_age(StdDuration::from_secs(42)), "42s");
+    assert_eq!(format_age(StdDuration::from_secs(125)), "2m 5s");
+    assert_eq!(format_age(StdDuration::from_secs(90_000)), "25h 0m");
+}

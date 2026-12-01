@@ -553,6 +553,32 @@ fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| io_err(&path, e))
 }
 
+/// The message for a `run-due` pass that found the lock held. It names the lock file, how long
+/// it has been held, and how to clear it.
+pub fn skipped_message(held: &LockHeld) -> String {
+    let held_for = match held.age {
+        Some(age) => format!("held for {}", format_age(age)),
+        None => "age unknown".to_owned(),
+    };
+    format!(
+        "run-due skipped: lock {} is {held_for} by another pass. If no run-due is running, delete that file to run now; it also expires by itself after {} hours.",
+        held.path.display(),
+        LOCK_MAX_AGE.as_secs() / 3600
+    )
+}
+
+/// A short age such as `42s`, `2m 5s`, or `25h 0m`.
+fn format_age(age: StdDuration) -> String {
+    let secs = age.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m {}s", secs / 60, secs % 60)
+    } else {
+        format!("{}h {}m", secs / 3600, (secs % 3600) / 60)
+    }
+}
+
 fn schedule_text(automation: &Automation) -> String {
     match (&automation.cron, &automation.every) {
         (Some(expr), _) => format!("cron {expr} (UTC)"),
@@ -614,10 +640,7 @@ pub fn run(args: &Args) -> CliResult {
             }
         }
         Action::RunDue { path } => match run_due(&store_dir(path), Utc::now())? {
-            Pass::Busy(held) => println!(
-                "run-due skipped: another pass holds {}",
-                held.path.display()
-            ),
+            Pass::Busy(held) => println!("{}", skipped_message(&held)),
             Pass::Ran(report) => {
                 if report.queued.is_empty() && report.failed.is_empty() {
                     println!("no automation is due");
