@@ -36,7 +36,7 @@ Folder ini berisi keputusan arsitektur untuk IR (representasi antara), struktur 
 | [0010](0010-design-ir.md) | Design IR dan konversi desain-kode | diterima lewat delegasi | Format DTCG (sudah diterapkan), kind node, sumber desain JSON Plaesy, target Rust/Dioxus, edit B, korpus sintetis 20 fixture | Korpus dari desain nyata |
 | [0011](0011-client-structure.md) | Struktur klien | diterima lewat delegasi | Struktur fitur, aturan dependensi | Library WebSocket; format diff; sinkronisasi real-time |
 | [0012](0012-tenant-ownership.md) | Model tenant, kepemilikan, dan otorisasi minimum | diterima (pemilik, 2026-12-01) | Hierarki organisasi > workspace > proyek, default-deny, peran per fitur, grant agen | Rujukan `docs/platform/` yang tidak ada (lihat ADR 0013 nomor 8); batas anggota dan proyek |
-| [0013](0013-identity-boundary.md) | Batas modul identitas (kode reusable vs IdP yang dikonfigurasi) | diusulkan (belum disetujui) | - (usulan) | Pilihan IdP; BFF cookie vs asumsi threat model; status D2; posisi `/v1/messages`; waktu abstraksi |
+| [0013](0013-identity-boundary.md) | Batas modul identitas (kode reusable vs IdP yang dikonfigurasi) | diusulkan (belum disetujui) | - (usulan) | BFF cookie vs threat model (pilihan A/B); status D2; rujukan `docs/platform/`; repo auth (nama dan visibilitas); lokasi modul non-auth; waktu abstraksi. Sudah diputuskan: IdP Keycloak; `/v1/messages` hanya localhost atau WireGuard |
 
 ## Istilah
 
