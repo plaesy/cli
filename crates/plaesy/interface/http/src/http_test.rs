@@ -166,3 +166,63 @@ async fn http_codegen_flow_invalid_or_unknown_language_is_refused() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn http_ready_is_ok() {
+    let (_dir, app) = app();
+    let (status, body) = send(&app, "GET", "/v1/ready", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "ok": true }));
+}
+
+#[tokio::test]
+async fn http_request_id_echoed_in_response() {
+    let (_dir, app) = app();
+    let request = Request::builder()
+        .method("GET")
+        .uri("/v1/health")
+        .header("content-type", "application/json")
+        .header("x-request-id", "test-request-123")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get("x-request-id").unwrap().to_str().unwrap(),
+        "test-request-123"
+    );
+}
+
+#[tokio::test]
+async fn http_request_id_generated_when_missing() {
+    let (_dir, app) = app();
+    let request = Request::builder()
+        .method("GET")
+        .uri("/v1/health")
+        .header("content-type", "application/json")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let headers = response.headers();
+    let request_id = headers.get("x-request-id").unwrap().to_str().unwrap();
+    assert!(!request_id.is_empty());
+    // UUID v4 format: 8-4-4-4-12 hex chars with dashes
+    assert_eq!(request_id.chars().filter(|c| *c == '-').count(), 4);
+}
+
+#[tokio::test]
+async fn http_body_too_large_is_413() {
+    let (_dir, app) = app();
+    // Content-Length melebihi 64 KiB meski bodynya kosong; middleware menolak berdasarkan header.
+    let request = Request::builder()
+        .method("PUT")
+        .uri("/v1/documents/test-kind/test-id")
+        .header("content-type", "application/json")
+        .header("content-length", (MAX_BODY_BYTES + 1).to_string())
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
