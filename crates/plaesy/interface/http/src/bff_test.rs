@@ -421,11 +421,14 @@ async fn callback_opens_a_cookie_session_bound_to_the_pkce_verifier() {
     assert_eq!(location(&headers), "/");
 
     let cookie = set_cookies(&headers).pop().unwrap();
-    assert!(cookie.starts_with(&format!("{SESSION_COOKIE}=")));
+    // Atribut `__Host-`: nama dengan prefiks, Secure, Path=/, dan tanpa Domain.
+    assert_eq!(SESSION_COOKIE, "__Host-plaesy_session");
+    assert!(cookie.starts_with("__Host-plaesy_session="));
     assert!(cookie.contains("HttpOnly"));
-    assert!(cookie.contains("SameSite=Lax"));
+    assert!(cookie.contains("SameSite=Strict"));
     assert!(cookie.contains("Secure"));
     assert!(cookie.contains("Path=/"));
+    assert!(!cookie.contains("Domain"));
 
     // Token endpoint menerima verifier yang hash-nya sama dengan challenge di URL login.
     let seen = fx.tokens.seen.lock().unwrap().clone();

@@ -1,7 +1,8 @@
 //! Sign-in OIDC dengan pola backend-for-frontend (BFF) same-origin. Server menjalankan
 //! authorization code flow dengan PKCE (S256) sebagai klien confidential. Token tidak pernah
-//! sampai ke browser: browser hanya memegang cookie sesi `HttpOnly; SameSite=Lax` (dan `Secure`
-//! bila redirect URI memakai https) serta token CSRF yang dikirim lewat header [`CSRF_HEADER`].
+//! sampai ke browser: browser hanya memegang cookie sesi `__Host-plaesy_session` (`HttpOnly`,
+//! `Secure`, `SameSite=Strict`, `Path=/`, tanpa `Domain`) serta token CSRF yang dikirim lewat
+//! header [`CSRF_HEADER`] untuk permintaan yang mengubah data.
 //!
 //! Status: kerangka. Issuer, client ID, client secret, dan authorization endpoint belum terisi
 //! (UNKNOWN, menunggu pemilik). Pertukaran kode nyata lewat [`TokenEndpoint`] belum ada; tanpa
@@ -35,8 +36,9 @@ use sha2::{Digest, Sha256};
 use crate::auth::Verifier;
 use crate::tenancy::TenancyApp;
 
-/// Nama cookie sesi. Karena `HttpOnly`, JavaScript di browser tidak bisa membacanya.
-pub const SESSION_COOKIE: &str = "plaesy_session";
+/// Nama cookie sesi. Prefiks `__Host-` mewajibkan `Secure`, `Path=/`, dan tanpa `Domain`, sehingga
+/// cookie hanya terikat pada host ini. `HttpOnly` membuat JavaScript tidak bisa membacanya.
+pub const SESSION_COOKIE: &str = "__Host-plaesy_session";
 
 /// Header yang membawa token CSRF pada permintaan tak-aman yang memakai cookie sesi.
 pub const CSRF_HEADER: &str = "x-plaesy-csrf";
@@ -116,11 +118,6 @@ impl BffConfig {
             return Err("masa berlaku sesi harus lebih dari 0 dan paling lama 24 jam".to_owned());
         }
         Ok(config)
-    }
-
-    /// Cookie hanya diberi atribut `Secure` bila redirect URI memakai https.
-    fn cookie_secure(&self) -> bool {
-        self.redirect_uri.starts_with("https://")
     }
 }
 
@@ -402,22 +399,18 @@ pub fn session_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-fn set_session_cookie(id: &str, ttl: Duration, secure: bool) -> HeaderValue {
-    let mut value = format!(
-        "{SESSION_COOKIE}={id}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
+/// Cookie sesi baru. Atribut ditetapkan untuk `__Host-`: `Path=/`, `Secure`, dan tanpa `Domain`.
+fn set_session_cookie(id: &str, ttl: Duration) -> HeaderValue {
+    let value = format!(
+        "{SESSION_COOKIE}={id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={}",
         ttl.as_secs()
     );
-    if secure {
-        value.push_str("; Secure");
-    }
     HeaderValue::from_str(&value).expect("nilai cookie hanya berisi karakter ASCII")
 }
 
-fn clear_session_cookie(secure: bool) -> HeaderValue {
-    let mut value = format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
-    if secure {
-        value.push_str("; Secure");
-    }
+/// Cookie kosong dengan `Max-Age=0`, untuk menghapus cookie di browser.
+fn clear_session_cookie() -> HeaderValue {
+    let value = format!("{SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
     HeaderValue::from_str(&value).expect("nilai cookie hanya berisi karakter ASCII")
 }
 
@@ -484,11 +477,7 @@ async fn callback(State(app): State<TenancyApp>, Query(query): Query<CallbackQue
             let mut response = (StatusCode::FOUND, [(header::LOCATION, "/")]).into_response();
             response.headers_mut().append(
                 header::SET_COOKIE,
-                set_session_cookie(
-                    &issued.id,
-                    bff.config.session_ttl,
-                    bff.config.cookie_secure(),
-                ),
+                set_session_cookie(&issued.id, bff.config.session_ttl),
             );
             response
         }
@@ -519,10 +508,9 @@ async fn logout(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
-    response.headers_mut().append(
-        header::SET_COOKIE,
-        clear_session_cookie(bff.config.cookie_secure()),
-    );
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, clear_session_cookie());
     response
 }
 
