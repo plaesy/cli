@@ -55,10 +55,221 @@ fn api_config() -> Option<AdminApiConfig> {
         .map(|base_url| AdminApiConfig { base_url })
 }
 
+/// OIDC settings read at build time. They are checked here, but no login flow uses them yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OidcSettings {
+    pub issuer: String,
+    pub client_id: String,
+    pub redirect_uri: String,
+}
+
+/// Result of checking the OIDC settings. It never signals sign-in success.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OidcSetup {
+    /// No OIDC setting was provided.
+    Missing,
+    /// At least one setting is missing or malformed. The message names the setting.
+    Invalid(String),
+    /// Every setting is well formed. Sign-in is still not implemented.
+    Valid(OidcSettings),
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
+/// Checks an absolute URL: `https` (or `http` for loopback only), a host, and no user info, query,
+/// or fragment.
+fn check_endpoint_url(name: &str, value: &str) -> Result<(), String> {
+    if value.is_empty() || value.chars().any(char::is_whitespace) {
+        return Err(format!("{name} must be a URL without spaces"));
+    }
+    if value.contains('#') || value.contains('?') {
+        return Err(format!("{name} must not contain a query or fragment"));
+    }
+    let (scheme, rest) = value
+        .split_once("://")
+        .ok_or_else(|| format!("{name} must be an absolute URL"))?;
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(format!("{name} must have a host and no user info"));
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(inner) => inner
+            .find(']')
+            .map_or(authority, |end| &authority[..end + 2]),
+        None => authority.split(':').next().unwrap_or(""),
+    };
+    match scheme {
+        "https" => Ok(()),
+        "http" if is_loopback_host(host) => Ok(()),
+        _ => Err(format!(
+            "{name} must use https (http is allowed only for localhost)"
+        )),
+    }
+}
+
+/// Checks the three OIDC settings. Nothing set means `Missing`; any partial or malformed setting
+/// means `Invalid`, so a misconfigured deployment cannot look ready.
+pub fn validate_oidc_settings(
+    issuer: Option<&str>,
+    client_id: Option<&str>,
+    redirect_uri: Option<&str>,
+) -> OidcSetup {
+    if issuer.is_none() && client_id.is_none() && redirect_uri.is_none() {
+        return OidcSetup::Missing;
+    }
+    let Some(issuer) = issuer else {
+        return OidcSetup::Invalid("PLAESY_ADMIN_OIDC_ISSUER is not set".to_owned());
+    };
+    let Some(client_id) = client_id else {
+        return OidcSetup::Invalid("PLAESY_ADMIN_OIDC_CLIENT_ID is not set".to_owned());
+    };
+    let Some(redirect_uri) = redirect_uri else {
+        return OidcSetup::Invalid("PLAESY_ADMIN_OIDC_REDIRECT_URI is not set".to_owned());
+    };
+    if let Err(problem) = check_endpoint_url("PLAESY_ADMIN_OIDC_ISSUER", issuer) {
+        return OidcSetup::Invalid(problem);
+    }
+    if client_id.is_empty()
+        || client_id.len() > 255
+        || client_id
+            .chars()
+            .any(|c| c.is_whitespace() || !c.is_ascii())
+    {
+        return OidcSetup::Invalid(
+            "PLAESY_ADMIN_OIDC_CLIENT_ID must be 1 to 255 ASCII characters without spaces"
+                .to_owned(),
+        );
+    }
+    if let Err(problem) = check_endpoint_url("PLAESY_ADMIN_OIDC_REDIRECT_URI", redirect_uri) {
+        return OidcSetup::Invalid(problem);
+    }
+    let path = redirect_uri
+        .split_once("://")
+        .and_then(|(_, rest)| rest.find('/').map(|at| &rest[at..]));
+    if path.is_none_or(|path| path.len() <= 1) {
+        return OidcSetup::Invalid(
+            "PLAESY_ADMIN_OIDC_REDIRECT_URI must include a path, such as /callback".to_owned(),
+        );
+    }
+    OidcSetup::Valid(OidcSettings {
+        issuer: issuer.to_owned(),
+        client_id: client_id.to_owned(),
+        redirect_uri: redirect_uri.to_owned(),
+    })
+}
+
+fn oidc_setup() -> OidcSetup {
+    validate_oidc_settings(
+        option_env!("PLAESY_ADMIN_OIDC_ISSUER"),
+        option_env!("PLAESY_ADMIN_OIDC_CLIENT_ID"),
+        option_env!("PLAESY_ADMIN_OIDC_REDIRECT_URI"),
+    )
+}
+
+#[cfg(test)]
+mod oidc_tests {
+    use super::{validate_oidc_settings, OidcSetup};
+
+    const ISSUER: &str = "https://auth.example.test/realms/plaesy";
+    const CLIENT: &str = "plaesy-admin";
+    const REDIRECT: &str = "https://admin.example.test/callback";
+
+    fn valid(issuer: &str, client: &str, redirect: &str) -> OidcSetup {
+        validate_oidc_settings(Some(issuer), Some(client), Some(redirect))
+    }
+
+    #[test]
+    fn nothing_configured_is_missing_not_valid() {
+        assert_eq!(validate_oidc_settings(None, None, None), OidcSetup::Missing);
+    }
+
+    #[test]
+    fn complete_https_settings_are_valid() {
+        assert!(
+            matches!(valid(ISSUER, CLIENT, REDIRECT), OidcSetup::Valid(s) if s.client_id == CLIENT)
+        );
+    }
+
+    #[test]
+    fn loopback_http_is_allowed_for_local_identity_providers_only() {
+        assert!(matches!(
+            valid(
+                "http://localhost:8080/realms/plaesy",
+                CLIENT,
+                "http://localhost:3000/callback"
+            ),
+            OidcSetup::Valid(_)
+        ));
+        assert!(matches!(
+            valid("http://idp.example.test/realms/plaesy", CLIENT, REDIRECT),
+            OidcSetup::Invalid(msg) if msg.contains("PLAESY_ADMIN_OIDC_ISSUER")
+        ));
+    }
+
+    #[test]
+    fn partial_configuration_names_the_missing_setting() {
+        assert_eq!(
+            validate_oidc_settings(Some(ISSUER), None, Some(REDIRECT)),
+            OidcSetup::Invalid("PLAESY_ADMIN_OIDC_CLIENT_ID is not set".to_owned())
+        );
+        assert_eq!(
+            validate_oidc_settings(None, Some(CLIENT), Some(REDIRECT)),
+            OidcSetup::Invalid("PLAESY_ADMIN_OIDC_ISSUER is not set".to_owned())
+        );
+    }
+
+    #[test]
+    fn issuer_with_query_fragment_userinfo_or_no_host_is_rejected() {
+        for issuer in [
+            "https://auth.example.test/realms/plaesy?x=1",
+            "https://auth.example.test/realms/plaesy#frag",
+            "https://user:pw@auth.example.test/realms/plaesy",
+            "https:///realms/plaesy",
+            "auth.example.test/realms/plaesy",
+            "ftp://auth.example.test/realms/plaesy",
+        ] {
+            assert!(
+                matches!(valid(issuer, CLIENT, REDIRECT), OidcSetup::Invalid(_)),
+                "accepted issuer {issuer}"
+            );
+        }
+    }
+
+    #[test]
+    fn client_id_must_be_non_empty_ascii_without_spaces() {
+        for client in ["", "has space", "ünïcode", &"a".repeat(256)] {
+            assert!(
+                matches!(valid(ISSUER, client, REDIRECT), OidcSetup::Invalid(msg) if msg.contains("CLIENT_ID")),
+                "accepted client id {client:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn redirect_uri_needs_https_or_loopback_and_a_path() {
+        assert!(matches!(
+            valid(ISSUER, CLIENT, "https://admin.example.test"),
+            OidcSetup::Invalid(msg) if msg.contains("REDIRECT_URI")
+        ));
+        assert!(matches!(
+            valid(ISSUER, CLIENT, "https://admin.example.test/callback?next=/"),
+            OidcSetup::Invalid(_)
+        ));
+        assert!(matches!(
+            valid(ISSUER, CLIENT, "http://admin.example.test/callback"),
+            OidcSetup::Invalid(_)
+        ));
+    }
+}
+
 #[component]
 fn AdminApp() -> Element {
     let readiness = readiness();
     let auth_ready = readiness[0] != AdminReadiness::OidcSessionMissing;
+    let oidc = oidc_setup();
     let api = api_config();
     let token = use_signal(|| None::<String>);
     let mut org_id = use_signal(String::new);
@@ -95,8 +306,16 @@ fn AdminApp() -> Element {
                 section { class: "status", role: "status",
                     span { class: "status-icon", "!" }
                     div {
-                        h2 { if auth_ready { "Identity provider configured" } else { "Identity provider configuration required" } }
-                        p { "The server currently verifies externally issued access tokens, but this web client has no OIDC authorization callback, PKCE exchange, or session/logout endpoint. No login action is shown until that secure integration is configured." }
+                        h2 { match oidc.clone() {
+                            OidcSetup::Missing => "Identity provider configuration required".to_owned(),
+                            OidcSetup::Invalid(_) => "Identity provider configuration is invalid".to_owned(),
+                            OidcSetup::Valid(_) => "Identity provider settings are valid".to_owned(),
+                        } }
+                        p { match oidc.clone() {
+                            OidcSetup::Missing => "Set PLAESY_ADMIN_OIDC_ISSUER, PLAESY_ADMIN_OIDC_CLIENT_ID and PLAESY_ADMIN_OIDC_REDIRECT_URI at build time. Until then no sign-in is offered.".to_owned(),
+                            OidcSetup::Invalid(problem) => problem,
+                            OidcSetup::Valid(_) => "The settings are well formed, but this web client has no OIDC authorization callback, PKCE exchange, or session/logout endpoint yet. No login action is shown, and the page stays read-only until that integration exists.".to_owned(),
+                        } }
                     }
                 }
                 section { class: "grid", "aria-label": "Admin capabilities and API status",
