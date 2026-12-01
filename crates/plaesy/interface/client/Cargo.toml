@@ -9,9 +9,8 @@ description = "Permukaan klien (ADR 0011): adapter HTTP/WS, router shell, dan gu
 default = []
 # Komponen rsx! yang dipakai semua platform (ADR 0011). Tanpa renderer tertentu.
 ui = ["dep:dioxus", "dep:dioxus-signals", "dep:dioxus-shadcn"]
-# Renderer web: fitur `ui` plus peluncuran dan logger browser.
-# Transport fetch di browser (S2b): web-sys langsung, tanpa lapisan gloo-net.
-web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
+# Renderer web: fitur `ui` plus peluncuran, logger browser, dan transport HTTP.
+web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net"]
 # Renderer desktop (S10): fitur `ui` plus peluncuran Dioxus desktop, penyimpanan token di keychain
 # OS (keyring), dan HTTP native sinkron (ureq) untuk pairing.
 desktop = ["ui", "dioxus/desktop", "dioxus/launch", "dep:keyring", "dep:ureq"]
@@ -26,10 +25,8 @@ dioxus = { version = "0.7", optional = true, default-features = false, features 
 dioxus-signals = { version = "0.7", optional = true }
 # shadcn/ui-style components for Dioxus (diaktifkan dengan fitur `web`).
 dioxus-shadcn = { workspace = true, optional = true }
-# Transport fetch (fitur `web`). Ketiganya sudah ada di Cargo.lock lewat Dioxus web.
-web-sys = { version = "0.3", optional = true, features = ["Window", "Request", "RequestInit", "Response", "Headers", "Location", "History"] }
-wasm-bindgen = { version = "0.2", optional = true }
-wasm-bindgen-futures = { version = "0.4", optional = true }
+# HTTP transport di browser: fetch lewat gloo-net (diaktifkan dengan fitur `web`).
+gloo-net = { version = "0.6", optional = true }
 # Penyimpanan token per perangkat di keychain OS (Windows Credential Manager di Windows). Fitur `desktop`.
 keyring = { version = "3", optional = true }
 # HTTP native sinkron untuk pairing di desktop. Fitur `desktop`.

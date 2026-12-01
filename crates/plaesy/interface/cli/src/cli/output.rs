@@ -8,6 +8,25 @@ use std::ffi::OsStr;
 
 const RESET: &str = "\x1b[0m";
 
+/// Process-wide glyph switch, set once from [`Style::resolve`] in `cli::run`. Output helpers that
+/// cannot receive a [`Style`] read it through [`glyph_or`].
+static GLYPHS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Turns decorative glyphs on or off for the rest of the process.
+pub fn set_glyphs(enabled: bool) {
+    GLYPHS.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Returns `fancy` when glyphs are on, otherwise `ascii` (may be empty).
+#[must_use]
+pub fn glyph_or(fancy: &'static str, ascii: &'static str) -> &'static str {
+    if GLYPHS.load(std::sync::atomic::Ordering::Relaxed) {
+        fancy
+    } else {
+        ascii
+    }
+}
+
 /// Whether ANSI color is allowed. A `NO_COLOR` that is present and non-empty disables it.
 #[must_use]
 pub fn color_enabled(no_color: Option<&OsStr>, plain: bool) -> bool {

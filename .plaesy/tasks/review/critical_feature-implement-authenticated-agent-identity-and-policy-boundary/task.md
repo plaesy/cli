@@ -53,3 +53,9 @@ Enforce least-privilege agent/task/project/tool authorization for the selected w
 ## Progress (2026-11-19)
 
 Implemented: principals, grants, revocation, audited authz (VS-04, VS-05, VS-14), JSON persistence with restart test. Threat model draft: `.plaesy/spec/first-replacement-vertical-slice/threat-model.md` (owner review pending). Remaining: owner review of the threat model. Status stays backlog until every acceptance criterion passes.
+
+## Progress (2026-12-01)
+
+Focused tests on workspace HEAD `e204658e4a4091d2207e9998d414d87fb588ae13`: `cargo test --locked -p plaesy-domain-identity identity_policy` passed 7/7, covering unknown principal denial, cross-project denial, missing tool grant, revocation on next action, JSON persistence/restart, and grant/revoke record integrity. `cargo test --locked -p plaesy-domain-workflow identity_policy` matched 0 tests; it is not evidence for this task.
+
+Remaining acceptance evidence: authenticate requests at the actual service boundary, prove out-of-scope actions are denied before every relevant side-effect path, verify synthetic-secret absence from unauthorized errors/logs/exports, and obtain owner review of `.plaesy/spec/first-replacement-vertical-slice/threat-model.md`. Keep in review.

@@ -1,0 +1,20 @@
+name: ao-bridge
+version: "0.1.0"
+description: "Read local AO status and sessions, and send messages to an explicit session."
+tags:
+  - ao
+  - orchestration
+  - hermes
+external_dependencies:
+  - name: ao
+    install: "Install Agent Orchestrator CLI and ensure ao is on PATH or set AO_CLI_BIN"
+    check: "ao version"
+config_keys:
+  - ao.plugin
+provides_tools:
+  - ao_status
+  - ao_sessions
+  - ao_projects
+  - ao_send
+  - ao_doctor
+kind: standalone

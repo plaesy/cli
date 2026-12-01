@@ -176,7 +176,7 @@ fn create_subtask_under_a_task_in_another_status_is_accepted() {
 }
 
 #[test]
-fn created_task_has_a_saved_first_version() {
+fn created_task_has_no_task_specific_snapshot_directory() {
     let root = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let tasks = tasks::tasks_dir(root.path());
     run(&args(), &tasks, "spec").unwrap();
@@ -187,8 +187,10 @@ fn created_task_has_a_saved_first_version() {
         .next()
         .unwrap();
 
-    let versions =
-        tasks::history::list_versions(&tasks::project_root_of(&tasks), &task_name).unwrap();
-    assert_eq!(versions.len(), 1);
-    assert_eq!(versions[0].label, "create");
+    assert!(tasks
+        .join("backlog")
+        .join(task_name)
+        .join("task.md")
+        .is_file());
+    assert!(!root.path().join(".plaesy/tasks/archive").exists());
 }

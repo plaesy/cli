@@ -3,4 +3,5 @@
 pub mod authz;
 pub mod identity;
 pub mod secrets;
+pub mod tenancy;
 pub mod users;

@@ -1,0 +1,52 @@
+---
+name: audits
+description: Write and maintain evidence-backed capability audits of incumbent products under .plaesy/audits: per-product capability ledgers (README.md), feature inventories (features/README.md) with Plaesy status, and cross-product analysis. Use when auditing an external product's features, adding or updating a product folder, classifying a feature as belum or sebagian against crates/, or reviewing the audits index.
+---
+
+# Audits
+
+Audits record what an incumbent product does, backed by evidence, and how Plaesy compares. They are discovery evidence. They are not parity claims, approved scope, or implementation tasks.
+
+## Layout
+
+Follow `references/layouts.md`. Start a new product from the skeletons: `references/ledger-skeleton.md` (for `README.md`) and `references/features-skeleton.md` (for `features/README.md`). Each product gets one folder:
+
+- `<product>/README.md`: the capability ledger.
+- `<product>/features/README.md`: the feature inventory table, an index of the product's features.
+- `<product>/features/<feature>.md`: a detail file for one feature.
+- `cross-product/`: analysis across products.
+- `.plaesy/audits.md`: the index, beside the `audits/` folder. Update it when a product is added or its files change.
+
+## Rules
+
+1. Pin the source. Record the commit SHA. Cite lines with immutable permalinks (`.../blob/<sha>/path#L10-L20`). Never cite a branch name.
+2. Separate evidence from claims. Label each statement with the highest state reached: `documented` (README or docs), `source-reviewed` (code read), `test-read` (assertions read, not run), `test-executed`, or `runtime-verified`. Mark anything unverified as `UNKNOWN`. Do not guess.
+3. Do not infer Plaesy status from names. A keyword match in `crates/` counts only if a module with tests covers the same behavior. A keyword that matches by accident (`pty` inside `empty`) does not count.
+4. Use the status vocabulary as follows. `belum` means no matching code with tests. `sebagian` means matching code and tests cover part of the behavior; name the module and the test in the notes. `ada` means the full behavior is covered; use it only when verified.
+5. Keep one row per testable behavior. Keep a command list together only when the source presents it as one item, and say so.
+6. Do not create tasks from an audit. Map each leaf to an existing RP or backlog row. Any new implementation need goes to the owner as a question.
+7. Build and test only when the user authorizes it. Audits read source; they do not run upstream builds or tests otherwise.
+8. Keep each file in its existing language. This skill is in English. `features/README.md` files are in Indonesian, and most ledgers are in English. Do not translate existing audit files unless asked.
+
+## Ledger (`<product>/README.md`)
+
+Sections, in order: identity and revision; evidence boundary (what was inspected and what was not); leaf capabilities with stable IDs (`<PREFIX>-<AREA>-<NNN>`); Plaesy crosswalk and disposition; unknowns and decisions required.
+
+## Feature inventory (`<product>/features/README.md`)
+
+- Header: product, pinned commit, inventory date, scope, method, and the meaning of each status.
+- Table columns: `ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di plaesy`.
+- The ID prefix is a short product code (for example `CRA`, `FGC`, `DCK`, `ORC`, `AOR`, `HLD`), zero-padded to three digits. Never reuse an ID.
+- Every `sebagian` row needs its evidence (module path and test) in a note below the table.
+- The Source column uses an immutable permalink, not a bare file name.
+
+## Cross-product (`cross-product/`)
+
+Ranking, scoring, or search across products. State the method (counting rule, scoring formula) and its limits. Name the inventories it reads by their current path.
+
+## Checks before finishing
+
+- List the product folder. The expected files exist, and no stray `features.md` remains.
+- Every `sebagian` and `ada` row has evidence.
+- Links resolve from the file's own location. Relative links that point outside the audits folder are noted, not silently changed.
+- `.plaesy/audits.md` lists the product and its files.

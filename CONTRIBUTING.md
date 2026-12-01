@@ -45,7 +45,7 @@ directly. `make check-artifacts` lists machine-local `.plaesy` paths that are st
 - Return typed errors from library code; do not use `unwrap()` or `expect()` outside tests.
   Two narrow exceptions, each with an `expect` message that states the invariant: regexes compiled
   from literal patterns, and serialization of in-memory values that cannot fail.
-- Keep the runtime offline. Network access belongs in explicit install or model-download commands.
+- Network access is allowed at runtime only when a feature needs it, is enabled explicitly through configuration, and is recorded in `docs/platform/decisions.md` (owner decision 2026-11-23). Local features (memory, tasks, board, export) stay local by default. Model downloads are approved.
 - Treat stdout as a protocol for JSON and MCP service modes; send diagnostics to stderr.
 - Preserve source citations and exact line ranges in retrieval results.
 - Migrate persisted schema changes on open and add coverage for opening an older database.

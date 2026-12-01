@@ -12,6 +12,7 @@ members = [
     "crates/plaesy/adapter/relay",
     "crates/plaesy/adapter/runstore",
     "crates/plaesy/adapter/sqlite",
+    "crates/plaesy/adapter/tenancy-postgres",
     "crates/plaesy/interface/http",
     "crates/plaesy/interface/mcp",
     "crates/plaesy/interface/ws",
@@ -81,6 +82,7 @@ notify = { version = "8", features = ["macos_fsevent"] }
 ort = { version = "2.0.0-rc.14", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-31"] }
 parking_lot = "0.12"
 portable-pty = "0.9"
+postgres = "0.19"
 proptest = "1.4"
 pulldown-cmark = "0.12"
 quick-xml = "0.37"

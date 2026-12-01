@@ -1,0 +1,137 @@
+{
+  "id": "high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/doing/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/task.md",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "evidence": "doc"
+    },
+    {
+      "id": "spec-index-lists-task",
+      "check": "Spec README index lists this task",
+      "run": "grep -q 'high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts' .plaesy/spec/plaesy-agent-platform/README.md",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/spec-index-lists-task.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "evidence": "doc"
+    },
+    {
+      "id": "approved-baseline-recorded",
+      "check": "Threat model records explicit owner approval of one-organization/project-scoped baseline and leaves broader deployment decisions unresolved",
+      "run": "grep -q 'owner-approved baseline' .plaesy/spec/first-replacement-vertical-slice/threat-model.md && grep -q 'explicit approval in the project conversation' .plaesy/spec/first-replacement-vertical-slice/threat-model.md && grep -q 'project-scoped principals' .plaesy/spec/first-replacement-vertical-slice/threat-model.md && grep -q 'UNKNOWN' .plaesy/spec/first-replacement-vertical-slice/threat-model.md",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/approved-baseline-recorded.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "evidence": "doc"
+    },
+    {
+      "id": "identity-policy-negative-tests",
+      "check": "Identity policy denial, cross-project isolation, revocation and secret redaction tests pass",
+      "run": "cargo test --locked -p plaesy-domain-identity identity_policy && cargo test --locked -p plaesy-domain-identity approval_secret",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [
+        {
+          "at": "2026-12-01T12:35:41Z",
+          "actual": "identity-policy-negative-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-domain-identity identity_policy && cargo test --locked -p plaesy-domain-identity approval_secret"
+        },
+        {
+          "at": "2026-12-01T12:36:15Z",
+          "actual": "identity-policy-negative-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-domain-identity identity_policy && cargo test --locked -p plaesy-domain-identity approval_secret"
+        },
+        {
+          "at": "2026-12-01T12:36:53Z",
+          "actual": "identity-policy-negative-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-domain-identity identity_policy && cargo test --locked -p plaesy-domain-identity approval_secret"
+        }
+      ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/identity-policy-negative-tests.out",
+        "exit_code": 0,
+        "sha256": "d678fc1de89605bc566c90d19c490eb56fb93e99a057c00bf9cc9f7b9d6f0a15"
+      },
+      "evidence": "build"
+    },
+    {
+      "id": "agent-auth-and-isolation-tests",
+      "check": "Agent caller identity and authenticated sender isolation tests pass",
+      "run": "cargo test --locked -p plaesy-interface-cli agent_auth && cargo test --locked -p plaesy-interface-cli agent_http",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [
+        {
+          "at": "2026-12-01T12:35:41Z",
+          "actual": "agent-auth-and-isolation-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-interface-cli agent_auth && cargo test --locked -p plaesy-interface-cli agent_http"
+        },
+        {
+          "at": "2026-12-01T12:36:15Z",
+          "actual": "agent-auth-and-isolation-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-interface-cli agent_auth && cargo test --locked -p plaesy-interface-cli agent_http"
+        },
+        {
+          "at": "2026-12-01T12:36:53Z",
+          "actual": "agent-auth-and-isolation-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-interface-cli agent_auth && cargo test --locked -p plaesy-interface-cli agent_http"
+        }
+      ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/agent-auth-and-isolation-tests.out",
+        "exit_code": 0,
+        "sha256": "2d57c68812bfe8d9c6d042c97d20336986f51caa0a1075c4023fe0d757633c70"
+      },
+      "evidence": "build"
+    },
+    {
+      "id": "relay-transport-boundary-tests",
+      "check": "Relay project boundary, HMAC, loopback and public-bind guard tests pass",
+      "run": "cargo test --locked -p plaesy-adapter-relay shared_messaging",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [
+        {
+          "at": "2026-12-01T12:35:41Z",
+          "actual": "relay-transport-boundary-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-adapter-relay shared_messaging"
+        },
+        {
+          "at": "2026-12-01T12:36:15Z",
+          "actual": "relay-transport-boundary-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-adapter-relay shared_messaging"
+        },
+        {
+          "at": "2026-12-01T12:36:53Z",
+          "actual": "relay-transport-boundary-tests: output hash changed since the receipt was written",
+          "run": "cargo test --locked -p plaesy-adapter-relay shared_messaging"
+        }
+      ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts/relay-transport-boundary-tests.out",
+        "exit_code": 0,
+        "sha256": "c515030748fda2ee7fc0fb44ff8211d4c8a808cc10dfb01b06dbf89068019482"
+      },
+      "evidence": "build"
+    }
+  ]
+}

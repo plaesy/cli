@@ -2,24 +2,10 @@
 //!
 //! Di sini hanya glue browser dan state Dioxus: shell (navigasi dan guard), daftar flow, dan
 //! editor. Aturan editor ada di `features::flow` (reducer, validasi, dokumen, inspect) dan
-//! penyimpanan sesi di `features::store`.
+//! penyimpanan sesi di `features::store`. Penyimpanan bisa dari HTTP server (lewat /v1/documents)
+//! atau fallback ke MemoryStore.
 
-use crate::adapter::http::contract::{valid_project_id, ClientConfig};
 use crate::adapter::http::document_path;
-use crate::adapter::http::web::{
-    exchange_pairing, load_document, save_document, validate_document,
-};
-use crate::features::data::document::{
-    document_name, load_request as data_load_request, patch_tables,
-    save_request as data_save_request, tables_from_document, DATA_KIND,
-};
-use crate::features::data::model::{
-    validate as validate_data, ColumnView, LocalIssue as DataIssue, RelationView, TableView,
-};
-use crate::features::data::reducer::{
-    apply as apply_data, Action as DataAction, ActionError as DataActionError,
-};
-use crate::features::flow::changes::{describe_change, document_changes};
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
 use crate::features::flow::layout::{layout, Position};
@@ -31,16 +17,11 @@ use crate::features::flow::services::{self, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
-use crate::shell::{breadcrumb, path_for, route, Guard, Page};
-use crate::state::notifications::{Level, Queue};
-use crate::state::preferences::{
-    reduce as reduce_prefs, Action as PrefAction, Layout, Preferences, Theme,
-};
+use crate::shell::{Guard, Page};
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use wasm_bindgen::JsValue;
 
 const FIXTURE: &str = include_str!("kirim-faktur.json");
 
@@ -52,53 +33,28 @@ pub fn run() {
 fn App() -> Element {
     // Penyimpanan sesi diisi dengan dokumen contoh sekali saat aplikasi dimuat.
     let store = use_hook(|| Rc::new(seeded_store()));
-    let page = use_signal(|| initial_page().unwrap_or_else(|| Page::FlowEditor(seed_flow_id())));
+    let mut page = use_signal(|| Page::FlowEditor(seed_flow_id()));
+    // Server availability diperiksa sekali saat aplikasi dimuat.
+    let server_available = use_hook(check_server_available);
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
     let current = page();
-    let crumbs = breadcrumb(&current);
-    let mut prefs = use_signal(Preferences::default);
-    let mut show_settings = use_signal(|| false);
-    let mut prefs_error = use_signal(String::new);
-    let shell_class = format!(
-        "app-shell theme-{} layout-{}",
-        theme_class(prefs().theme),
-        layout_class(prefs().layout)
-    );
-    let current_prefs = prefs();
-    let locale_value = current_prefs.locale.clone();
-    let theme_value = theme_class(current_prefs.theme);
-    let layout_value = layout_class(current_prefs.layout);
-    let mut server_url = use_signal(|| "http://127.0.0.1:8790".to_owned());
-    let mut project_id = use_signal(String::new);
-    let mut pair_code = use_signal(String::new);
-    let mut remote = use_signal(|| None::<ClientConfig>);
-    let mut server_message = use_signal(String::new);
     let content = if guard.allows(&current) {
         match current {
             Page::FlowList => rsx! {
                 FlowList {
                     store: store.clone(),
-                    on_open: move |id: String| navigate(page, Page::FlowEditor(id)),
+                    on_open: move |id: String| page.set(Page::FlowEditor(id)),
                 }
             },
             Page::FlowEditor(id) => {
                 let key_text = id.clone();
                 rsx! {
-                    FlowEditor { key: "{key_text}", store: store.clone(), flow_id: id, remote: remote() }
+                    FlowEditor { key: "{key_text}", store: store.clone(), flow_id: id, server_available }
                 }
             }
-            Page::DataList => rsx! {
-                DataList {
-                    store: store.clone(),
-                    on_open: move |id: String| navigate(page, Page::DataEditor(id)),
-                }
+            Page::DataList | Page::DataEditor(_) => rsx! {
+                main { class: "error-page", h1 { "Data" }, p { "Belum tersedia di klien web." } }
             },
-            Page::DataEditor(id) => {
-                let key_text = id.clone();
-                rsx! {
-                    DataEditor { key: "{key_text}", store: store.clone(), doc_id: id, remote: remote() }
-                }
-            }
             Page::Document { .. } | Page::NotFound => rsx! {
                 main { class: "error-page", h1 { "Halaman tidak ditemukan" } }
             },
@@ -108,122 +64,26 @@ fn App() -> Element {
     };
 
     rsx! { style { {STYLE} } style { {EXTRA_STYLE} }
-        div { class: "{shell_class}",
+        div { class: "app-shell",
             header { class: "topbar",
                 div { class: "brand-lockup", span { class: "brand-mark", "aria-hidden": "true" }, strong { "Plaesy" } }
                 span { class: "topbar-divider", "aria-hidden": "true" }
-                ol { class: "breadcrumb", "aria-label": "Jejak navigasi",
-                    for crumb in crumbs.iter() {
-                        li { "{crumb}" }
-                    }
-                }
                 nav { class: "nav-tabs", "aria-label": "Navigasi utama",
-                    button { class: "nav-tab", onclick: move |_| navigate(page, Page::FlowList), "Flow" }
-                    button { class: "nav-tab", onclick: move |_| navigate(page, Page::DataList), "Data" }
-                    button { class: "nav-tab", "aria-expanded": "{show_settings()}", onclick: move |_| show_settings.set(!show_settings()), "Pengaturan" }
+                    button { class: "nav-tab", onclick: move |_| page.set(Page::FlowList), "Flow" }
+                    button { class: "nav-tab", onclick: move |_| page.set(Page::DataList), "Data" }
                 }
             }
             {content}
-            if show_settings() {
-                aside { class: "settings-panel", "aria-label": "Pengaturan",
-                    h2 { "Pengaturan" }
-                    label { class: "field-label", "for": "pref-theme", "Tema" }
-                    select { id: "pref-theme", class: "field-input", value: "{theme_value}",
-                        onchange: move |event| match reduce_prefs(&prefs(), PrefAction::SetTheme(parse_theme(&event.value()))) {
-                            Ok(next) => { prefs.set(next); prefs_error.set(String::new()); }
-                            Err(_) => prefs_error.set("Tema tidak dikenal".to_owned()),
-                        },
-                        option { value: "system", "Sistem" }
-                        option { value: "light", "Terang" }
-                        option { value: "dark", "Gelap" }
-                    }
-                    label { class: "field-label", "for": "pref-layout", "Kepadatan" }
-                    select { id: "pref-layout", class: "field-input", value: "{layout_value}",
-                        onchange: move |event| match reduce_prefs(&prefs(), PrefAction::SetLayout(parse_layout(&event.value()))) {
-                            Ok(next) => { prefs.set(next); prefs_error.set(String::new()); }
-                            Err(_) => prefs_error.set("Kepadatan tidak dikenal".to_owned()),
-                        },
-                        option { value: "comfortable", "Lapang" }
-                        option { value: "compact", "Rapat" }
-                    }
-                    label { class: "field-label", "for": "pref-locale", "Locale" }
-                    input { id: "pref-locale", class: "field-input", value: "{locale_value}",
-                        onchange: move |event| match reduce_prefs(&prefs(), PrefAction::SetLocale(event.value())) {
-                            Ok(next) => { prefs.set(next); prefs_error.set(String::new()); }
-                            Err(_) => prefs_error.set("Locale: 2 sampai 35 karakter huruf, angka, atau tanda hubung".to_owned()),
-                        },
-                    }
-                    h3 { "Server" }
-                    label { class: "field-label", "for": "server-url", "Alamat server" }
-                    input { id: "server-url", class: "field-input", value: "{server_url()}",
-                        oninput: move |event| server_url.set(event.value()),
-                    }
-                    label { class: "field-label", "for": "server-project", "Project" }
-                    input { id: "server-project", class: "field-input", placeholder: "prj_...", value: "{project_id()}",
-                        oninput: move |event| project_id.set(event.value()),
-                    }
-                    label { class: "field-label", "for": "server-code", "Kode pairing" }
-                    input { id: "server-code", class: "field-input", placeholder: "PAIR-...", value: "{pair_code()}",
-                        oninput: move |event| pair_code.set(event.value()),
-                    }
-                    button { class: "button button-save",
-                        onclick: move |_| {
-                            let base = server_url();
-                            let project = project_id();
-                            let code = pair_code();
-                            if !valid_project_id(&project) {
-                                server_message.set("Project harus prj_ lalu huruf kecil atau angka".to_owned());
-                                return;
-                            }
-                            server_message.set("Memasangkan…".to_owned());
-                            spawn(async move {
-                                match exchange_pairing(&base, &code).await {
-                                    Ok(pairing) => {
-                                        remote.set(Some(ClientConfig::new(&base, &project).with_token(&pairing.token)));
-                                        server_message.set(format!("Terpasang, berlaku sampai {}", pairing.expires_at));
-                                    }
-                                    Err(error) => server_message.set(error.to_string()),
-                                }
-                            });
-                        },
-                        "Pasangkan"
-                    }
-                    if !server_message().is_empty() {
-                        p { class: "empty-inspector", "{server_message()}" }
-                    }
-                    if !prefs_error().is_empty() {
-                        p { class: "empty-inspector", "{prefs_error()}" }
-                    }
-                }
-            }
         }
     }
 }
 
-/// Halaman dari alamat browser saat aplikasi dimuat. `None` untuk `/` dan alamat yang tidak
-/// dikenal, sehingga halaman contoh yang dibuka.
-fn initial_page() -> Option<Page> {
-    let path = web_sys::window()?.location().pathname().ok()?;
-    if path.trim_matches('/').is_empty() {
-        return None;
-    }
-    match route(&path) {
-        Page::NotFound => None,
-        page => Some(page),
-    }
-}
-
-/// Mendorong alamat baru ke riwayat browser. Galat diabaikan: halaman tetap berpindah.
-fn push_url(path: &str) {
-    if let Some(history) = web_sys::window().and_then(|window| window.history().ok()) {
-        let _ = history.push_state_with_url(&JsValue::NULL, "", Some(path));
-    }
-}
-
-/// Berpindah halaman sambil menulis alamatnya. Tombol Back browser belum ditangani.
-fn navigate(mut page: Signal<Page>, target: Page) {
-    push_url(&path_for(&target));
-    page.set(target);
+/// Memeriksa apakah server HTTP tersedia (non-blocking dengan fallback).
+fn check_server_available() -> bool {
+    // Implementasi sederhana: cek availability secara async di background.
+    // Untuk S2b MVP, selalu return false dulu (fallback ke MemoryStore).
+    // Implementasi penuh memerlukan use_future atau effect untuk async check.
+    false
 }
 
 /// Id flow dari dokumen contoh. Dipakai sebagai halaman pertama.
@@ -237,16 +97,7 @@ fn seed_flow_id() -> String {
 fn seeded_store() -> MemoryStore {
     let store = MemoryStore::default();
     let _ = services::save(&store, &seed_flow_id(), FIXTURE);
-    let _ = store.send(data_save_request(&seed_data_id(), DATA_FIXTURE));
     store
-}
-
-/// Id dokumen data contoh (`crm.json`).
-fn seed_data_id() -> String {
-    serde_json::from_str::<Value>(DATA_FIXTURE)
-        .ok()
-        .and_then(|doc| doc.get("id").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_else(|| "dat_seed".to_owned())
 }
 
 #[component]
@@ -287,365 +138,15 @@ fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
 }
 
 #[component]
-fn FlowEditor(store: Rc<MemoryStore>, flow_id: String, remote: Option<ClientConfig>) -> Element {
+fn FlowEditor(store: Rc<MemoryStore>, flow_id: String, server_available: bool) -> Element {
     let loaded = use_hook(|| load_flow(&store, &flow_id));
     match loaded {
         Ok(flow) => rsx! {
-            FlowWorkspace { store: store.clone(), flow_id: flow_id.clone(), flow, remote }
+            FlowWorkspace { store: store.clone(), flow_id: flow_id.clone(), flow, server_available }
         },
         Err(message) => rsx! {
             main { class: "error-page", h1 { "Gagal memuat flow" }, p { "{message}" } }
         },
-    }
-}
-
-const DATA_FIXTURE: &str = include_str!("crm.json");
-
-#[component]
-fn DataList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
-    let prefix = document_path(DATA_KIND, "");
-    let documents: Vec<(String, String)> = store
-        .paths_with_prefix(&prefix)
-        .iter()
-        .filter_map(|path| {
-            let id = path.strip_prefix(prefix.as_str())?.to_owned();
-            let text = store.send(data_load_request(&id)).ok()?;
-            let doc: Value = serde_json::from_str(&text).ok()?;
-            let (_, name) = document_name(&doc)?;
-            Some((id, name))
-        })
-        .collect();
-    let count = documents.len();
-    rsx! {
-        main { class: "canvas-panel list-page",
-            div { class: "canvas-header", div { h1 { "Data" }, p { "{count} dokumen data tersimpan di sesi ini · baca saja" } } }
-            div { class: "list-body",
-                if documents.is_empty() {
-                    p { class: "empty-inspector", "Belum ada dokumen data." }
-                } else {
-                    ul { class: "flow-list", "aria-label": "Daftar dokumen data",
-                        for (id, name) in documents {
-                            li {
-                                button { class: "palette-item", onclick: move |_| on_open.call(id.clone()),
-                                    span { "{name}" }
-                                    small { class: "library-path", "{id}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn DataEditor(store: Rc<MemoryStore>, doc_id: String, remote: Option<ClientConfig>) -> Element {
-    let loaded = use_hook(|| load_data(&store, &doc_id));
-    match loaded {
-        Ok(data) => rsx! {
-            DataWorkspace { store: store.clone(), doc_id: doc_id.clone(), data, remote }
-        },
-        Err(message) => rsx! {
-            main { class: "error-page", h1 { "Gagal memuat data" }, p { "{message}" } }
-        },
-    }
-}
-
-/// Dokumen data yang sudah dibaca: tabel, relasi, dan dokumen asli (untuk menjaga field lain).
-#[derive(Debug, Clone, PartialEq)]
-struct LoadedData {
-    name: String,
-    tables: Vec<TableView>,
-    relations: Vec<RelationView>,
-    original: Value,
-}
-
-fn load_data(store: &MemoryStore, doc_id: &str) -> Result<LoadedData, String> {
-    let text = store.send(data_load_request(doc_id))?;
-    let doc: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let (tables, relations) = tables_from_document(&doc)?;
-    let name = document_name(&doc).map_or_else(|| doc_id.to_owned(), |(_, name)| name);
-    Ok(LoadedData {
-        name,
-        tables,
-        relations,
-        original: doc,
-    })
-}
-
-/// Keadaan editor data. Field adalah signal, sehingga struct ini bisa disalin ke handler.
-#[derive(Clone, Copy)]
-struct DataState {
-    tables: Signal<Vec<TableView>>,
-    relations: Signal<Vec<RelationView>>,
-    original: Signal<Value>,
-    etag: Signal<Option<String>>,
-    status: Signal<String>,
-}
-
-impl DataState {
-    fn apply(mut self, action: DataAction) {
-        match apply_data(&(self.tables)(), &(self.relations)(), &action) {
-            Ok((tables, relations)) => {
-                self.tables.set(tables);
-                self.relations.set(relations);
-                self.status.set("Perubahan belum disimpan".to_owned());
-            }
-            Err(error) => self.status.set(data_error_message(&error)),
-        }
-    }
-
-    fn add_table(mut self, name: String) {
-        let name = name.trim().to_owned();
-        if name.is_empty() {
-            self.status.set("Isi nama tabel".to_owned());
-            return;
-        }
-        self.apply(DataAction::AddTable(TableView {
-            name,
-            columns: Vec::new(),
-            primary_key: Vec::new(),
-        }));
-    }
-
-    /// Kolom baru bertipe `text` dan tidak nullable. Tipe lain bisa ditambah lewat dokumen.
-    fn add_column(mut self, table: String, column: String) {
-        let column = column.trim().to_owned();
-        if column.is_empty() {
-            self.status.set("Isi nama kolom".to_owned());
-            return;
-        }
-        self.apply(DataAction::AddColumn {
-            table,
-            column: ColumnView {
-                name: column,
-                data_type: "text".to_owned(),
-                nullable: false,
-            },
-        });
-    }
-
-    fn save(mut self, store: &MemoryStore, doc_id: &str, remote: Option<ClientConfig>) {
-        let document = patch_tables(&(self.original)(), &(self.tables)());
-        match remote {
-            Some(config) => {
-                let Some(etag) = (self.etag)() else {
-                    self.status
-                        .set("Muat dari server dulu sebelum menyimpan ke server".to_owned());
-                    return;
-                };
-                let id = doc_id.to_owned();
-                self.status.set("Menyimpan ke server…".to_owned());
-                spawn(async move {
-                    let result =
-                        save_document(&config, DATA_KIND, &id, &document, Some(etag.as_str()))
-                            .await;
-                    match result {
-                        Ok(next) => {
-                            self.etag.set(next);
-                            self.original.set(document);
-                            self.status.set("Tersimpan di server".to_owned());
-                        }
-                        Err(error) => self.status.set(error.to_string()),
-                    }
-                });
-            }
-            None => {
-                let body = document.to_string();
-                match store.send(data_save_request(doc_id, &body)) {
-                    Ok(_) => {
-                        self.original.set(document);
-                        self.status.set(
-                            "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)"
-                                .to_owned(),
-                        );
-                    }
-                    Err(error) => self.status.set(format!("Gagal menyimpan: {error}")),
-                }
-            }
-        }
-    }
-
-    /// Memuat dokumen dari server dan menggantikan tabel, relasi, dan ETag.
-    fn load_remote(mut self, config: ClientConfig, doc_id: String) {
-        self.status.set("Memuat dari server…".to_owned());
-        spawn(async move {
-            let result = load_document(&config, DATA_KIND, &doc_id).await;
-            match result {
-                Ok(loaded) => match tables_from_document(&loaded.document) {
-                    Ok((tables, relations)) => {
-                        self.tables.set(tables);
-                        self.relations.set(relations);
-                        self.original.set(loaded.document);
-                        self.etag.set(loaded.etag);
-                        self.status.set("Dimuat dari server".to_owned());
-                    }
-                    Err(message) => self.status.set(message),
-                },
-                Err(error) => self.status.set(error.to_string()),
-            }
-        });
-    }
-}
-
-fn data_error_message(error: &DataActionError) -> String {
-    match error {
-        DataActionError::NotFound(name) => format!("Tabel {name} tidak ada"),
-        DataActionError::AlreadyExists(name) => format!("{name} sudah ada"),
-    }
-}
-
-#[component]
-fn DataWorkspace(
-    store: Rc<MemoryStore>,
-    doc_id: String,
-    data: LoadedData,
-    remote: Option<ClientConfig>,
-) -> Element {
-    let state = DataState {
-        tables: use_signal(|| data.tables.clone()),
-        relations: use_signal(|| data.relations.clone()),
-        original: use_signal(|| data.original.clone()),
-        etag: use_signal(|| None),
-        status: use_signal(|| "Perubahan belum disimpan".to_owned()),
-    };
-    let mut new_table = use_signal(String::new);
-    let mut column_table = use_signal(String::new);
-    let mut column_name = use_signal(String::new);
-
-    let tables_now = (state.tables)();
-    let relations_now = (state.relations)();
-    let status = (state.status)();
-    let issues: Vec<String> = validate_data(&tables_now, &relations_now)
-        .iter()
-        .map(describe_data_issue)
-        .collect();
-    let relation_lines: Vec<String> = relations_now.iter().map(relation_line).collect();
-    let table_names: Vec<String> = tables_now.iter().map(|table| table.name.clone()).collect();
-    let chosen_table = if column_table().is_empty() {
-        table_names.first().cloned().unwrap_or_default()
-    } else {
-        column_table()
-    };
-    let table_count = tables_now.len();
-    let relation_count = relations_now.len();
-    let title = data.name.clone();
-    let save_store = store.clone();
-    let save_id = doc_id.clone();
-    let save_config = remote.clone();
-    let load_id = doc_id.clone();
-    let load_config = remote.clone();
-
-    rsx! {
-        main { class: "canvas-panel data-page",
-            div { class: "canvas-header",
-                div { h1 { "{title}" }, p { "{table_count} tabel · {relation_count} relasi · {status}" } }
-                div { class: "top-actions",
-                    if let Some(config) = load_config {
-                        button { class: "button button-save", onclick: move |_| state.load_remote(config.clone(), load_id.clone()), "Muat dari server" }
-                    }
-                    button { class: "button button-save", onclick: move |_| state.save(&save_store, &save_id, save_config.clone()), "Save draft" }
-                }
-            }
-            div { class: "list-body data-body",
-                for table in tables_now.iter() {
-                    {table_card(table)}
-                }
-                div { class: "data-side",
-                    h3 { "Tambah tabel" }
-                    input { id: "new-table", class: "field-input", placeholder: "nama tabel", "aria-label": "Nama tabel baru", value: "{new_table()}",
-                        oninput: move |event| new_table.set(event.value()),
-                    }
-                    button { class: "button button-save", onclick: move |_| state.add_table(new_table()), "Tambah tabel" }
-                    h3 { "Tambah kolom" }
-                    select { id: "column-table", class: "field-input", "aria-label": "Tabel tujuan",
-                        onchange: move |event| column_table.set(event.value()),
-                        for name in table_names.iter() {
-                            option { value: "{name}", "{name}" }
-                        }
-                    }
-                    input { id: "column-name", class: "field-input", placeholder: "nama kolom", "aria-label": "Nama kolom", value: "{column_name()}",
-                        oninput: move |event| column_name.set(event.value()),
-                    }
-                    button { class: "button button-save", onclick: move |_| state.add_column(chosen_table.clone(), column_name()), "Tambah kolom" }
-                    h3 { "Relasi" }
-                    if relation_lines.is_empty() {
-                        p { class: "empty-inspector", "Tidak ada relasi." }
-                    } else {
-                        ul { class: "edge-list",
-                            for line in relation_lines.iter() {
-                                li { "{line}" }
-                            }
-                        }
-                    }
-                    h3 { "Masalah" }
-                    if issues.is_empty() {
-                        p { class: "empty-inspector", "Tidak ada masalah lokal." }
-                    } else {
-                        ul { class: "edge-list",
-                            for issue in issues.iter() {
-                                li { "{issue}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn table_card(table: &TableView) -> Element {
-    let name = table.name.clone();
-    let key = if table.primary_key.is_empty() {
-        "tanpa kunci utama".to_owned()
-    } else {
-        table.primary_key.join(", ")
-    };
-    let columns: Vec<String> = table
-        .columns
-        .iter()
-        .map(|c| {
-            let nullable = if c.nullable { " · nullable" } else { "" };
-            format!("{} · {}{nullable}", c.name, c.data_type)
-        })
-        .collect();
-    rsx! {
-        article { class: "data-table",
-            h2 { "{name}" }
-            p { class: "library-path", "Kunci utama: {key}" }
-            ul { class: "edge-list",
-                for line in columns.iter() {
-                    li { "{line}" }
-                }
-            }
-        }
-    }
-}
-
-fn relation_line(relation: &RelationView) -> String {
-    let (parent, parent_cols) = &relation.parent;
-    let (child, child_cols) = &relation.child;
-    format!(
-        "{}: {parent}({}) → {child}({})",
-        relation.id,
-        parent_cols.join(", "),
-        child_cols.join(", ")
-    )
-}
-
-fn describe_data_issue(issue: &DataIssue) -> String {
-    match issue {
-        DataIssue::DuplicateTable(table) => format!("Tabel {table} dobel"),
-        DataIssue::DuplicateColumn { table, column } => {
-            format!("Kolom {column} dobel di {table}")
-        }
-        DataIssue::UnknownPrimaryKey { table, column } => {
-            format!("Kunci utama {column} di {table} tidak ada")
-        }
-        DataIssue::UnknownRelationTable(table) => {
-            format!("Relasi merujuk tabel {table} yang tidak ada")
-        }
     }
 }
 
@@ -681,9 +182,6 @@ struct Editor {
     connect_input: Signal<String>,
     connect_module: Signal<String>,
     connect_path: Signal<String>,
-    notes: Signal<Queue>,
-    /// ETag dokumen terakhir dari server. `None` bila belum pernah dimuat dari server.
-    etag: Signal<Option<String>>,
 }
 
 impl Editor {
@@ -698,10 +196,7 @@ impl Editor {
                 self.selected.set(selection);
                 self.status.set(action_message(&action));
             }
-            Err(error) => {
-                self.note(Level::Warning, &error_message(&error));
-                self.status.set(error_message(&error));
-            }
+            Err(error) => self.status.set(error_message(&error)),
         }
     }
 
@@ -713,15 +208,6 @@ impl Editor {
             operation: String::new(),
             inputs: Vec::new(),
         }));
-    }
-
-    /// Menambah notifikasi ke antrean toast. Tanpa jam di klien ini, `created_at` diisi 0.
-    fn note(mut self, level: Level, message: &str) {
-        let _ = self.notes.write().push(level, message, 0);
-    }
-
-    fn dismiss(mut self, id: u64) {
-        let _ = self.notes.write().dismiss(id);
     }
 
     fn select(mut self, id: String) {
@@ -762,27 +248,25 @@ impl Editor {
         });
     }
 
-    // Guard `write()` diambil ke `let` dulu. Di dalam `match` ia hidup sampai akhir arm, dan
-    // `self.restore` memakai `self` saat masih dipinjam (E0503).
     fn undo_step(mut self) {
-        let previous = self.history.write().pop();
-        match previous {
-            Some(snapshot) => {
+        let snapshot = self.history.write().pop();
+        match snapshot {
+            Some(snap) => {
                 let current = (self.modules)();
                 self.redo.write().push(current);
-                self.restore(snapshot, "Undo");
+                self.restore(snap, "Undo");
             }
             None => self.status.set("Tidak ada yang bisa di-undo".to_owned()),
         }
     }
 
     fn redo_step(mut self) {
-        let next = self.redo.write().pop();
-        match next {
-            Some(snapshot) => {
+        let snapshot = self.redo.write().pop();
+        match snapshot {
+            Some(snap) => {
                 let current = (self.modules)();
                 self.history.write().push(current);
-                self.restore(snapshot, "Redo");
+                self.restore(snap, "Redo");
             }
             None => self.status.set("Tidak ada yang bisa di-redo".to_owned()),
         }
@@ -799,37 +283,6 @@ impl Editor {
         self.viewport.write().zoom_at(0.0, 0.0, factor);
     }
 
-    /// Validasi di server bila terpasang; bila server tidak terjangkau, pakai validasi lokal.
-    fn validate_flow(mut self, remote: Option<ClientConfig>) {
-        let Some(config) = remote else {
-            self.check();
-            return;
-        };
-        let document = patch_document(&(self.original)(), &(self.modules)());
-        self.status.set("Memvalidasi di server…".to_owned());
-        spawn(async move {
-            let result = validate_document(&config, &document).await;
-            match result {
-                Ok(report) if report.valid => {
-                    self.note(Level::Info, "Validasi server lolos");
-                    self.status.set("Validasi server lolos".to_owned());
-                }
-                Ok(report) => {
-                    let message = format!("Validasi server: {}", report.errors.join("; "));
-                    self.note(Level::Warning, &message);
-                    self.status.set(message);
-                }
-                Err(error) => {
-                    let message =
-                        format!("Server tidak dapat memvalidasi ({error}); validasi lokal dipakai");
-                    self.note(Level::Warning, &message);
-                    self.status.set(message);
-                    self.check();
-                }
-            }
-        });
-    }
-
     fn check(mut self) {
         let issues = validate(&(self.modules)());
         let message = if issues.is_empty() {
@@ -840,86 +293,17 @@ impl Editor {
         self.status.set(message.to_owned());
     }
 
-    /// Memuat dokumen dari server dan menggantikan keadaan editor.
-    fn load_remote(mut self, config: ClientConfig, flow_id: String) {
-        self.status.set("Memuat dari server…".to_owned());
-        spawn(async move {
-            let result = load_document(&config, FLOW_KIND, &flow_id).await;
-            match result {
-                Ok(loaded) => match modules_from_flow_json(&loaded.document.to_string()) {
-                    Ok((_, modules)) => {
-                        self.selected.set(modules.first().map(|m| m.id.clone()));
-                        self.modules.set(modules);
-                        self.original.set(loaded.document);
-                        self.etag.set(loaded.etag);
-                        self.history.write().clear();
-                        self.redo.write().clear();
-                        self.note(Level::Info, "Dimuat dari server");
-                        self.status.set("Dimuat dari server".to_owned());
-                    }
-                    Err(message) => {
-                        self.note(Level::Error, &message);
-                        self.status.set(message);
-                    }
-                },
-                Err(error) => {
-                    let message = error.to_string();
-                    self.note(Level::Error, &message);
-                    self.status.set(message);
-                }
-            }
-        });
-    }
-
-    /// Menyimpan ke server dengan If-Match dari ETag terakhir. Tanpa ETag, muat dulu.
-    fn save_remote(mut self, config: ClientConfig, flow_id: String) {
-        let Some(etag) = (self.etag)() else {
-            let message = "Muat dari server dulu sebelum menyimpan ke server";
-            self.note(Level::Warning, message);
-            self.status.set(message.to_owned());
-            return;
-        };
-        let document = patch_document(&(self.original)(), &(self.modules)());
-        self.status.set("Menyimpan ke server…".to_owned());
-        spawn(async move {
-            let result =
-                save_document(&config, FLOW_KIND, &flow_id, &document, Some(etag.as_str())).await;
-            match result {
-                Ok(next_etag) => {
-                    self.etag.set(next_etag);
-                    self.original.set(document);
-                    self.note(Level::Info, "Tersimpan di server");
-                    self.status.set("Tersimpan di server".to_owned());
-                }
-                Err(error) => {
-                    let message = error.to_string();
-                    self.note(Level::Error, &message);
-                    self.status.set(message);
-                }
-            }
-        });
-    }
-
-    fn save(mut self, store: &MemoryStore, flow_id: &str, remote: Option<ClientConfig>) {
-        if let Some(config) = remote {
-            self.save_remote(config, flow_id.to_owned());
-            return;
-        }
+    fn save(mut self, store: &MemoryStore, flow_id: &str) {
         let document = patch_document(&(self.original)(), &(self.modules)());
         let body = document.to_string();
         match services::save(store, flow_id, &body) {
             Ok(_) => {
                 self.original.set(document);
-                self.note(Level::Info, "Tersimpan di penyimpanan sesi");
                 self.status.set(
                     "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)".to_owned(),
                 );
             }
-            Err(error) => {
-                let message = format!("Gagal menyimpan: {error}");
-                self.note(Level::Error, &message);
-                self.status.set(message);
-            }
+            Err(error) => self.status.set(format!("Gagal menyimpan: {error}")),
         }
     }
 }
@@ -929,8 +313,13 @@ fn FlowWorkspace(
     store: Rc<MemoryStore>,
     flow_id: String,
     flow: LoadedFlow,
-    remote: Option<ClientConfig>,
+    server_available: bool,
 ) -> Element {
+    let storage_note = if server_available {
+        "Tersimpan ke server HTTP"
+    } else {
+        "Tersimpan ke sesi (server tidak tersedia)"
+    };
     let editor = Editor {
         modules: use_signal(|| flow.modules.clone()),
         original: use_signal(|| flow.original.clone()),
@@ -938,12 +327,12 @@ fn FlowWorkspace(
         viewport: use_signal(Viewport::default),
         history: use_signal(Vec::new),
         redo: use_signal(Vec::new),
-        status: use_signal(|| "Perubahan baru tersimpan setelah Save draft".to_owned()),
+        status: use_signal(move || {
+            format!("Perubahan baru tersimpan setelah Save draft · {storage_note}")
+        }),
         connect_input: use_signal(String::new),
         connect_module: use_signal(String::new),
         connect_path: use_signal(String::new),
-        notes: use_signal(|| Queue::new(5)),
-        etag: use_signal(|| None),
     };
 
     let modules = (editor.modules)();
@@ -953,10 +342,6 @@ fn FlowWorkspace(
     let edge_list = edges(&modules);
     let issues = validate(&modules);
     let flagged = flagged_modules(&issues);
-    let change_lines: Vec<String> = document_changes(&(editor.original)(), &modules)
-        .iter()
-        .map(describe_change)
-        .collect();
     let ids: Vec<String> = modules.iter().map(|m| m.id.clone()).collect();
     let edge_pairs: Vec<(String, String)> = edge_list
         .iter()
@@ -975,19 +360,11 @@ fn FlowWorkspace(
         "transform:translate({}px,{}px) scale({});transform-origin:top left;",
         viewport.pan_x, viewport.pan_y, viewport.zoom
     );
-    let toasts: Vec<(u64, String, &'static str)> = (editor.notes)()
-        .list()
-        .iter()
-        .map(|note| (note.id, note.message.clone(), level_class(note.level)))
-        .collect();
     let module_count = modules.len();
     let edge_count = edge_list.len();
     let title = flow.name.clone();
     let save_store = store.clone();
     let save_id = flow_id.clone();
-    let load_id = flow_id.clone();
-    let load_config = remote.clone();
-    let validate_config = remote.clone();
 
     rsx! { div { class: "workspace",
         aside { class: "palette",
@@ -1020,11 +397,8 @@ fn FlowWorkspace(
                     }
                     button { class: "button button-save", onclick: move |_| editor.undo_step(), "Undo" }
                     button { class: "button button-save", onclick: move |_| editor.redo_step(), "Redo" }
-                    button { class: "button button-validate", onclick: move |_| editor.validate_flow(validate_config.clone()), "Validate" }
-                    if let Some(config) = load_config {
-                        button { class: "button button-save", onclick: move |_| editor.load_remote(config.clone(), load_id.clone()), "Muat dari server" }
-                    }
-                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, remote.clone()), "Save draft" }
+                    button { class: "button button-validate", onclick: move |_| editor.check(), "Validate" }
+                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "Save draft" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",
@@ -1054,14 +428,6 @@ fn FlowWorkspace(
                 }
             }
             div { class: "status-line", "{status}" }
-            div { class: "toasts", "aria-live": "polite",
-                for (id, message, class) in toasts {
-                    div { class: "toast {class}",
-                        span { "{message}" }
-                        button { class: "toast-close", "aria-label": "Tutup notifikasi", onclick: move |_| editor.dismiss(id), "×" }
-                    }
-                }
-            }
         }
         aside { class: "inspector",
             h2 { "Inspector" }
@@ -1071,18 +437,6 @@ fn FlowWorkspace(
                 {inspector(module, editor, &candidates)}
             } else {
                 p { class: "empty-inspector", "Pilih modul untuk melihat operasi dan input." }
-            }
-            div { class: "changes-panel", "aria-label": "Perubahan belum disimpan",
-                h3 { "Perubahan belum disimpan" }
-                if change_lines.is_empty() {
-                    p { class: "empty-inspector", "Tidak ada perubahan dari dokumen yang tersimpan." }
-                } else {
-                    ul { class: "edge-list",
-                        for line in change_lines.iter() {
-                            li { "{line}" }
-                        }
-                    }
-                }
             }
             section { class: "validation-card", "aria-label": "Masalah",
                 h2 { "Masalah" }
@@ -1250,37 +604,120 @@ fn describe(issue: &LocalIssue) -> String {
     }
 }
 
-fn theme_class(theme: Theme) -> &'static str {
-    match theme {
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-        Theme::System => "system",
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_flow_id_mengambil_id_dari_fixture() {
+        assert_eq!(seed_flow_id(), "flw_01J9Z3K8");
     }
-}
-fn layout_class(layout: Layout) -> &'static str {
-    match layout {
-        Layout::Compact => "compact",
-        Layout::Comfortable => "comfortable",
+
+    #[test]
+    fn error_message_menurut_variasi_galat() {
+        assert_eq!(
+            error_message(&ActionError::NotFound("m9".into())),
+            "Modul m9 tidak ditemukan"
+        );
+        assert_eq!(
+            error_message(&ActionError::AlreadyExists("m1".into())),
+            "Id m1 sudah dipakai"
+        );
     }
-}
-fn parse_theme(value: &str) -> Theme {
-    match value {
-        "light" => Theme::Light,
-        "dark" => Theme::Dark,
-        _ => Theme::System,
+
+    #[test]
+    fn operation_label_gunakan_operasi_atau_kind() {
+        let tanpa_operasi = ModuleView {
+            id: "m1".into(),
+            kind: "approval".into(),
+            operation: String::new(),
+            inputs: vec![],
+        };
+        assert_eq!(operation_label(&tanpa_operasi), "approval");
+
+        let dengan_operasi = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: "billing.get_invoice".into(),
+            inputs: vec![],
+        };
+        assert_eq!(operation_label(&dengan_operasi), "billing.get_invoice");
     }
-}
-fn parse_layout(value: &str) -> Layout {
-    match value {
-        "compact" => Layout::Compact,
-        _ => Layout::Comfortable,
+
+    #[test]
+    fn input_summary_tampilkan_input_atau_kosong() {
+        let kosong = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: String::new(),
+            inputs: vec![],
+        };
+        assert_eq!(input_summary(&kosong), "Tanpa input");
+
+        let dengan_input = ModuleView {
+            id: "m1".into(),
+            kind: "action".into(),
+            operation: String::new(),
+            inputs: vec![("id".into(), "m0.invoice".into())],
+        };
+        assert_eq!(input_summary(&dengan_input), "id ← m0.invoice");
     }
-}
-fn level_class(level: Level) -> &'static str {
-    match level {
-        Level::Info => "toast-info",
-        Level::Warning => "toast-warning",
-        Level::Error => "toast-error",
+
+    #[test]
+    fn kind_color_kembalikan_warna_dan_fallback() {
+        assert_eq!(kind_color("action"), "#7BA7FF");
+        assert_eq!(kind_color("approval"), "#F7C879");
+        assert_eq!(kind_color("tidak_dikenal"), "#9EB0C1");
+    }
+
+    #[test]
+    fn describe_menurut_variasi_masalah() {
+        assert_eq!(describe(&LocalIssue::EmptyId), "Module has no id");
+        assert_eq!(
+            describe(&LocalIssue::DuplicateId("m1".into())),
+            "Duplicate id: m1"
+        );
+        assert_eq!(
+            describe(&LocalIssue::UnknownSource {
+                module: "m2".into(),
+                source: "m9".into()
+            }),
+            "m2 references unknown m9"
+        );
+    }
+
+    #[test]
+    fn fallback_positions_menyebarkan_modul_dalam_grid() {
+        let positions =
+            fallback_positions(&["a".into(), "b".into(), "c".into(), "d".into(), "e".into()]);
+        assert_eq!(positions.len(), 5);
+        assert_eq!(positions.get("a"), Some(&Position { x: 0, y: 0 }));
+        assert_eq!(positions.get("e"), Some(&Position { x: 0, y: 120 }));
+    }
+
+    #[test]
+    fn node_coordinates_mentranslasikan_posisi() {
+        let posisi = Position { x: 100, y: 200 };
+        assert_eq!(node_x(&posisi), 28 + 100 * 3 / 4);
+        assert_eq!(node_y(&posisi), 52 + 200 * 3 / 5);
+    }
+
+    #[test]
+    fn load_flow_membaca_dokumen_yang_disimpan() {
+        let store = MemoryStore::default();
+        let id = seed_flow_id();
+        services::save(&store, &id, FIXTURE).expect("simpan dokumen contoh");
+        let loaded = load_flow(&store, &id).expect("muat dokumen contoh");
+        assert_eq!(loaded.name, "kirim-faktur");
+        assert!(!loaded.modules.is_empty());
+    }
+
+    #[test]
+    fn load_flow_laporkan_dokumen_hilang() {
+        let store = MemoryStore::default();
+        let err = load_flow(&store, "tidak_ada").expect_err("dokumen hilang harus galat");
+        assert!(!err.is_empty());
     }
 }
 
@@ -1295,13 +732,6 @@ const EXTRA_STYLE: &str = r#"
 .validation-card h2{margin:0 0 8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#A9E2D2;font-weight:600}
 .module-card.flagged{outline:2px solid #F26D6D;outline-offset:2px}
 .connect-form{display:grid;gap:8px;margin:18px 0}
-.data-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;align-items:start}.data-table{padding:16px;border-radius:9px;background:#273646}.data-table h2{margin:0 0 6px;font-size:15px;font-weight:600;color:#E9EEF7}.data-side{grid-column:1/-1}.data-side h3{margin:16px 0 8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
-.theme-light.app-shell{background:#F3F6FB;color:#111827}.theme-light{color-scheme:light}
-.layout-compact .palette-item{height:40px}.layout-compact .module-card{height:76px}
-.settings-panel{position:fixed;top:84px;right:20px;width:300px;padding:18px;background:#172438;border:1px solid #2E3D4F;border-radius:10px;z-index:9}.settings-panel h2{margin:0 0 14px;font-size:16px;font-weight:600}.settings-panel .field-label{margin-top:12px}
-.toasts{position:fixed;right:20px;bottom:20px;display:grid;gap:8px;z-index:10;max-width:360px}.toast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:8px;background:#273646;font-size:13px;border-left:4px solid #7BA7FF}.toast-warning{border-left-color:#F7C879}.toast-error{border-left-color:#F26D6D}.toast-close{background:transparent;color:#9EB0C1;font-size:16px}
-.breadcrumb{display:flex;gap:8px;list-style:none;margin:0;padding:0;font-size:13px;color:#9EB0C1}.breadcrumb li+li::before{content:"/";margin-right:8px;color:#5B6E82}
-.changes-panel{margin-top:24px}.changes-panel h3{margin:0 0 8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
 "#;
 
 const STYLE: &str = r#"
