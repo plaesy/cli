@@ -54,7 +54,7 @@
     {
       "id": "spec-index-lists-task",
       "check": "Spec task index lists this task",
-      "run": "grep -q 'high_chore-produce-canonical-cross-incumbent-capability-inventory' .plaesy/spec/plaesy-agent-platform/spec.md",
+      "run": "grep -q 'high_chore-produce-canonical-cross-incumbent-capability-inventory' .plaesy/spec/plaesy-agent-platform/README.md",
       "expected": "pass",
       "status": "pending",
       "evidence": "doc"
