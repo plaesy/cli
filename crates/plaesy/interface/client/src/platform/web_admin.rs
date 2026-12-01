@@ -1,8 +1,9 @@
 //! Standalone admin onboarding surface. Deliberately does not collect passwords or tokens.
 use crate::adapter::http::web::{
-    authorized_json_mutation, tenancy_add_org_member_request,
+    authorized_json_get, authorized_json_mutation, decode_org_list, tenancy_add_org_member_request,
     tenancy_assign_workspace_role_request, tenancy_create_org_request,
     tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
+    tenancy_list_orgs_path, OrgSummary,
 };
 use dioxus::prelude::*;
 use serde_json::json;
@@ -76,6 +77,9 @@ fn AdminApp() -> Element {
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<String>);
     let mut error = use_signal(|| None::<String>);
+    // `None` means "not loaded". It is never filled with placeholder rows.
+    let mut orgs = use_signal(|| None::<Vec<OrgSummary>>);
+    let mut orgs_error = use_signal(|| None::<String>);
     rsx! {
         style { {STYLE} }
         div { class: "admin-shell",
@@ -107,9 +111,9 @@ fn AdminApp() -> Element {
                         p { "The server has authenticated, authorization-checked write routes for tenant creation, membership, workspace roles and project roles. Organization is the tenant boundary; hierarchy is organization → workspace → project." }
                     }
                     article { class: "card",
-                        span { class: "badge pending", "Read API missing" }
+                        span { class: "badge pending", "Partial read API" }
                         h3 { "Tenant overview" }
-                        p { "There are no authenticated list/detail endpoints for organizations, members, workspaces or projects, so a management screen cannot yet show real tenant state." }
+                        p { "The organization list is served by an authenticated read route. Members, workspaces and projects have no read endpoints yet, so their screens show no data." }
                     }
                     article { class: "card",
                         span { class: "badge pending", "API missing" }
@@ -123,6 +127,47 @@ fn AdminApp() -> Element {
                         li { "Configure standards-based OIDC authorization-code + PKCE and a secure app session; keep account creation at the IdP." }
                         li { "Expose local bootstrap readiness and one-time super-admin initialization; add authorized tenant read APIs." }
                         li { "Connect tenant, member, role and project workflows to live API data, then implement tenant-scoped tasks and session logout/revocation." }
+                    }
+                }
+                section { class: "admin-actions", h2 { "Organizations" }
+                    p { "Lists only the organizations this account may see, from the server. Without a signed-in session nothing is loaded." }
+                    button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
+                        let Some(config) = api else { orgs_error.set(Some("Admin API URL is not configured.".into())); return; };
+                        busy.set(true); orgs_error.set(None);
+                        spawn(async move {
+                            let path = tenancy_list_orgs_path();
+                            match authorized_json_get(config.base_url, path, token().as_deref().unwrap_or_default()).await {
+                                Ok(value) => match decode_org_list(&value) {
+                                    Ok(list) => orgs.set(Some(list)),
+                                    Err(problem) => orgs_error.set(Some(problem.to_string())),
+                                },
+                                Err(problem) => orgs_error.set(Some(problem.to_string())),
+                            }
+                            busy.set(false);
+                        });
+                    }, if busy() { "Loading…" } else { "Load organizations" } }
+                    if let Some(message) = orgs_error() {
+                        p { role: "alert", "{message}" }
+                    }
+                    match orgs() {
+                        None => rsx! { p { "Not loaded. Sign in to list organizations." } },
+                        Some(list) if list.is_empty() => rsx! { p { "No organizations are visible to this account." } },
+                        Some(list) => rsx! {
+                            ul { "aria-label": "Organizations",
+                                for org in list {
+                                    li { key: "{org.id}",
+                                        strong { "{org.id}" }
+                                        span { " · role: " }
+                                        span { { org.your_role.clone().unwrap_or_else(|| "super admin (not a member)".to_owned()) } }
+                                        ul {
+                                            for (feature, status) in org.features.iter() {
+                                                li { key: "{feature}", "{feature}: {status}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
                     }
                 }
                 section { class: "admin-actions", h2 { "Tenant administration" }

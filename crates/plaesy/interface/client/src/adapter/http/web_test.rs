@@ -1,11 +1,64 @@
 use super::web::{
-    decode_or_fallback, decode_validation_report, ensure_success_status,
+    decode_or_fallback, decode_org_list, decode_validation_report, ensure_success_status,
     tenancy_add_org_member_request, tenancy_assign_project_role_request,
     tenancy_assign_workspace_role_request, tenancy_bootstrap_request, tenancy_create_org_request,
     tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
-    validation_request_url, FetchError, ValidationOutcome, ValidationReport, ValidationSource,
+    tenancy_list_orgs_path, validation_request_url, FetchError, OrgSummary, ValidationOutcome,
+    ValidationReport, ValidationSource,
 };
 use serde_json::json;
+
+#[test]
+fn org_list_uses_the_read_route() {
+    assert_eq!(tenancy_list_orgs_path(), "/v1/tenancy/orgs");
+}
+
+#[test]
+fn org_list_decodes_roles_and_feature_statuses_from_server_shape() {
+    let value = json!([
+        {"id": "org-a", "your_role": "admin", "features": {"tasks": "active", "reports": "maintenance"}},
+        {"id": "org-b", "your_role": null, "features": {}}
+    ]);
+    assert_eq!(
+        decode_org_list(&value),
+        Ok(vec![
+            OrgSummary {
+                id: "org-a".to_owned(),
+                your_role: Some("admin".to_owned()),
+                features: vec![
+                    ("reports".to_owned(), "maintenance".to_owned()),
+                    ("tasks".to_owned(), "active".to_owned()),
+                ],
+            },
+            OrgSummary {
+                id: "org-b".to_owned(),
+                your_role: None,
+                features: vec![],
+            },
+        ])
+    );
+    assert_eq!(decode_org_list(&json!([])), Ok(vec![]));
+}
+
+#[test]
+fn org_list_rejects_any_unexpected_shape_instead_of_partial_data() {
+    let bad = [
+        json!({"id": "org-a"}),
+        json!([{"your_role": "admin", "features": {}}]),
+        json!([{"id": "", "your_role": null, "features": {}}]),
+        json!([{"id": "org-a", "your_role": "owner", "features": {}}]),
+        json!([{"id": "org-a", "features": {}}]),
+        json!([{"id": "org-a", "your_role": null, "features": {"tasks": "disabled"}}]),
+        json!([{"id": "org-a", "your_role": null, "features": ["tasks"]}]),
+        json!([{"id": "org-a", "your_role": null, "features": {}}, {"id": 7, "your_role": null, "features": {}}]),
+    ];
+    for value in bad {
+        assert!(
+            matches!(decode_org_list(&value), Err(FetchError::InvalidJson(_))),
+            "accepted malformed org list: {value}"
+        );
+    }
+}
 
 #[test]
 fn tenancy_requests_use_real_authorized_mutation_routes() {
