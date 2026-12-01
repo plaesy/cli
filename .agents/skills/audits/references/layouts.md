@@ -16,5 +16,5 @@
 - New files start from `ledger-skeleton.md` and `features-skeleton.md` in this folder. The skeletons are copies, not templates to keep in sync; edit the copy in the product folder.
 - `features/README.md` uses the table `ID | Fitur | Sumber | Kategori | Status di plaesy`.
 - Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests, with an evidence note), and `ada` (full behaviour covered by a test that has been read; the test is named in the evidence note). `ada` is in use: three rows, AOR-153 (agent-orchestrator), OPN-012 (openproject), and HRM-172 (hermes-agent).
-- Feature rules are in `features.md`. Gap-finding rules are in `gaps.md`. Method and coverage rules for Plaesy are in `plaesy.md` and `coverage.md`.
+- Feature rules are in `features.md`. Gap-finding rules are in `gaps.md`. Coverage counting and reporting rules are in `coverage.md`.
 - Language: the skill and its references are in English, and new audit documents are in English. Existing product `features/README.md` files stay in Indonesian unless asked to translate them.

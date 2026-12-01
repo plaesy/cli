@@ -41,7 +41,7 @@ Every `features/README.md` starts with these fields, in this order:
 ## Evidence notes
 
 - Every `sebagian` row and every `ada` row has a note below the table. The note names the Plaesy module path (`crates/...`), the test name, and the part of the behaviour that is not covered.
-- A keyword match in `crates/` is not evidence on its own (see `plaesy.md`).
+- A keyword match in the target project's code is not evidence on its own. It counts only when a module with tests covers the same behaviour.
 
 ## Detail files (`<product>/features/<feature>.md`)
 

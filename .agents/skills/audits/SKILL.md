@@ -53,7 +53,6 @@ Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and 
 - `references/features-skeleton.md`: starting copy for a product `features/README.md`.
 - `references/gaps.md`: rules for gap findings under `plaesy/gaps/`.
 - `references/gaps-skeleton.md`: starting copies for the gap README and the three finding files.
-- `references/plaesy.md`: how to check what Plaesy has, including identifier search, verdicts, and the TSV.
 - `references/coverage.md`: how to count and report coverage, per line and per category.
 - `references/revalidation.md`: when to recheck claims after a Plaesy revision changes, and how to record it.
 

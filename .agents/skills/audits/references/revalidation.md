@@ -23,8 +23,8 @@ Only the files in the second list need a line-level recheck. The rest need an id
 
 ## Steps
 
-1. **Record the new revision.** Write the full SHA in the header of every document that the check feeds (the README index, the TSV note, the product file). Do not overwrite the old SHA silently; keep it in a `Koreksi` entry with the date.
-2. **Rerun the identifier search** for every `belum` row in the TSV (`plaesy.md`, Step 2). An identifier can appear or disappear when code changes. Update `n_ditemukan`, `verdict_cek`, and `keterangan`. Keep `verdict_akhir` unchanged unless a test read supports a change.
+1. **Record the new revision.** Write the full SHA in the header of every document that the check feeds (the index, the check record, the product file). Do not overwrite the old SHA silently; keep it in a `Koreksi` entry with the date.
+2. **Rerun the identifier search** for every `belum` row in the check record. An identifier can appear or disappear when code changes. Update the hit count, the verdict, and the reason. Keep the final verdict unchanged unless a test read supports a change.
 3. **Recheck every `sebagian` and `ada` row.** For each row:
    - Confirm each cited path exists at the new revision.
    - Confirm each cited test function exists.

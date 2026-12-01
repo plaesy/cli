@@ -4,7 +4,7 @@ Coverage states how much of a product's feature list was checked, and how. A cov
 
 ## Two modes, reported separately
 
-**Per line.** Each row of the feature list was checked on its own. Use this mode when the row names identifiers that can be searched. The per-line TSV (see `plaesy.md`, Step 4) records each row.
+**Per line.** Each row of the feature list was checked on its own. Use this mode when the row names identifiers that can be searched. Keep one record per checked row, with its verdict and the reason for it.
 
 **Per category.** Rows were grouped by category, and the category was classified (in scope or out of scope) with its candidates recorded in the product file. Use this mode for rows that have no searchable identifier, or for categories outside Plaesy's domain.
 
