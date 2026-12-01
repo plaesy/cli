@@ -149,16 +149,24 @@ Contract + first runnable admin status slice and route builders implemented; aut
 - Not implemented: the token-endpoint HTTP adapter (`TokenEndpoint`), OIDC discovery, and the production wiring in `interface/cli/src/cli/server.rs` (which sets `bff: None`).
 - Sessions are in process memory. A restart or a second instance logs everyone out or fails to recognize sessions.
 
-### Values the owner must fill (all UNKNOWN today)
+### Values the owner must fill
 
-1. Issuer URL. `PLAESY_OIDC_ISSUER` is already used for API token checks. Confirm it is the same issuer.
-2. Client ID for the admin client (proposed name `PLAESY_OIDC_CLIENT_ID`). The ID token `aud` must equal it.
-3. Client secret for the confidential client (proposed `PLAESY_OIDC_CLIENT_SECRET`). Never logged or sent to the browser.
-4. Redirect URI, for example `https://<host>/auth/callback`. It must be registered at the identity provider.
-5. Authorization endpoint (proposed `PLAESY_OIDC_AUTHORIZATION_ENDPOINT`) and token endpoint, taken from the provider's discovery document.
+Hostname (final, from the orchestrator): the admin web UI and the API live on `plaesy.mahbubzulkarnain.com`. The API is under `/api` and the MCP endpoint under `/mcp`, on the same host. The UI and `/auth/*` are on this host too, so sign-in is same-origin.
+
+Keycloak realm: the server worker is still choosing it.
+
+1. Issuer URL: `https://auth.mahbubzulkarnain.com/realms/<realm>`. `<realm>` is **UNKNOWN** until the realm is confirmed. `PLAESY_OIDC_ISSUER` is already used for API token checks; it must be the same value.
+2. Client ID for the admin client (proposed `PLAESY_OIDC_CLIENT_ID`). **UNKNOWN.** The ID token `aud` must equal it.
+3. Client secret for the confidential client (proposed `PLAESY_OIDC_CLIENT_SECRET`). **UNKNOWN.** Never logged, never sent to the browser. Do not write it into the repo.
+4. Redirect URI, fixed by the orchestrator: `https://plaesy.mahbubzulkarnain.com/auth/callback`. It must be registered exactly at the Keycloak client. Redirect URIs are exact-match, so a trailing slash or other variation fails.
+5. Authorization endpoint (proposed `PLAESY_OIDC_AUTHORIZATION_ENDPOINT`), usually `https://auth.mahbubzulkarnain.com/realms/<realm>/protocol/openid-connect/auth`. The realm is **UNKNOWN**, so the value is too. The token endpoint comes from the discovery document (`.../.well-known/openid-configuration`) once the realm is set.
 6. Audience. `PLAESY_OIDC_AUDIENCE` is used for API access tokens. The BFF checks the ID token against the client ID, as OIDC requires. The owner should confirm this split.
 7. Session lifetime (`session_ttl`, at most 24 hours). No value is chosen yet.
-8. Same-origin hosting, for example a reverse proxy in front of the server, so the cookie is same-site.
+8. Same-origin hosting: the reverse proxy in front of the server serves `plaesy.mahbubzulkarnain.com`, so the `SameSite=Lax` cookie is same-site. The `Secure` attribute is set because the redirect URI is https.
+
+Open questions raised by the hostname (for the worker and the owner):
+- `/api` prefix: the routes in this repo are `/v1/tenancy/...`, `/auth/*` at the root. Either the proxy strips `/api` before forwarding, or the server must mount the routes under `/api`. Not decided.
+- The session cookie has `Path=/`, so the browser also sends it to `/mcp`. The CSRF guard only covers the tenancy routes. The MCP endpoint must not accept the session cookie as identity unless it gets the same check. Not decided.
 
 ## Validation rerun reminder
 
