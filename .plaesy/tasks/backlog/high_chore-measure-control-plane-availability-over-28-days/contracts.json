@@ -1,0 +1,29 @@
+{
+  "id": "high_chore-measure-control-plane-availability-over-28-days",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/backlog/high_chore-measure-control-plane-availability-over-28-days/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "probe-script-present",
+      "check": "Availability probe script exists",
+      "run": "test -s scripts/nfr/availability_probe.py",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "availability-report-present",
+      "check": "Availability report with window and denominator exists",
+      "run": "grep -q 40320 .plaesy/spec/plaesy-agent-platform/nfr-availability-28d.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    }
+  ]
+}

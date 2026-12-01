@@ -22,8 +22,9 @@ Without arguments, the command runs project-wide checks for constitution,
 project memory, Markdown, and task integrity. Checks that do not apply are
 reported as skipped with a reason. A `.md`, `.docx`, `.pptx`, or
 `.xlsx` file is routed to its matching validator. Use a named target when you
-need target-specific options. The `contracts` and `assumptions` targets are
-available explicitly and are not part of the default run.
+need target-specific options. The `assumptions` target is available explicitly
+and is not part of the default run. Task `contracts.json` files are checked by
+`plaesy tasks validate`, not by `validate`.
 
 Project discovery stops at the nearest Git repository boundary. A `.plaesy/`
 directory in a parent user profile or unrelated repository is not inherited by
@@ -31,7 +32,6 @@ a nested vault or checkout.
 
 | Target | Scope | What it checks |
 |---|---|---|
-| `contracts` | Repository | Loads and validates each task `contracts.json` |
 | `constitution` | Project | Checks the generated constitution against its template contract |
 | `memory` | Project | Checks `.plaesy/memory/` for external references and self-containment |
 | `markdown` | Project or selected paths | Built-in Markdown lint rules and accessibility checks |
@@ -46,7 +46,6 @@ a nested vault or checkout.
 ## Named targets
 
 ```text
-plaesy validate contracts
 plaesy validate constitution [path]
 plaesy validate memory
 plaesy validate markdown [paths...] [flags]

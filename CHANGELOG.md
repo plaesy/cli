@@ -128,6 +128,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Changed
 
+- `plaesy tasks validate` checks each task's format and completeness by default: `task.md` frontmatter, `issue.json` (including labels, dependencies, and cycles), and `contracts.json` structure (non-empty checklist, matching `id`, unique check ids). It is read-only and runs no checklist command. Running the checklists, recording results, and moving passing tasks to `review` now needs `--run`.
 - `plaesy relay ack` needs `--from <sender>`. Message IDs are now unique per sender instead of globally, so an acknowledgment must name the sender. The local database moves to the new key on open.
 - Canceling or failing a task closes its unfinished relay message as `gagal`, so it leaves the inbox and is no longer claimable. A claim skips messages whose task is canceled, failed, completed, or waiting for input. Acknowledging or releasing a message whose task is not `working` is refused with `TaskTransition`.
 
@@ -141,6 +142,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Removed
 
+- `plaesy validate contracts` is removed. It only read each task `contracts.json` and did not move any task. Use `plaesy tasks validate` to check task contracts.
 - Remove task-specific snapshot history and the `plaesy tasks history` / `restore` commands; Git tracks task versions. Move a retained task to the `archive` status instead of deleting it.
 - Remove the unused Spec-Kit commands and standalone Hermes Python plugin; Hermes can use the
   built-in JSON service or MCP integration.

@@ -9,7 +9,6 @@ use serde::Deserialize;
 
 use super::common::find_root;
 use super::CliResult;
-use crate::checklist;
 use crate::designlint;
 use crate::evals;
 use crate::mdlint;
@@ -19,11 +18,7 @@ use crate::validate::{self, ValidateError};
 const NO_RENDER_NOTICE: &str = "[INFO] Structure only: no rendering check was run, so layout and visual output are not verified.";
 
 /// The validation targets, in the order `--list` shows them.
-const TARGETS: [(&str, &str); 11] = [
-    (
-        "contracts",
-        "Check that every task contracts.json loads and is well formed",
-    ),
+const TARGETS: [(&str, &str); 10] = [
     ("constitution", "Validate a generated constitution"),
     (
         "memory",
@@ -116,8 +111,6 @@ pub enum ValidateCommand {
     },
     /// Run the instruction case files
     Evals,
-    /// Check that every task contracts.json loads and is well formed
-    Contracts,
 }
 
 #[derive(Debug, clap::Args)]
@@ -170,7 +163,6 @@ fn print_targets() {
         let scope = match name {
             "constitution" | "memory" | "markdown" | "links" | "assumptions" => "project-wide",
             "evals" => "repository",
-            "contracts" => "repository",
             _ => "needs a file",
         };
         println!("  {name:<14} {scope:<14} {short}");
@@ -373,7 +365,6 @@ fn run_target(command: &ValidateCommand) -> CliResult {
             strict,
         } => design_check(paths, evidence, *strict),
         ValidateCommand::Evals => evals_check(&root),
-        ValidateCommand::Contracts => contracts_check(&root),
     }
 }
 
@@ -831,53 +822,3 @@ fn evals_check(root: &Path) -> CliResult {
     println!("[OK] evals passed (static and fixture checks)");
     Ok(())
 }
-
-fn load_task_contract(
-    tasks_root: &crate::memory::fs_safety::DirHandle,
-    contract: &tasks::contracts::ContractRef,
-) -> Result<checklist::Checklist, checklist::ChecklistError> {
-    let task = tasks_root
-        .open_dir_beneath(&Path::new(contract.status.as_str()).join(&contract.task))
-        .map_err(|source| checklist::ChecklistError::Read {
-            path: contract.path.display().to_string(),
-            source,
-        })?;
-    checklist::load_from_handle(&task, tasks::CONTRACT_FILE)
-}
-
-fn contracts_check(root: &Path) -> CliResult {
-    let dir = tasks::tasks_dir(root);
-    if !dir.exists() {
-        println!("[SKIP] no .plaesy/tasks: nothing to check");
-        return Ok(());
-    }
-    let refs = tasks::contracts::list_contracts(&dir, "")?;
-    let tasks_root = crate::memory::fs_safety::DirHandle::open_nofollow(&dir)?;
-    let mut invalid = 0usize;
-    for c in &refs {
-        match load_task_contract(&tasks_root, c) {
-            Ok(list) => println!(
-                "[OK] {}/{}: {} check(s)",
-                c.spec,
-                c.task,
-                list.checklist.len()
-            ),
-            Err(e) => {
-                invalid += 1;
-                println!("[✗] {}/{}: {e}", c.spec, c.task);
-            }
-        }
-    }
-    println!(
-        "\n[INFO] {} contracts.json checked, {invalid} invalid",
-        refs.len()
-    );
-    if invalid > 0 {
-        return Err(format!("{invalid} contracts.json file(s) invalid").into());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[path = "validate_test.rs"]
-mod validate_test;
