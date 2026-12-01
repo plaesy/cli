@@ -135,7 +135,11 @@ Contract + first runnable admin status slice and route builders implemented; aut
 
 - Read-only `GET /v1/tenancy/orgs` (per-caller scope, no member lists) and its client decoder and org list on the admin page.
 - Fail-closed OIDC settings check (`PLAESY_ADMIN_OIDC_*`): missing, partial, or malformed settings show a specific state. A valid set still offers no sign-in; the code-flow, callback, and session are not implemented.
-- Read-only member, workspace, and project lists (`GET /v1/tenancy/orgs/{org}/members`, `.../orgs/{org}/workspaces`, `/v1/tenancy/workspaces/{ws}/projects`) are implemented with the proposed visibility rules above. Assumption, pending domain-owner confirmation: members are visible to super admins and tenant admins; an ordinary member sees only their own entry; workspaces and projects are visible to any tenant member. Detail routes and client UI for these lists are not implemented.
+- Read-only member, workspace, and project lists (`GET /v1/tenancy/orgs/{org}/members`, `.../orgs/{org}/workspaces`, `/v1/tenancy/workspaces/{ws}/projects`) are implemented. Member visibility follows the owner decision below. Workspaces and projects are visible to any member of the tenant; that part is still the proposal above, pending domain-owner confirmation. Detail routes are not implemented.
+
+## Owner decisions (revocable)
+
+- **2026-12-01, members visibility:** every member of an organization may see the full member list of that organization, and a super admin may see it too. Callers outside the organization get `404 unknown_scope`, the same as for a missing organization. This decision is revocable: the owner may narrow or revoke it. A change must update `Tenancy::org_members_visible_to`, the HTTP route, and its tests together.
 - Token source for browser sign-in is not decided (options and a recommendation are in the report).
 
 ## Validation rerun reminder
