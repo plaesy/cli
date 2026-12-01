@@ -2,13 +2,13 @@
 
 Capability audits of incumbent products. They are discovery evidence, not parity claims, approved scope, or implementation tasks. Each product folder under `audits/` holds a capability ledger (`README.md`) and a feature inventory (`features/README.md`). Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests), `ada` (full; none recorded yet).
 
-Counts below are feature rows in each inventory and rows marked `sebagian`. Rows are not yet verified as ada.
+Counts below are raw feature rows in each inventory and raw rows marked `sebagian`. The `ada` rows (AOR-153 and OPN-012) are verified against tests; see the gap analysis for the checked counts.
 
 ## Products
 
 | Product | Ledger | Feature inventory | Features | `sebagian` | Note |
 |---|---|---|---|---|---|
-| Agent Orchestrator | — | [features](audits/agent-orchestrator/features/README.md) | 191 | 0 | No ledger yet |
+| Agent Orchestrator | — | [features](audits/agent-orchestrator/features/README.md) | 191 | 51 | No ledger yet; harness rows (41) only partly supported, see gaps |
 | Craft Anything | [README](audits/craft-anything/README.md) | [features](audits/craft-anything/features/README.md) | 442 | 9 | |
 | DeckCraft | [README](audits/deckcraft/README.md) | [features](audits/deckcraft/features/README.md) | 366 | 1 | |
 | DeepSeek Harness | [README](audits/deepseek-harness/README.md) | [features](audits/deepseek-harness/features/README.md) | 153 | 5 | |
@@ -20,8 +20,12 @@ Counts below are feature rows in each inventory and rows marked `sebagian`. Rows
 | OpenBot | — | [features](audits/openbot/features/README.md) | 270 | 10 | No ledger yet |
 | OpenProject | [README](audits/openproject/README.md) | [features](audits/openproject/features/README.md) | 366 | 18 | |
 | Orca | [README](audits/orca/README.md) | [features](audits/orca/features/README.md) | 451 | 14 | |
-| Paperclip | [README](audits/paperclip/README.md) | [features](audits/paperclip/features/README.md) | 265 | 15 | |
+| Paperclip | [README](audits/paperclip/README.md) | [features](audits/paperclip/features/README.md) | 250 | 15 | 265 rows in the file; 15 evidence rows duplicate IDs |
 | WordCraft | [README](audits/wordcraft/README.md) | [features](audits/wordcraft/features/README.md) | 488 | 1 | |
+
+## Gap analysis Plaesy
+
+- [Gap analysis Plaesy terhadap 14 produk](audits/plaesy/gaps/README.md): status yang sudah diverifikasi ke `crates/`, kategori `belum`, dan keputusan untuk pemilik. Revisi Plaesy `aa54a183`.
 
 ## Cross-product analysis
 
