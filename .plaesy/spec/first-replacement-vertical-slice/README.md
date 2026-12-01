@@ -114,7 +114,13 @@ The cohort, success outcome, incumbent baseline, availability/latency/recovery N
 - Exact cutover and rollback authorization after the delegated two-week parallel run. Owner approval is required before incumbent shutdown, irreversible migration, or cutover.
 - Exact DeepSeek Harness and Orca identity/version if those comparisons are in scope; delegated targets are recorded in `docs/platform/decisions.md` and remain revocable by observed evidence.
 
-## 10. Run control: project roles, run owner, CLI (owner decision, 2026-12-01)
+## 11. Exit criteria for this draft
+
+- Owner approves this draft, or requests changes.
+- Every VS scenario has a focused test name prefix that exists in code before the scenario is marked passed.
+- No implementation starts until section 9 is applied.
+
+## 12. Run control: project roles, run owner, CLI (owner decision, 2026-12-01)
 
 Owner decision (orchestrator, cli-152): run-control grants are project roles, not tool strings. Revises section 6 for start and cancel. Cross-project access stays denied with no exception (threat T1).
 
@@ -166,8 +172,3 @@ Every command appends its decision (allowed or denied, with reason) to `audit.lo
 - The tool request path (FTR-AUTHZ-001) is still not wired: there is no tool dispatch surface in the binary.
 - No command inspects runs. Output is the run id and its state line.
 
-## 11. Exit criteria for this draft
-
-- Owner approves this draft, or requests changes.
-- Every VS scenario has a focused test name prefix that exists in code before the scenario is marked passed.
-- No implementation starts until section 9 is applied.
