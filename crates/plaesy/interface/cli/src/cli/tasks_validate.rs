@@ -5,7 +5,7 @@ use std::path::Path;
 
 use chrono::Utc;
 
-use super::common::{find_root, run_bash};
+use super::common::run_bash;
 use super::CliResult;
 use crate::checklist::{self, CommandOutput};
 use crate::loop_run::receipt;
@@ -38,8 +38,9 @@ pub fn run(args: &Args, spec_flag: &str) -> CliResult {
         running_binary.display()
     );
     warn_if_path_binary_differs(&running_binary);
-    let root = find_root()?;
-    let tasks_dir = tasks::tasks_dir(&root);
+    let loc = super::common::tasks_location()?;
+    let root = loc.repo_root;
+    let tasks_dir = loc.tasks_dir;
     let refs = tasks::contracts::list_contracts(&tasks_dir, spec_flag)?;
 
     let mut checked = 0usize;

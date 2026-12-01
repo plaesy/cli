@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use plaesy_common::export::{self, Format, RunRow, TaskRow};
 
-use super::common::find_root;
 use super::CliResult;
 use crate::delegate::usage;
 use crate::tasks::issue::Issue;
@@ -29,14 +28,14 @@ pub struct Args {
 /// Renders the requested export and writes it to stdout or `--out`.
 pub fn run(args: &Args) -> CliResult {
     let format: Format = args.format.parse()?;
-    let root = find_root()?;
+    let loc = super::common::tasks_location()?;
     let text = match args.what.as_str() {
         "tasks" => {
-            let rows = task_rows(&tasks::tasks_dir(&root))?;
+            let rows = task_rows(&loc.tasks_dir)?;
             export::render_tasks(&rows, format)
         }
         "runs" => {
-            let rows = run_rows(&root.join(".plaesy").join("analysis"))?;
+            let rows = run_rows(&loc.data_root.join(".plaesy").join("analysis"))?;
             export::render_runs(&rows, format)
         }
         other => return Err(format!("unknown export {other:?} (use tasks or runs)").into()),
