@@ -24,6 +24,22 @@ fn identity_policy_denies_tool_without_grant_and_audits_it() {
 }
 
 #[test]
+fn identity_policy_granted_tool_is_allowed_and_audited() {
+    let (mut store, id) = setup();
+    let mut log = AuditLog::new();
+    store.grant(&id, "shell").unwrap();
+    let action = Action::ToolRequest {
+        tool: "shell".into(),
+    };
+    let result = check(&store, &mut log, &id, &ProjectId::new("project-a"), &action);
+    assert_eq!(result, Ok(()));
+    assert_eq!(log.events().len(), 1);
+    assert!(log.events()[0].allowed);
+    assert_eq!(log.events()[0].reason, None);
+    assert_eq!(log.events()[0].action, "tool:shell");
+}
+
+#[test]
 fn identity_policy_revoked_grant_is_denied_on_next_action() {
     let (mut store, id) = setup();
     let mut log = AuditLog::new();

@@ -5406,6 +5406,7 @@ dependencies = [
 name = "plaesy-adapter-runstore"
 version = "0.0.1"
 dependencies = [
+ "plaesy-domain-identity",
  "plaesy-domain-workflow",
  "sha2 0.10.9",
  "tempfile",
