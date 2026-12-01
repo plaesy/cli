@@ -100,6 +100,11 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
         let display = safe_path(rel);
         let text = fs::read_to_string(&file)?;
         let ext = file.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let file_name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        let is_mcp_config = matches!(file_name, ".mcp.json" | "mcp.json");
         if ext == "json" && serde_json::from_str::<serde_json::Value>(&text).is_err()
             || ext == "jsonc" && jsonc_to_json(&text).is_err()
         {
@@ -221,6 +226,18 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     path: display.clone(),
                     line: idx + 1,
                     message: "MCP/server endpoint uses plaintext HTTP",
+                });
+            }
+            if is_mcp_config
+                && (lower.contains("url") || lower.contains("endpoint"))
+                && (lower.contains("https://") || lower.contains("http://"))
+            {
+                findings.push(Finding {
+                    severity: "medium",
+                    rule_id: "MCP003",
+                    path: display.clone(),
+                    line: idx + 1,
+                    message: "remote MCP HTTP(S) endpoint configured; review and explicitly consent before network access",
                 });
             }
         }
