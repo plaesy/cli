@@ -1,6 +1,6 @@
 # Ledger skeleton (`<product>/README.md`)
 
-Copy this into `.plaesy/audits/<product>/README.md` and fill every section. Delete a placeholder only when the section truly does not apply, and say so in that section. Keep the file in English.
+Copy this into `<audit-root>/<product>/README.md` and fill every section. Delete a placeholder only when the section truly does not apply, and say so in that section. Keep the file in English.
 
 ```markdown
 # <Product> capability ledger
@@ -22,15 +22,15 @@ Copy this into `.plaesy/audits/<product>/README.md` and fill every section. Dele
 
 ## Leaf capabilities
 
-| Stable ID | Observable leaf | Evidence and state | Preconditions and outcome | Plaesy crosswalk and disposition |
+| Stable ID | Observable leaf | Evidence and state | Preconditions and outcome | Subject crosswalk and disposition |
 |---|---|---|---|---|
-| `<PREFIX>-<AREA>-<NNN>` | <one behaviour the product exposes> | <permalink>; <label> | <what must be true; what the product does on success, failure, and recovery> | <RP or backlog row, or `UNKNOWN`>; <disposition> |
+| `<PREFIX>-<AREA>-<NNN>` | <one behaviour the product exposes> | <permalink>; <label> | <what must be true; what the product does on success, failure, and recovery> | <task or backlog record of the subject, or `UNKNOWN`>; <disposition> |
 
-## Plaesy crosswalk and disposition
+## Subject crosswalk and disposition
 
-- Map each leaf to an existing RP or backlog row. Do not create tasks from this audit.
+- Map each leaf to an existing task or backlog record of the subject, if one exists. Do not create tasks from this audit.
 - Status vocabulary: `belum` (no matching code with tests), `sebagian` (matching code and tests cover part of the behaviour; name the module and test), `ada` (full behaviour covered; verified only).
-- Name the `crates/` modules checked and say why a keyword match does or does not count.
+- Name the subject's source modules checked and say why a keyword match does or does not count.
 
 ## Unknowns and decisions required
 

@@ -1,20 +1,22 @@
 # Layout
 
 ```text
-.plaesy/audits.md        index of all audits (beside the folder, not inside it)
-.plaesy/audits/
+<audit-root>.md          index of all audits (beside the folder, not inside it)
+<audit-root>/
   <product>/
-    README.md            capability ledger: identity, evidence boundary, leaves, Plaesy crosswalk
+    README.md            capability ledger: identity, evidence boundary, leaves, subject crosswalk
     features/
-      README.md          feature inventory: one row per testable behavior, with Plaesy status
+      README.md          feature inventory: one row per testable behavior, with status against the subject
       <feature>.md       optional detail file for one feature
+  <subject>/gaps/        the subject's own findings: README.md index, bugs.md, missing-features.md, ux.md (see gaps.md)
   cross-product/         analysis across products, not tied to one product
-  plaesy/gaps/           Plaesy's own findings: README.md index, bugs.md, missing-features.md, ux.md (see gaps.md)
 ```
+
+Example: in the repository where this skill was first used, `<audit-root>` is `.plaesy/audits` and `<subject>` is `plaesy`.
 
 - A product folder may hold only one of the two main files when that is all the audit has so far. Ledger-only and inventory-only products are both valid.
 - New files start from `ledger-skeleton.md` and `features-skeleton.md` in this folder. The skeletons are copies, not templates to keep in sync; edit the copy in the product folder.
-- `features/README.md` uses the table `ID | Fitur | Sumber | Kategori | Status di plaesy`.
-- Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests, with an evidence note), and `ada` (full behaviour covered by a test that has been read; the test is named in the evidence note). `ada` is in use: three rows, AOR-153 (agent-orchestrator), OPN-012 (openproject), and HRM-172 (hermes-agent).
+- `features/README.md` uses the table `ID | Fitur | Sumber | Kategori | Status di <subject>`.
+- Status values: `belum` (no matching code with tests), `sebagian` (partial code with tests, with an evidence note), and `ada` (full behavior covered by a test that has been read; the test is named in the evidence note).
 - Feature rules are in `features.md`. Gap-finding rules are in `gaps.md`. Coverage counting and reporting rules are in `coverage.md`.
-- Language: the skill and its references are in English, and new audit documents are in English. Existing product `features/README.md` files stay in Indonesian unless asked to translate them.
+- Language: the skill and its references are in English, and new audit documents are in English. Existing feature files and gap files keep the language they have until the owner asks for a translation.

@@ -1,23 +1,23 @@
-# Gap skeleton (`plaesy/gaps/`)
+# Gap skeleton (`<subject>/gaps/`)
 
-Copy these templates into `.plaesy/audits/plaesy/gaps/` and fill every section. The rules are in `gaps.md`. Column names are fixed. Keep them exactly as written, because the tables are read by name.
+Copy these templates into `<audit-root>/<subject>/gaps/` and fill every section. The rules are in `gaps.md`. Column names are fixed. Keep them exactly as written, because the tables are read by name.
 
 Four files are needed: `README.md` (the index) and one file for each finding type: `bugs.md` (BUG), `missing-features.md` (FTR), and `ux.md` (UX).
 
 ## 1. `README.md`
 
 ````markdown
-# Gap analysis: Plaesy against audited products
+# Gap analysis: <subject> against audited products
 
 **Source:** <inventory and ledger files read, with counts>.
-**Plaesy revision:** `<full 40-character sha>` (the HEAD when the analysis was made).
+**<Subject> revision:** `<full 40-character sha>` (the HEAD when the analysis was made).
 **Date:** <YYYY-MM-DD>.
 **Status used:** `belum`, `sebagian`, `ada`, as defined in the audits skill.
 
 ## Scope
 
-- <what this gap analysis covers: Plaesy's capabilities against each product, and Plaesy's own findings>.
-- <what it does not cover, and why (for example, areas outside Plaesy's domain)>.
+- <what this gap analysis covers: the subject's capabilities against each product, and the subject's own findings>.
+- <what it does not cover, and why (for example, areas outside the subject's domain)>.
 - Not a parity claim, not approved scope, not an implementation task.
 
 ## Evidence boundary
@@ -42,7 +42,11 @@ Each gap row has a severity from 0 to 4. The value is computed from impact and f
 
 If two assessors disagree, use the higher value unless a strong reason is written in the row.
 
-## Findings in Plaesy
+## Module areas
+
+The areas used in `<KIND>-<AREA>-NNN` IDs: <list the subject's module areas here>.
+
+## Findings in <subject>
 
 - [`bugs.md`](bugs.md) (BUG): <count> violations, <count> observations.
 - [`missing-features.md`](missing-features.md) (FTR): <count> violations, <count> observations.
@@ -58,7 +62,7 @@ Old IDs are listed here and are never used again.
 
 ## Revision history
 
-- <date>: <what changed, and the old and new Plaesy revision>.
+- <date>: <what changed, and the old and new subject revision>.
 ````
 
 ## 2. `bugs.md`, `missing-features.md`, `ux.md`
@@ -72,7 +76,7 @@ Use the same layout for all three. Change only the title and the kind of finding
 
 **Revision reviewed:** `<full 40-character sha>`. **Date:** <YYYY-MM-DD>.
 
-**ID.** `<KIND>-<AREA>-NNN`. NNN is three digits, starting at 001 for each area. An ID is never reused. AREA is one of the Plaesy module areas: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+**ID.** `<KIND>-<AREA>-NNN`. NNN is three digits, starting at 001 for each area. An ID is never reused. AREA is one of the module areas listed in `README.md`.
 
 **Violations and observations.** Every table row breaks a named principle, contract, or rule. A finding that breaks nothing is an observation and goes under the Observations heading, not in the table.
 

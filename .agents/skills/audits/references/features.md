@@ -1,6 +1,8 @@
 # Feature inventory rules (`<product>/features/README.md` and detail files)
 
-A feature inventory is the index of one product's testable behaviours, with each behaviour's Plaesy status. Start a new file from `features-skeleton.md`. Keep the column names listed below exactly as they are, because existing files and tools read them.
+A feature inventory is the index of one product's testable behaviors, with each behavior's status against the subject project. Start a new file from `features-skeleton.md`. Keep the column names listed below exactly as they are, because existing files and tools read them.
+
+In the column names, `<subject>` is the subject's folder name. In this repository the column reads `Status di plaesy`.
 
 ## Header
 
@@ -15,15 +17,15 @@ Every `features/README.md` starts with these fields, in this order:
 
 ## Table
 
-- Columns, in this order: `ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di plaesy`.
-- One row per testable behaviour. Split a row when it describes two behaviours. Merge rows that describe the same behaviour.
-- The Fitur cell states an observable behaviour (input, action, and result), not a feature name.
+- Columns, in this order: `ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di <subject>`.
+- One row per testable behavior. Split a row when it describes two behaviors. Merge rows that describe the same behavior.
+- The Fitur cell states an observable behavior (input, action, and result), not a feature name.
 - The Kategori cell is a short domain label that the product uses or that the ledger defines.
 
 ## IDs
 
 - The ID is `<PREFIX>-<NNN>`. `<PREFIX>` is a three-letter product code (for example `CRA`, `FGC`, `DCK`, `ORC`, `AOR`, `HLD`, `HRM`, `DSH`), and `<NNN>` is three digits.
-- Numbers start at 001 for each product and increase. The number is never reused, even when a row is removed. A removed row keeps its number and is noted in the Catatan section.
+- Numbers start at 001 for each product and increase. The number is never reused, even when a row is removed. A removed row keeps its number and is noted in the Notes section.
 - The product code is recorded in the ledger (`<product>/README.md`). Do not invent a new code for an existing product.
 
 ## Sumber (source)
@@ -32,16 +34,16 @@ Every `features/README.md` starts with these fields, in this order:
 - Do not cite a branch name or a bare file name.
 - Prefix the cell with the label that the claim reached (`documented`, `source-reviewed`, `test-read`, `test-executed`, or `runtime-verified`). Use `UNKNOWN` when the claim is not verified.
 
-## Status (`Status di plaesy`)
+## Status (`Status di <subject>`)
 
-- `belum`: no code with a matching test covers the behaviour.
-- `sebagian`: matching code and tests cover part of the behaviour. Name the module and the test in the evidence note under the table.
-- `ada`: the full behaviour is covered by a test. Use it only after reading the test and confirming it covers the whole behaviour. Name the test in the evidence note.
+- `belum`: no code with a matching test covers the behavior.
+- `sebagian`: matching code and tests cover part of the behavior. Name the module and the test in the evidence note under the table.
+- `ada`: the full behavior is covered by a test. Use it only after reading the test and confirming it covers the whole behavior. Name the test in the evidence note.
 
 ## Evidence notes
 
-- Every `sebagian` row and every `ada` row has a note below the table. The note names the Plaesy module path (`crates/...`), the test name, and the part of the behaviour that is not covered.
-- A keyword match in the target project's code is not evidence on its own. It counts only when a module with tests covers the same behaviour.
+- Every `sebagian` row and every `ada` row has a note below the table. The note names the subject's module path (under `<source>`), the test name, and the part of the behavior that is not covered.
+- A keyword match in the subject's source is not evidence on its own. It counts only when a module with tests covers the same behavior.
 
 ## Detail files (`<product>/features/<feature>.md`)
 
@@ -49,7 +51,7 @@ Create a detail file only when one feature needs more space than a table row can
 
 - The file name is the feature in kebab-case, without the product prefix.
 - The file starts with the same pinned commit and the feature's ID.
-- It lists each behaviour as its own numbered item, with the same evidence labels and permalinks as the table.
+- It lists each behavior as its own numbered item, with the same evidence labels and permalinks as the table.
 - The table row links to the detail file in the Sumber or Catatan cell. The row keeps the status.
 
 ## Before finishing

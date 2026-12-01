@@ -1,6 +1,6 @@
 # Feature inventory skeleton (`<product>/features/README.md`)
 
-Copy this into `.plaesy/audits/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written, because existing files use them.
+Copy this into `<audit-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written, because existing files use them. Replace `<subject>` in the last column with the subject's folder name.
 
 ```markdown
 # <Product>: feature inventory
@@ -13,19 +13,19 @@ Copy this into `.plaesy/audits/<product>/features/README.md` and fill every sect
 
 **Status meanings:**
 
-- `belum`: no code with a matching test covers the behaviour.
-- `sebagian`: matching code and tests cover part of the behaviour; the evidence note below the table names the module and the test.
-- `ada`: the full behaviour is covered by a test; use only after the test is read and confirmed.
+- `belum`: no code with a matching test covers the behavior.
+- `sebagian`: matching code and tests cover part of the behavior; the evidence note below the table names the module and the test.
+- `ada`: the full behavior is covered by a test; use only after the test is read and confirmed.
 
 ID prefix: `<PREFIX>`, three digits. IDs are never reused.
 
-| ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di plaesy |
+| ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di <subject> |
 |---|---|---|---|---|
-| <PREFIX>-001 | <one testable behaviour: input, action, result> | <label>: <permalink to the pinned commit> | <category> | belum |
+| <PREFIX>-001 | <one testable behavior: input, action, result> | <label>: <permalink to the pinned commit> | <category> | belum |
 
 ## Evidence notes for `sebagian` and `ada`
 
-- **<PREFIX>-001**: module `crates/<path>` and test `<test name>` cover <part of the behaviour>. Not covered: <...>.
+- **<PREFIX>-001**: module `<source>/<path>` and test `<test name>` cover <part of the behavior>. Not covered: <...>.
 
 ## Notes
 
