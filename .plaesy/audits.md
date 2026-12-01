@@ -13,6 +13,7 @@ Counts below are feature rows in each inventory and rows marked `sebagian`. Rows
 | DeckCraft | [README](audits/deckcraft/README.md) | [features](audits/deckcraft/features/README.md) | 366 | 1 | |
 | DeepSeek Harness | [README](audits/deepseek-harness/README.md) | [features](audits/deepseek-harness/features/README.md) | 153 | 5 | |
 | FigCraft | [README](audits/figcraft/README.md) | [features](audits/figcraft/features/README.md) | 239 | 6 | |
+| Headroom | [README](audits/headroom/README.md) | [features](audits/headroom/features/README.md) | 48 | 5 | |
 | Herald OS | [README](audits/herald-os/README.md) | [features](audits/herald-os/features/README.md) | 402 | 8 | |
 | Hermes Agent | [README](audits/hermes-agent/README.md) | [features](audits/hermes-agent/features/README.md) | 608 | 30 | |
 | Nimbalyst | [README](audits/nimbalyst/README.md) | [features](audits/nimbalyst/features/README.md) | 661 | 26 | |
