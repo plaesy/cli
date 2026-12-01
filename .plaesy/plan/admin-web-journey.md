@@ -151,6 +151,8 @@ Contract + first runnable admin status slice and route builders implemented; aut
   - The API and the MCP endpoint must reject cookie authentication. They accept only `Authorization: Bearer` tokens.
   - Redirect URI unchanged: `https://plaesy.mahbubzulkarnain.com/auth/callback`.
 
+- **2026-12-02, in-process API proxy (owner decision, revocable).** For now the BFF forwards `/bff/api/*` to the API router in the same process, not over the network. The forwarded requests carry the session's access token as the bearer, and only an allowlist of tenancy routes is forwarded. No DNS record, Caddy route, or server setting is added for `api.plaesy.mahbubzulkarnain.com` yet. That host is still reserved for bearer-only external clients, and the in-process proxy stays. This decision is revocable: a later owner decision may move the proxy to HTTP against `api.`. The move needs a server setting and an explicit owner decision at that time, and the allowlist and CSRF rules move with it.
+
 ## BFF framework status (not enabled)
 
 - Implemented in `interface/http/src/bff.rs`, with tests against a fake issuer and test keys (`bff_test.rs`). These tests do not show that a real login works.
@@ -161,7 +163,7 @@ Contract + first runnable admin status slice and route builders implemented; aut
   - API routes accept only `Authorization: Bearer`. A cookie alone gets `401` with `WWW-Authenticate` (`tenancy.rs` `actor()`, commit `390e7f2a`). The CSRF guard wraps only the BFF routes. `/auth/logout` still needs the `X-Plaesy-Csrf` header.
   - The MCP endpoint is not in this crate; no cookie is read in any other crate, so there was nothing to remove there.
 - **Still open, not decided by the owner:**
-  - Token forwarding: the BFF must forward requests to the API. Nothing implements that yet. Which token is forwarded (an access token with audience `plaesy-api`, which needs a Keycloak audience mapping) is not decided.
+  - Token forwarding: implemented in-process (see the 2026-12-02 in-process proxy decision). The session's access token is the bearer. Still open: whether the Keycloak access token carries audience `plaesy-api` (needs an audience mapping), since the API rejects tokens with another audience.
   - Host separation: nothing stops the BFF routes from being reached on the `api.` or `mcp.` hosts. Whether the deployment must refuse `/auth/*` on those hosts is not decided.
 
 ### Values the owner must fill
