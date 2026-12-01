@@ -63,8 +63,10 @@ All 57 active task folders under `.plaesy/tasks/` are indexed below: 56 in the b
 - `high_chore-establish-local-hardware-capacity-baseline`
 - `high_chore-establish-rust-security-and-release-quality-gates`
 - `high_chore-implement-source-specific-migration-and-reconciliation-for-selected-workflow`
+- `high_chore-measure-control-plane-availability-over-28-days`
 - `high_chore-owner-decisions-for-first-replacement-slice`
 - `high_chore-produce-canonical-cross-incumbent-capability-inventory`
+- `high_chore-qualify-nfr-on-target-deployment-profile`
 - `high_chore-recover-and-compare-incumbent-research`
 - `high_chore-specify-data-portability-and-source-migration-contracts`
 - `high_chore-specify-identity-tenancy-threat-model-and-authorization-contracts`

@@ -1,9 +1,10 @@
 # NFR dan threshold benchmark: plaesy-agent-platform
 
-Status: draft, bukti pengembangan saja. Dokumen ini mendefinisikan NFR yang dapat diukur dan protokol pengukurannya. Hasil yang diamati hanya dicantumkan jika benar-benar diukur; sisanya berstatus `NOT MEASURED` atau `UNKNOWN`.
+Status: draft. Hasil yang diamati di mesin pengembangan sudah tercatat (bagian 6). Hasil itu bukan kualifikasi target deployment. Semua SLO yang belum diukur ditandai `NOT MEASURED`, dan tidak ada klaim SLO terpenuhi.
 
 Task: `high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds`.
 Spec induk: [README.md](README.md) (requirement R3, R10, R11, R13).
+Task lanjutan: `high_chore-measure-control-plane-availability-over-28-days`, `high_chore-qualify-nfr-on-target-deployment-profile`.
 
 ## 1. Sumber dan status delegasi
 
@@ -15,131 +16,173 @@ Task merujuk ke `docs/platform/decisions.md`, tetapi file itu tidak ada lagi di 
 
 Semua threshold di bawah berstatus **Delegated, revocable**. Ini bukan persetujuan pemilik, dan pemilik dapat mengubahnya kapan saja. Keputusan `Owner revokes or changes NFR` membuka kembali pekerjaan terkait.
 
-## 2. Threshold yang diukur
+## 2. Threshold dan status
 
-| ID | Metrik | Threshold (delegated, revocable) | Jendela dan penyebut | Status hasil |
-| --- | --- | --- | --- | --- |
-| NFR-A1 | Ketersediaan control plane | ≥ 99,9% | 28 hari, penyebut = 40.320 jendela probe 1 menit | NOT MEASURED |
-| NFR-L1 | Latensi baca | p95 < 200 ms | Per run benchmark, penyebut = jumlah request baca sukses dan gagal dalam run | NOT MEASURED |
-| NFR-L2 | SLI berbasis hitungan ambang (untuk error budget latensi) | ≥ 95% request baca < 200 ms | Penyebut = semua request baca dalam jendela 28 hari | NOT MEASURED |
-| NFR-R1 | RPO run-state | ≤ 1 jam | Selisip waktu commit durable terakhir dan titik pemulihan | NOT MEASURED |
-| NFR-R2 | RTO run-state | ≤ 4 jam | Dari kegagalan yang dideklarasikan sampai state pulih terverifikasi | NOT MEASURED |
-| NFR-R3 | Restore drill | Sekali per bulan kalender, pada data disposable | Catatan tanggal, durasi, dan hasil pembandingan checksum | NOT MEASURED |
-| NFR-D1 | Retensi run-log dan evidence | 30 hari | Kebijakan retensi, bukan metrik runtime | Delegated, belum diimplementasi |
+| ID | Metrik | Threshold (delegated, revocable) | Status |
+| --- | --- | --- | --- |
+| NFR-A1 | Ketersediaan control plane, 28 hari, penyebut 40.320 jendela probe 1 menit | ≥ 99,9% | NOT MEASURED. Task `high_chore-measure-control-plane-availability-over-28-days`. |
+| NFR-L1 | Latensi baca p95 | < 200 ms | Diamati di mesin pengembangan: p95 0,98–2,35 ms (bagian 6.1). Belum diukur di target. |
+| NFR-L2 | SLI ambang: request baca < 200 ms, jendela 28 hari | ≥ 95% | Sampel mesin pengembangan 100% < 200 ms. SLI 28 hari NOT MEASURED. |
+| NFR-R1 | RPO run-state | ≤ 1 jam | Drill library: kehilangan = 500 record setelah backup (bagian 6.2). RPO operasional NOT MEASURED, karena jadwal backup belum ada. |
+| NFR-R2 | RTO run-state | ≤ 4 jam | Komponen library 19 ms untuk 2.000 record (bagian 6.2). RTO operasional NOT MEASURED. |
+| NFR-R3 | Restore drill | Sekali per bulan kalender, data disposable | Dijalankan sekali sebagai drill library (bagian 6.2). Jadwal bulanan belum ada. Task `high_chore-qualify-nfr-on-target-deployment-profile` untuk target. |
+| NFR-D1 | Retensi run-log dan evidence | 30 hari | Kebijakan, bukan metrik runtime. Delegated, belum diimplementasi. |
 
 Angka turunan:
 
 - Jendela 28 hari = 28 × 1.440 = 40.320 menit.
 - Anggaran downtime untuk 99,9% = 0,1% × 40.320 = 40,32 menit (sekitar 40 menit 19 detik). Dengan probe 1 per menit, paling banyak 40 probe gagal dari 40.320.
-- SLI latensi berbasis hitungan: request baca "baik" bila latensinya < 200 ms. Anggaran error latensi = 5% request. p95 < 200 ms dan NFL-L2 harus lulus bersamaan; keduanya dilaporkan, tidak saling menggantikan.
+- SLI latensi berbasis hitungan: request baca "baik" bila latensinya < 200 ms. Anggaran error latensi = 5% request. NFR-L1 dan NFR-L2 dilaporkan terpisah.
 
-## 3. Definisi dan protokol pengukuran
+## 3. Protokol pengukuran dan perintah yang dipakai
 
-### NFR-A1 availability
+Semua perintah dijalankan dari root checkout ini. Database uji berada di folder sementara, bukan di repo.
 
-- Probe: satu request health ke endpoint control plane setiap 60 detik selama 28 hari, dari host yang sama dengan operator. Endpoint health belum dipilih; `UNKNOWN` sampai spec interface control plane ditetapkan.
-- Probe sukses = status 2xx dalam timeout 5 detik.
-- Jendela dihitung per kalender UTC atau per 28 hari bergulir, dan jenisnya dicatat di laporan.
-- Probe yang gagal karena jaringan operator juga dihitung sebagai downtime. Dari sisi klien ini tidak bisa dibedakan dari downtime server, sehingga dicatat sebagai batas pengukuran.
-
-### NFR-L1 / NFR-L2 latensi baca
-
-- Gunakan workload sintetis (bagian 4) dengan data disposable. Jangan memakai data produksi.
-- Ukur dari klien yang sama, dengan waktu wall-clock per request.
-- Dua kondisi, dilaporkan terpisah:
-  - warm: setelah pemanasan 100 request, tanpa restart proses;
-  - cold: setelah restart proses server, request pertama dicatat.
-- Minimal 3 run warm, masing-masing ≥ 1.000 sampel. Run cold minimal 3 kali.
-- Persentil dihitung dengan mengurutkan sampel dan mengambil nilai pada indeks `ceil(0,95 × N)`.
-- Laporkan p50, p95, p99, min, max, dan rentang p95 antar-run.
-
-Template perintah (BELUM DIJALANKAN; endpoint dan token diisi saat eksekusi):
+### 3.1 Server uji
 
 ```bash
-# Git Bash. $BASE_URL dan $READ_PATH diisi saat eksekusi, bukan ditulis di repo.
-N=1000
-for i in $(seq 1 $N); do
-  curl -s -o /dev/null -w '%{http_code} %{time_total}\n' "$BASE_URL$READ_PATH"
-done > samples-run1.txt
-awk '$1 ~ /^2/ {print $2*1000}' samples-run1.txt | sort -n > latencies-ms.txt
-idx=$(awk -v n=$(wc -l < latencies-ms.txt) 'BEGIN{printf "%d", int(0.95*n+0.999)}')
-sed -n "${idx}p" latencies-ms.txt   # p95 dalam ms
+cargo build -p plaesy --locked
+# Binary debug dari cargo ini memakai profil dev yang dioptimasi ("optimized + debuginfo").
+"$PLAESY_BIN" server --db /tmp/nfr-bench/seed.sqlite --bind 127.0.0.1:8790
 ```
 
-Catatan: skrip di atas menghitung p95 hanya dari request 2xx. Request gagal dihitung terpisah sebagai bagian dari NFR-L2 dan ketersediaan.
+Endpoint yang diukur: `GET /v1/documents/{kind}/{id}`. Dokumen uji dibuat dengan `PUT` untuk `doc-001` sampai `doc-100` pada kind `bench`. Server ini tidak punya auth (`AUTH_ENABLED = false` di `interface/cli/src/cli/server.rs`) dan hanya listen di loopback.
 
-### NFR-R1 / NFR-R2 RPO dan RTO
+### 3.2 Probe latensi
 
-- RPO diukur sebagai selisih waktu antara commit durable terakhir yang diketahui klien dan titik pemulihan setelah restore. Harus ≤ 1 jam.
-- RTO diukur dari timestamp deklarasi kegagalan sampai health dan pemeriksaan data (jumlah run dan checksum) lulus. Harus ≤ 4 jam.
-- Prosedurnya dijalankan pada data disposable. Ini bukan bukti kesiapan target deployment. Kualifikasi target-profile dipisah dan belum dimulai.
-- Prosedur restore dan rollback dilaksanakan oleh task `high_chore-verify-install-backup-restore-and-rollback-lifecycle` (backlog). NFR-R1 dan NFR-R2 bergantung pada task itu.
+Skrip: `scripts/nfr/read_latency.py` (stdlib Python, keep-alive, satu request aktif per pengguna virtual). Persentil memakai nearest-rank: sampel ke-`ceil(p × N)` dari hasil terurut. Skrip keluar dengan status 1 bila ada respons non-200.
 
-### NFR-R3 restore drill
+```bash
+python scripts/nfr/read_latency.py --users 1 --requests 1000 --warmup 100 --runs 3 --label warm
+python scripts/nfr/read_latency.py --users 3 --requests 1000 --warmup 100 --runs 3 --label warm
+python scripts/nfr/read_latency.py --users 5 --requests 1000 --warmup 100 --runs 3 --label warm
+# Cold: restart server, lalu satu run tanpa warm-up. Diulang tiga kali.
+python scripts/nfr/read_latency.py --users 1 --requests 200 --warmup 0 --runs 1 --label cold
+```
 
-- Sekali per bulan kalender: restore backup terakhir ke instance disposable, bandingkan checksum state run, catat durasi dan hasil.
-- Drill pertama belum dijadwalkan. Tanggal drill pertama `UNKNOWN`.
+Latensi diukur di sisi klien (`time.perf_counter`), termasuk overhead Python dan socket.
 
-## 4. Workload sintetis untuk 3–5 pengguna
+### 3.3 Restore drill library
 
-Cohort delegated: 3–5 orang yang sudah menjalankan agent workflow pada proyek yang sama, dengan satu operator utama. Workload ini mensimulasikan cohort tersebut, bukan pengguna nyata.
+```bash
+cargo test -p plaesy-adapter-runstore --locked restore_drill -- --nocapture
+```
 
-| Parameter | Nilai |
-| --- | --- |
-| Pengguna virtual | 3 (dasar) dan 5 (beban puncak) |
-| Konkurensi | 1 request baca aktif per pengguna virtual |
-| Jenis request | 80% baca run-state, 20% baca daftar task/run |
-| Ukuran data | disposable, sintetis, tanpa data produksi dan tanpa kredensial nyata |
-| Efek samping eksternal | Tidak ada: tidak ada panggilan model, relay, atau integrasi pihak ketiga |
-| Durasi per run | 30 menit warm |
-| Jumlah run | ≥ 3 warm, ≥ 3 cold |
-| Dataset uji | `UNKNOWN` sampai data sintetis dibuat |
+Tes `restore_drill_keeps_every_backed_up_record` (`crates/plaesy/adapter/runstore/src/restore_drill_test.rs`) berjalan di folder sementara: 2.000 record ter-backup, 500 record setelah backup, torn tail di sumber, lalu restore dari backup. Assertion memastikan semua record ter-backup pulih identik dan record setelah backup tidak ada di hasil restore. Waktu dicetak ke stderr dan tidak dijadikan ambang.
 
-Batasan: beban 3–5 pengguna dengan konkurensi 1 adalah beban sangat ringan. Hasilnya tidak bisa diekstrapolasi ke beban produksi.
+### 3.4 Availability
 
-## 5. Baseline kapasitas host pengembangan
+Belum dijalankan. Protokol ada di task `high_chore-measure-control-plane-availability-over-28-days`.
 
-Diamati pada 2026-12-01 pukul 21:15 (UTC+07:00). Ini host pengembangan, bukan target deployment. Data dikumpulkan dengan perintah berikut:
+## 4. Workload sintetis dan deviasinya
+
+Cohort delegated: 3–5 orang dengan satu operator utama. Workload sintetis mensimulasikan cohort itu, bukan pengguna nyata.
+
+| Parameter | Protokol awal | Yang dijalankan | Alasan |
+| --- | --- | --- | --- |
+| Pengguna virtual | 3 dan 5 | 1, 3, dan 5 | Tambahan 1 sebagai baseline. |
+| Konkurensi | 1 request aktif per pengguna | Sama | — |
+| Jenis request | 80% baca run-state, 20% daftar | 100% baca dokumen | Belum ada endpoint baca run-state di server HTTP ini. |
+| Durasi per run | 30 menit | Sekitar 1–2 detik (1.000 request per pengguna) | Deviasi. Durasi 30 menit belum dijalankan. Sampel dan run dicatat, dan variasi antar-run dilaporkan. |
+| Jumlah run | ≥ 3 warm, ≥ 3 cold | 3 warm per beban, 3 cold | Sesuai. |
+| Data | Disposable, sintetis | 100 dokumen, sintetis, tanpa kredensial | Sesuai. |
+| Efek samping eksternal | Tidak ada | Tidak ada | Sesuai. |
+
+Batasan: beban 1–5 pengguna dengan konkurensi 1 sangat ringan. Hasilnya tidak bisa diekstrapolasi ke beban produksi. Run 1–2 detik tidak menangkap degradasi yang muncul setelah lama berjalan.
+
+## 5. Baseline host pengembangan
+
+Diamati pada 2026-12-01 pukul 21:15 (UTC+07:00). Ini host pengembangan, bukan target deployment.
 
 | Item | Nilai yang diamati | Sumber perintah |
 | --- | --- | --- |
 | OS | Windows 10.0.26300.9974 (Windows 11 Home) | `cmd /c ver` |
 | CPU | AMD Ryzen 7 5700U with Radeon Graphics, 16 logical processor | `Get-CimInstance Win32_Processor` |
 | RAM terpasang | 23,33 GB | `Get-CimInstance Win32_ComputerSystem` |
-| Disk C kosong | 23,4 GB | `Get-PSDrive C` |
+| Disk C kosong | 23,4 GB (pada pengukuran awal) | `Get-PSDrive C` |
 | rustc | 1.99.1 (58cf8f9c3, 2026-10-13) | `rustc -V` |
 | cargo | 1.99.1 (5f94df478, 2026-08-27) | `cargo -V` |
-| plaesy terpasang | 0.0.1 (`%LOCALAPPDATA%\Plaesy\bin\plaesy.exe`) | `plaesy.exe --version`; bisa tertinggal dari source |
+| Python | 3.14.10 | `python --version` |
+| Binary yang diuji | Build debug dari checkout ini (`cargo build -p plaesy --locked`) | Bukan `plaesy.exe` terpasang, yang bisa tertinggal dari source. |
 
 Yang belum diukur:
 
-- warm/cold run, sampel, dan variasi: `NOT MEASURED`;
 - beban CPU, memori, dan I/O selama workload: `NOT MEASURED`;
 - kapasitas maksimum sebelum latensi melewati 200 ms: `UNKNOWN`;
-- target deployment, provider, dan profil hardware: `UNKNOWN`. Belum ada keputusan profil target di `.plaesy/decisions.md`; pengukuran ditangani task `high_chore-establish-local-hardware-capacity-baseline` (backlog).
+- target deployment, provider, dan profil hardware: `UNKNOWN`. Ditangani task `high_chore-establish-local-hardware-capacity-baseline` dan `high_chore-qualify-nfr-on-target-deployment-profile`.
 
-## 6. Batasan
+## 6. Hasil yang diamati (mesin pengembangan)
 
-- Tidak ada angka latensi, ketersediaan, RPO, atau RTO yang diamati dalam dokumen ini. Semua `NOT MEASURED`.
-- Threshold adalah target delegasi, bukan hasil. Tidak ada klaim bahwa SLO terpenuhi.
-- Host pengembangan tidak dipakai untuk menyimpulkan kapasitas produksi.
-- Spec induk merujuk `.plaesy/spec/first-replacement-vertical-slice/spec.md`. File itu tidak ada; yang ada `README.md` dan `threat-model.md`. Spec "approved first-slice" belum tersedia untuk ditautkan.
-- Endpoint control plane, endpoint baca, dan data uji belum ditetapkan.
-- Kualifikasi target deployment belum dimulai.
+Hasil di bawah diukur pada host di bagian 5, server uji di bagian 3.1, dan perintah di bagian 3. Semuanya di loopback, dengan data sintetis. Ini bukan hasil target.
 
-## 7. Checklist kriteria penerimaan task
+### 6.1 Latensi baca dokumen
+
+Warm: 100 request pemanasan per pengguna, lalu 1.000 request per pengguna per run, 3 run.
+
+| Pengguna | p50 (rentang) | p95 per run | p95 (min–max) | p99 (rentang) | Throughput (rentang) | non-200 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1,22–1,38 ms | 2,08; 1,76; 1,65 ms | 1,65–2,08 ms | 1,88–2,54 ms | 624–749 rps | 0 |
+| 3 | 0,87–0,96 ms | 1,61; 1,52; 1,44 ms | 1,44–1,61 ms | 1,74–2,10 ms | 2.601–2.848 rps | 0 |
+| 5 | 1,27–1,30 ms | 2,18; 2,26; 2,35 ms | 2,18–2,35 ms | 2,71–2,97 ms | 3.196–3.336 rps | 0 |
+
+Cold: proses server baru di setiap run, 200 request pertama tanpa pemanasan, 1 pengguna, 3 run. Cache file OS masih hangat.
+
+| Run | p50 | p95 | p99 | max | non-200 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0,69 ms | 1,17 ms | 1,84 ms | 29,59 ms | 0 |
+| 2 | 0,72 ms | 1,18 ms | 1,30 ms | 9,92 ms | 0 |
+| 3 | 0,56 ms | 0,98 ms | 1,09 ms | 26,49 ms | 0 |
+
+Variasi: p95 warm antar-run 1,44–2,35 ms di semua beban. Pada cold, max 9,9–29,6 ms berasal dari request pertama proses baru, sedangkan p95 tetap di bawah 1,2 ms. Total 27.600 sampel terekam (warm 3.000 + 9.000 + 15.000 untuk 1, 3, dan 5 pengguna, cold 600), semuanya status 200.
+
+### 6.2 Restore drill library dan RPO/RTO komponen
+
+Satu kali run `restore_drill_keeps_every_backed_up_record` pada `RunLog` (adapter runstore), folder sementara:
+
+| Item | Nilai |
+| --- | --- |
+| Record ter-backup | 2.000 (168.000 byte di backup) |
+| Record setelah backup | 500 (tidak ada di hasil restore, sesuai desain) |
+| Torn tail di sumber | Dilaporkan, bukan record |
+| Append 2.000 record (dengan sync per append) | 10.531 ms (≈5,3 ms per record) |
+| Salin backup | 3,84 ms |
+| Append 500 record setelah backup | 2.534 ms |
+| Salin backup ke lokasi restore | 1,54 ms |
+| Recover hasil restore | 17,43 ms |
+| Hasil assertion | Lulus: 2.000 record identik, tidak ada record setelah backup, torn tail terdeteksi |
+
+Interpretasi:
+
+- RPO: jendela kehilangan data sama dengan jarak antara backup dan titik gagal. Di drill ini 500 record, sekitar 2,5 detik tulis di host ini. RPO operasional ditentukan oleh jadwal backup yang belum ada, jadi `NOT MEASURED`.
+- RTO: komponen library (salin + recover) 19 ms untuk 2.000 record. Ini tidak mencakup langkah operator, DNS, atau infrastruktur, jadi bukan RTO operasional.
+- Biaya tulis: sync per append kira-kira 5 ms di host ini. Ini membatasi throughput tulis run-state, tetapi bukan threshold NFR yang didefinisikan.
+
+## 7. Batasan
+
+- Hasil bagian 6 hanya berlaku untuk mesin pengembangan, data sintetis, dan loopback. Tidak ada klaim SLO terpenuhi di target.
+- Threshold adalah target delegasi, bukan hasil.
+- Ketersediaan 28 hari belum diukur. Tidak ada klaim untuk NFR-A1.
+- Probe latensi mengukur baca dokumen, bukan baca run-state. Endpoint run-state over HTTP belum ada di server ini.
+- Durasi run pendek (1–2 detik), jauh di bawah 30 menit dari protokol awal.
+- Restore drill library belum menguji storage, jadwal backup, atau runbook operator. Itu lingkup `high_chore-verify-install-backup-restore-and-rollback-lifecycle`.
+- Spec induk merujuk `.plaesy/spec/first-replacement-vertical-slice/spec.md`. File itu tidak ada; yang ada `README.md` dan `threat-model.md`.
+- Dokumen proposal lama tidak tersedia di repo.
+
+## 8. Checklist kriteria penerimaan task
 
 | Kriteria | Status |
 | --- | --- |
-| Jendela dan penyebut ketersediaan dicatat | Terpenuhi di bagian 2 dan 3 (definisi). Bukan hasil. |
-| Latensi p95 dengan workload, jumlah sampel, dan perintah yang dapat diulang | Protokol dan template ada; belum dijalankan. Belum terpenuhi. |
-| RPO ≤ 1 jam, RTO ≤ 4 jam, dan prosedur restore drill pada data disposable | Protokol ada; belum dijalankan. Belum terpenuhi. |
-| Baseline mencatat host, perangkat lunak, warm/cold, sampel, variasi, dan perintah | Host dan perangkat lunak terpenuhi. Warm/cold dan sampel belum. Belum terpenuhi seluruhnya. |
-| Akselerator, performa, atau kapasitas yang tidak diukur ditandai UNKNOWN | Terpenuhi (bagian 5 dan 6). |
-| Pilihan delegasi ditandai revocable dan ditautkan ke log keputusan | Terpenuhi (bagian 1 dan 2). Link ke `.plaesy/decisions.md`. |
+| Jendela dan penyebut ketersediaan dicatat | Terpenuhi (bagian 2 dan 3.4). Bukan hasil. |
+| Latensi p95 dengan workload, jumlah sampel, dan perintah yang dapat diulang | Terpenuhi untuk mesin pengembangan (bagian 3.2, 4, 6.1). Belum untuk target. |
+| RPO ≤ 1 jam, RTO ≤ 4 jam, dan prosedur restore drill pada data disposable | Drill library dijalankan dan lulus (bagian 3.3, 6.2). RPO dan RTO operasional belum diukur. |
+| Baseline mencatat host, perangkat lunak, warm/cold, sampel, variasi, dan perintah | Terpenuhi untuk mesin pengembangan (bagian 5 dan 6.1). |
+| Akselerator, performa, atau kapasitas yang tidak diukur ditandai UNKNOWN | Terpenuhi (bagian 5 dan 7). |
+| Pilihan delegasi ditandai revocable dan ditautkan ke log keputusan | Terpenuhi (bagian 1 dan 2). |
 
 ## Tautan
 
 - Keputusan delegasi: `.plaesy/decisions.md` (bagian "Delegated decisions (2026-11-19, revocable by the owner)").
 - Spec induk: [README.md](README.md).
+- Probe: `scripts/nfr/read_latency.py`. Drill: `crates/plaesy/adapter/runstore/src/restore_drill_test.rs`.
+- Task lanjutan (backlog): `high_chore-measure-control-plane-availability-over-28-days`, `high_chore-qualify-nfr-on-target-deployment-profile`.
 - Task terkait (backlog): `high_chore-verify-install-backup-restore-and-rollback-lifecycle`, `high_chore-establish-local-hardware-capacity-baseline`.
