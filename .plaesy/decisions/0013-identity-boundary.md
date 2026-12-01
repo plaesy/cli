@@ -49,7 +49,7 @@ Kendala yang sudah tercatat:
 Butir yang sudah disetujui pemilik pada 2026-12-02 ditandai *(disetujui)*. Butir tanpa tanda masih usulan.
 
 1. **Dua kelas komponen.**
-   - **Kode yang dipakai ulang** (butir a sampai d di repo terpisah https://github.com/plaesy/auth, privat *(disetujui)*; butir e tetap di repo Plaesy):
+   - **Kode yang dipakai ulang** (butir a sampai d di repo terpisah https://github.com/plaesy/auth, **publik** *(repo sudah ada dan dibiarkan publik oleh pemilik)*; butir e tetap di repo Plaesy):
      a. Verifikasi access token JWT per issuer: baca metadata discovery, cache JWKS, validasi `iss`, `aud`, `exp`, dan `sub`, serta allowlist algoritma (RS256, ES256). `alg: none` ditolak.
      b. Klien OIDC relying party untuk BFF: authorization code flow dengan PKCE, memakai library yang sudah ada. Alur OAuth tidak ditulis ulang.
      c. BFF *(disetujui, opsi B)*: sesi disimpan di server. Browser hanya menerima cookie `HttpOnly`, `Secure`, `SameSite=Strict` yang berisi id sesi opaque, bukan token. Permintaan yang mengubah data (POST, PUT, PATCH, DELETE) wajib membawa token CSRF dan lolos pemeriksaan header `Origin`. API dipanggil lewat proxy BFF dengan token dari sesi. Ini mengamandemen asumsi di threat model baris 69; lihat Open items nomor 3.
@@ -93,7 +93,7 @@ Butir yang sudah disetujui pemilik pada 2026-12-02 ditandai *(disetujui)*. Butir
   - Risiko versi modul reusable: proyek yang memakai versi lama tertinggal patch keamanan, dan perubahan perilaku verifikasi bisa berdampak luas. Mitigasi usulan: versi semver, CHANGELOG, dan `Cargo.lock` yang dikunci per proyek.
   - Konfigurasi yang salah (issuer atau audience) menjadi sumber galat utama. Mitigasi: cek konfigurasi saat startup dan tes dengan fixture.
   - BFF menambah penyimpanan sesi di server dan dua jalur autentikasi (OIDC dan token perangkat) yang harus diuji terpisah.
-  - Repo `plaesy/auth` harus privat. Saat diperiksa 2026-12-02 repo itu PUBLIC (Open items nomor 9).
+  - Repo `plaesy/auth` bersifat publik. Kode dan konfigurasi di repo itu bisa dibaca siapa saja, sehingga tidak boleh ada konfigurasi sensitif atau secret di dalamnya (Open items nomor 9).
 - Netral:
   - Pilihan IdP tidak mengubah kode.
   - Pemisahan ini menambah satu lapisan port.
@@ -114,6 +114,7 @@ Butir yang sudah disetujui pemilik pada 2026-12-02 ditandai *(disetujui)*. Butir
 6. Modul reusable punya versi dan CHANGELOG sebelum dipakai proyek kedua.
 7. Cookie sesi BFF memiliki `HttpOnly`, `Secure`, dan `SameSite=Strict`. Permintaan mutasi tanpa token CSRF, atau dengan `Origin` yang tidak diizinkan, ditolak. Tes ada.
 8. Token perangkat hanya disimpan sebagai hash SHA-256. Tes memastikan nilai mentah tidak ada di DB.
+9. Repo `plaesy/auth` tidak berisi secret atau konfigurasi sensitif. Pemindaian secret pada repo itu lulus. Belum diperiksa; pemindai belum dipilih.
 
 ## Konfirmasi
 
@@ -123,7 +124,7 @@ Belum diperiksa, karena belum ada kode OIDC di repo. Pemeriksaan yang bisa dijal
 - `cargo test -p plaesy-domain-identity --locked` dan tes arsitektur di `plaesy` harus lulus.
 - Tes token untuk setiap kasus pada Kriteria penerimaan nomor 1 harus lulus.
 
-Yang sudah diperiksa pada 2026-12-02: keputusan OIDC (2026-12-01) dan D2 (2026-11-27) dibaca langsung dari `.plaesy/decisions.md`. Path implementasi yang dirujuk ADR 0012 ada di `origin/main`: `crates/plaesy/domain/identity/src/tenancy/`, `crates/plaesy/adapter/tenancy-postgres/`, dan `crates/plaesy/interface/http/src/auth.rs`. Repo tujuan modul auth diperiksa dengan `gh repo view plaesy/auth --json visibility`: hasilnya PUBLIC (dibuat 2026-12-01), bukan privat seperti keputusan pemilik.
+Yang sudah diperiksa pada 2026-12-02: keputusan OIDC (2026-12-01) dan D2 (2026-11-27) dibaca langsung dari `.plaesy/decisions.md`. Path implementasi yang dirujuk ADR 0012 ada di `origin/main`: `crates/plaesy/domain/identity/src/tenancy/`, `crates/plaesy/adapter/tenancy-postgres/`, dan `crates/plaesy/interface/http/src/auth.rs`. Repo tujuan modul auth diperiksa dengan `gh repo view plaesy/auth --json visibility`: hasilnya PUBLIC (dibuat 2026-12-01). Isi root repo saat diperiksa: `README.md` saja (`gh api repos/plaesy/auth/contents`). Pemilik membiarkan repo publik.
 
 ## Open items
 
@@ -137,4 +138,4 @@ Yang sudah diperiksa pada 2026-12-02: keputusan OIDC (2026-12-01) dan D2 (2026-1
 | 6 | Lokasi modul reusable. Untuk modul auth, lihat nomor 9. Lokasi modul non-auth belum diputuskan: crate di dalam `crates/plaesy/` atau repo terpisah. | owner | terbuka (modul non-auth) |
 | 7 | Library OIDC/JWT Rust dan library relying party untuk BFF belum dipilih, dan versinya belum diperiksa. | engineering | terbuka |
 | 8 | Rujukan `docs/platform/` tidak ada di `origin/main`. Isinya ada di riwayat: 644 berkas di `2b7be9d6^`. Commit `2b7be9d6` ("wip progress", 2026-12-01 17:16 +0700, ancestor `origin/main`) menghapus folder itu dari tree. 24 berkas dipindah (rename) ke `.plaesy/audits/`, sisanya dihapus. `decisions.md`, `quality.md`, dan `remaining-gaps.md` ada di `2b7be9d6^`. `server-tenancy-auth.md` tidak pernah ada di commit mana pun; rujukan ke sana tidak bisa dipenuhi. Usulan: pulihkan `docs/platform/` dari `2b7be9d6^` (atau pindahkan ke lokasi baru), dan tulis ulang rujukan di ADR 0012 dan `decisions.md`. | owner | terbuka: penyelidikan selesai, menunggu persetujuan pemulihan |
-| 9 | **Keputusan pemilik 2026-12-02: repo modul auth (Keycloak, Zitadel, dan lainnya) di https://github.com/plaesy/auth, privat.** Pemeriksaan 2026-12-02: repo sudah ada, tidak kosong, dan visibilitasnya PUBLIC, bukan privat. Saya tidak mengubah visibilitas; pemilik perlu mengonfirmasi atau mengubahnya. | owner | diputuskan (repo); visibilitas belum sesuai, perlu tindakan owner |
+| 9 | **Keputusan pemilik 2026-12-02: repo modul auth (Keycloak, Zitadel, dan lainnya) di https://github.com/plaesy/auth.** Repo ini **publik**, dibiarkan publik oleh pemilik. Saat diperiksa 2026-12-02 isinya hanya `README.md` awal. Aturan: tidak boleh ada konfigurasi sensitif atau secret di repo ini. | owner | diputuskan (repo publik) |
