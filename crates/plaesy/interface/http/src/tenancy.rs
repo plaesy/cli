@@ -12,6 +12,9 @@
 //! - `POST /v1/tenancy/super-admins` super admin baru
 //! - `GET /v1/tenancy/orgs` daftar tenant yang boleh dilihat pemanggil (hanya baca)
 //! - `POST /v1/tenancy/orgs` buat tenant
+//! - `GET /v1/tenancy/orgs/{org}/members` anggota tenant yang boleh dilihat (hanya baca)
+//! - `GET /v1/tenancy/orgs/{org}/workspaces` workspace tenant yang boleh dilihat (hanya baca)
+//! - `GET /v1/tenancy/workspaces/{ws}/projects` proyek workspace yang boleh dilihat (hanya baca)
 //! - `POST /v1/tenancy/orgs/{org}/members` tambah anggota tenant
 //! - `PUT /v1/tenancy/orgs/{org}/features/{feature}` status fitur
 //! - `POST /v1/tenancy/workspaces` buat workspace
@@ -74,7 +77,18 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
         .route("/v1/tenancy/bootstrap", post(bootstrap))
         .route("/v1/tenancy/super-admins", post(add_super_admin))
         .route("/v1/tenancy/orgs", get(list_orgs).post(create_org))
-        .route("/v1/tenancy/orgs/{org}/members", post(add_org_member))
+        .route(
+            "/v1/tenancy/orgs/{org}/members",
+            get(list_org_members).post(add_org_member),
+        )
+        .route(
+            "/v1/tenancy/orgs/{org}/workspaces",
+            get(list_org_workspaces),
+        )
+        .route(
+            "/v1/tenancy/workspaces/{ws}/projects",
+            get(list_workspace_projects),
+        )
         .route(
             "/v1/tenancy/orgs/{org}/features/{feature}",
             put(set_feature),
@@ -95,16 +109,20 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
 }
 
 /// Menjalankan `f` atas tenancy yang dimuat tanpa menyimpan kembali. Dipakai untuk rute baca.
+/// Galat domain dipetakan seperti rute tulis; hasil sukses dikirim dengan `200`.
 async fn read<F>(store: SharedTenancy, f: F) -> Response
 where
-    F: FnOnce(&Tenancy) -> Value + Send + 'static,
+    F: FnOnce(&Tenancy) -> Result<Value, Denial> + Send + 'static,
 {
     let joined = tokio::task::spawn_blocking(move || -> Result<Response, String> {
         let mut storage = store
             .lock()
             .map_err(|_| "penyimpanan terkunci".to_owned())?;
         let tenancy = storage.load()?;
-        Ok((StatusCode::OK, Json(f(&tenancy))).into_response())
+        Ok(match f(&tenancy) {
+            Ok(body) => (StatusCode::OK, Json(body)).into_response(),
+            Err(denial) => denial_response(&denial),
+        })
     })
     .await;
     match joined {
@@ -392,7 +410,7 @@ async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Respons
         Err(response) => return *response,
     };
     read(app.store.clone(), move |tenancy| {
-        Value::Array(
+        Ok(Value::Array(
             tenancy
                 .orgs_visible_to(&actor)
                 .into_iter()
@@ -411,7 +429,76 @@ async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Respons
                     })
                 })
                 .collect(),
-        )
+        ))
+    })
+    .await
+}
+
+/// Anggota tenant yang boleh dilihat pemanggil. Super admin dan admin tenant melihat semua;
+/// anggota biasa hanya melihat entrinya sendiri; yang lain mendapat `404`.
+async fn list_org_members(
+    State(app): State<TenancyApp>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app.verifier, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let members = tenancy.org_members_visible_to(&actor, &OrgId::new(&org))?;
+        Ok(Value::Array(
+            members
+                .into_iter()
+                .map(|(user, role)| json!({"user": user.as_str(), "role": role.as_str()}))
+                .collect(),
+        ))
+    })
+    .await
+}
+
+/// Workspace dalam tenant yang boleh dilihat pemanggil (anggota tenant atau super admin).
+async fn list_org_workspaces(
+    State(app): State<TenancyApp>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app.verifier, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let org_id = OrgId::new(&org);
+        let workspaces = tenancy.org_workspaces_visible_to(&actor, &org_id)?;
+        Ok(Value::Array(
+            workspaces
+                .into_iter()
+                .map(|ws| json!({"id": ws.as_str(), "org": org_id.as_str()}))
+                .collect(),
+        ))
+    })
+    .await
+}
+
+/// Proyek dalam workspace yang boleh dilihat pemanggil. Tenant diambil dari workspace tersimpan.
+async fn list_workspace_projects(
+    State(app): State<TenancyApp>,
+    Path(ws): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app.verifier, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let ws_id = WorkspaceId::new(&ws);
+        let projects = tenancy.workspace_projects_visible_to(&actor, &ws_id)?;
+        Ok(Value::Array(
+            projects
+                .into_iter()
+                .map(|project| json!({"id": project.as_str(), "workspace": ws_id.as_str()}))
+                .collect(),
+        ))
     })
     .await
 }

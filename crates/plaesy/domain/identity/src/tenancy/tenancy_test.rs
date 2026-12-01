@@ -706,3 +706,108 @@ fn org_listing_omits_disabled_features() {
     assert!(features.iter().all(|(f, _)| f != &feature("billing")));
     assert!(features.contains(&(feature("reports"), FeatureStatus::Maintenance)));
 }
+
+/// Setup plus carol as an ordinary member of tenant A (not a workspace member).
+fn setup_with_carol_member() -> Tenancy {
+    let mut t = setup();
+    t.add_org_member(
+        &user("alice"),
+        &org("org-a"),
+        user("carol"),
+        OrgRole::Member,
+    )
+    .unwrap();
+    t
+}
+
+#[test]
+fn org_members_are_full_for_super_and_tenant_admin_only() {
+    let t = setup_with_carol_member();
+    let full = vec![
+        (user("alice"), OrgRole::Admin),
+        (user("carol"), OrgRole::Member),
+    ];
+    assert_eq!(
+        t.org_members_visible_to(&user("root"), &org("org-a")),
+        Ok(full.clone())
+    );
+    assert_eq!(
+        t.org_members_visible_to(&user("alice"), &org("org-a")),
+        Ok(full)
+    );
+}
+
+#[test]
+fn ordinary_member_sees_only_their_own_membership() {
+    let t = setup_with_carol_member();
+    assert_eq!(
+        t.org_members_visible_to(&user("carol"), &org("org-a")),
+        Ok(vec![(user("carol"), OrgRole::Member)])
+    );
+}
+
+#[test]
+fn outsiders_get_the_same_answer_as_a_missing_tenant() {
+    let t = setup_with_carol_member();
+    // Tenant admin of another tenant, a registered user with no membership, and a missing tenant.
+    let unknown = Denial::UnknownScope;
+    assert_eq!(
+        t.org_members_visible_to(&user("bob"), &org("org-a")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.org_members_visible_to(&user("dave"), &org("org-a")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.org_members_visible_to(&user("alice"), &org("org-x")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.org_workspaces_visible_to(&user("bob"), &org("org-a")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.org_workspaces_visible_to(&user("alice"), &org("org-x")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.workspace_projects_visible_to(&user("bob"), &ws("w1")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        t.workspace_projects_visible_to(&user("alice"), &ws("w9")),
+        Err(unknown)
+    );
+}
+
+#[test]
+fn workspaces_follow_tenant_membership() {
+    let t = setup_with_carol_member();
+    assert_eq!(
+        t.org_workspaces_visible_to(&user("carol"), &org("org-a")),
+        Ok(vec![ws("w1")])
+    );
+    assert_eq!(
+        t.org_workspaces_visible_to(&user("root"), &org("org-a")),
+        Ok(vec![ws("w1")])
+    );
+    // Tenant B's workspace never appears under tenant A.
+    assert_eq!(
+        t.org_workspaces_visible_to(&user("bob"), &org("org-b")),
+        Ok(vec![ws("w2")])
+    );
+}
+
+#[test]
+fn projects_follow_the_stored_workspace_tenant() {
+    let t = setup_with_carol_member();
+    assert_eq!(
+        t.workspace_projects_visible_to(&user("carol"), &ws("w1")),
+        Ok(vec![project("p1")])
+    );
+    assert_eq!(
+        t.workspace_projects_visible_to(&user("root"), &ws("w2")),
+        Ok(vec![project("p2")])
+    );
+}
