@@ -52,7 +52,7 @@ pub struct TenancyApp {
     pub verifier: Arc<Verifier>,
     /// Sign-in BFF (rute `/auth/*`). `None` berarti sign-in belum dikonfigurasi dan rute itu
     /// menjawab `503`. BFF tidak mengubah cara API mengenali pemanggil: API hanya menerima bearer.
-    pub bff: Option<Arc<crate::bff::BffState>>,
+    pub bff: crate::bff::BffSetup,
 }
 
 /// Penyimpanan tenancy yang disuntikkan dari luar (misalnya adapter PostgreSQL).

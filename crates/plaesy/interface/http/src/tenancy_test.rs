@@ -41,7 +41,7 @@ fn app() -> Router {
     tenancy_router(TenancyApp {
         store: shared,
         verifier: Arc::new(verifier),
-        bff: None,
+        bff: crate::bff::BffSetup::Disabled(Vec::new()),
     })
 }
 
