@@ -22,7 +22,7 @@
 | ORC-448 | Recurring automation | `adapter/memory/src/schedule/mod.rs` | Memory schedule, not agent automation |
 | ORC-449 | Token usage per provider | `support/loop/src/delegate/usage.rs` (daily budget at `:210,228`), `usage_test.rs` | Aggregation over other periods not checked |
 | ORC-450 | `--json` to stdout | `interface/cli/src/cli/reach.rs` | `--json` coverage per command not checked |
-| ORC-451 | Notifications in a fixed-capacity list | `interface/client/src/state/notifications.rs` | **No test** (agent-orchestrator notes); `notify_test.rs` evidence may fit better |
+| ORC-451 | Notifications in a fixed-capacity list | `interface/client/src/state/notifications.rs` | No test (agent-orchestrator notes); `notify_test.rs` evidence may fit better |
 
 ## Belum by category
 

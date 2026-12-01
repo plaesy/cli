@@ -15,7 +15,7 @@
 | CRA-071 | OpenAI provider | `adapter/model-openai-tools/src/openai_test.rs` | |
 | CRA-074 | Local OpenAI-compatible server | Not mapped to a path here (see the inventory note) | |
 | CRA-089 | MCP server over stdin and stdout | `interface/mcp/src/mcp_test.rs` | |
-| CRA-100 | Versioned files with staged migration | `adapter/sqlite/src/sqlite_test.rs` | This test checks database **migration**, not project files. Equivalence needs review |
+| CRA-100 | Versioned files with staged migration | `adapter/sqlite/src/sqlite_test.rs` | This test checks database migration, not project files. Equivalence needs review |
 | CRA-101 | Files from a newer version are refused | `adapter/sqlite/src/sqlite_test.rs` | Same as CRA-100 |
 | CRA-108 | Two selectable themes | `interface/client/src/state/preferences_test.rs` | Desktop UI is out of domain |
 

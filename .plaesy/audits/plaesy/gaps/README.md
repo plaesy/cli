@@ -19,11 +19,11 @@ This gap analysis covers two things: a comparison of Plaesy's capabilities with 
 
 ## Method
 
-1. **Recompute the status.** The column parser handles escaped pipes. The raw counts in the index `.plaesy/audits.md` were corrected (see "Index notes").
-2. **Evidence paths.** The 59 `crates/` paths cited in the inventories and notes were checked. All of them exist.
-3. **Test names.** The function names cited in the notes (476 candidates in backticks) were searched as `fn <name>` in `crates/`. The Plaesy names cited were found. The names not found are tool names and upstream features (adb, frida, kanban, etc.), not Plaesy evidence.
-4. **`sebagian` and `ada` rows.** Each evidence note was read. The modules named were matched with the behaviour claimed. Evidence that has no path on the row itself is under the heading "Bukti status plaesy" (hermes, nimbalyst, openproject, herald-os) or "Catatan" (openproject).
-5. **`belum` rows.** Classified by category, not by row. For in-domain categories, a keyword search was run in `crates/` and candidates are given as `file:line`. Of the 4,733 `belum` rows, not all were checked one by one. The per-category classification is a starting point, not a verification of each row.
+1. Recompute the status. The column parser handles escaped pipes. The raw counts in the index `.plaesy/audits.md` were corrected (see "Index notes").
+2. Evidence paths. The 59 `crates/` paths cited in the inventories and notes were checked. All of them exist.
+3. Test names. The function names cited in the notes (476 candidates in backticks) were searched as `fn <name>` in `crates/`. The Plaesy names cited were found. The names not found are tool names and upstream features (adb, frida, kanban, etc.), not Plaesy evidence.
+4. `sebagian` and `ada` rows. Each evidence note was read. The modules named were matched with the behaviour claimed. Evidence that has no path on the row itself is under the heading "Bukti status plaesy" (hermes, nimbalyst, openproject, herald-os) or "Catatan" (openproject).
+5. `belum` rows. Classified by category, not by row. For in-domain categories, a keyword search was run in `crates/` and candidates are given as `file:line`. Of the 4,733 `belum` rows, not all were checked one by one. The per-category classification is a starting point, not a verification of each row.
 
 ## Category dispositions
 
@@ -85,7 +85,7 @@ The note "not wired" in AGENTS.md needs updating for `policy`, `secrets`, and `t
 
 ## Cross-product themes
 
-**1. Gaps not present in the code (checked with keywords):**
+1. Gaps not present in the code (checked with keywords):
 
 - A kanban board with a database. What exists: a folder-based board (`plaesy tasks board`, `interface/cli/src/cli/tasks.rs:59`).
 - PR/SCM integration. What exists: preparing PR text without network access (`support/common/src/common/git.rs:171,263`).
@@ -104,7 +104,7 @@ Existing CLI surface. The subcommands in `interface/cli/src/cli/mod.rs:97-195` c
 
 This section states how far each `belum` row was checked. Two methods were used and are reported separately.
 
-Per-row checks. Done for 699 `belum` rows in in-domain products that have an identifier in backticks (agent-orchestrator 71, hermes-agent 419, openbot 95, deepseek-harness 98, headroom 16). Each identifier was searched exactly in `crates/plaesy/**/*.rs`, distinguishing source from tests. The results are in `cek-belum-per-baris.tsv`:
+Per-row checks. Done for 699 `belum` rows in in-domain products that have an identifier in backticks (agent-orchestrator 71, hermes-agent 419, openbot 95, deepseek-harness 98, headroom 16). Each identifier was searched exactly in `crates/plaesy//*.rs`, distinguishing source from tests. The results are in `cek-belum-per-baris.tsv`:
 
 | Result | Rows | Meaning |
 |---|---:|---|
@@ -130,7 +130,7 @@ Mapping of the Plaesy surface. The Plaesy capability inventory is in [`plaesy-in
 
 These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for authors are in the audits skill, `references/gaps.md`.
 
-- ID. `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`). NNN is three digits starting at 001 per area. IDs are never reused.
+- ID. `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`, `GATEWAY`, `DASH`, `UI`). NNN is three digits starting at 001 per area. IDs are never reused.
 - Table columns. `ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation`. Location is `file:line` or a test name.
 - Violations and observations. Every table row breaks a principle, a contract, or a rule named in the Principle column. Anything that breaks no rule is recorded in the Observations section, not in the table.
 - Severity scale 0 to 4. Derived from impact and frequency. If two assessors differ, use the higher value unless there is a strong reason, written in the row. The definition of each level is in the header of each file.
@@ -141,9 +141,9 @@ These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for
 
 Findings about Plaesy itself, split by kind.
 
-- [`bugs.md`](bugs.md) (BUG): 10 violations (severity 3, 2, 1, 2, 1, 3, 1, 1, 1, 1), 4 observations.
-- [`missing-features.md`](missing-features.md) (FTR): 7 violations (severity 2, 1, 1, 1, 2, 2, 2), 3 observations.
-- [`ux.md`](ux.md) (UX): 3 violations (severity 2, 1, 1), 2 observations.
+- [`bugs.md`](bugs.md) (BUG): 12 violations (severity 3, 2, 1, 2, 1, 3, 1, 1, 1, 1, 2, 1), 5 observations.
+- [`missing-features.md`](missing-features.md) (FTR): 8 violations (severity 2, 1, 1, 1, 2, 2, 2, 2), 3 observations.
+- [`ux.md`](ux.md) (UX): 4 violations (severity 2, 1, 1, 2), 3 observations.
 
 ## Retired IDs
 

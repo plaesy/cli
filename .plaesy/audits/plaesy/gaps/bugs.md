@@ -4,7 +4,7 @@ This file records behaviour that violates a contract, an invariant, or a convent
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007` (`crates/` has not changed since then). Date: 2026-12-01.
 
-ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`, `GATEWAY`, `DASH`, `UI`.
 
 Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
@@ -34,13 +34,16 @@ Status. `open`, `fixed`, or `won't-fix`.
 | BUG-HTTP-001 | `crates/plaesy/interface/http/src/lib.rs:96-110` (`body_limit_middleware`). | A request without `Content-Length` (for example chunked) gets a size of 0 from `unwrap_or(0)`, so the middleware never rejects it. The handlers then use the framework default limit, which is larger than the 64 KiB the code states (not measured here). | Invariant: request bodies are limited to `MAX_BODY_BYTES` (64 KiB), as the relay HTTP module also does (`agent_http.rs:27,66`). | 1 | source-reviewed | open | Count the bytes actually read, or cap the body reader instead of relying on the header. |
 | BUG-MCP-001 | `crates/plaesy/interface/mcp/src/lib.rs:58-60` (`input.lines()` in `serve`). | An MCP client sends one stdin line that is very large. The whole line is held in memory before it is parsed. | Invariant: protocol input is bounded (the HTTP and relay HTTP paths bound theirs at 64 KiB). This surface has no bound. | 1 | source-reviewed | open | Read lines with a maximum length and return a parse error when it is exceeded. |
 | BUG-ACP-001 | `crates/plaesy/interface/acp/src/lib.rs:94` (`read_line` into an unbounded `String`). | An ACP client sends one stdin line that is very large. | Same invariant as BUG-MCP-001. | 1 | source-reviewed | open | Same as BUG-MCP-001. |
+| BUG-GATEWAY-001 | `crates/plaesy/interface/cli/src/cli/chat_agents.rs:159-181` (`render_incoming` prints `item.sender` and `envelope.text` without filtering), `:231` (`show`), `crates/plaesy/interface/cli/src/cli/gateway.rs:54` (`println!`) | A local agent sends a message whose body contains terminal control sequences (ESC codes). | Principle: the text shown to the user is the text the agent sent. Control sequences can overwrite or hide lines in the user's terminal. | 2 | source-reviewed (effect on a real terminal: UNKNOWN, not run) | open | Strip control characters except newline and tab before printing, and apply the same filter to the sender and id. |
+| BUG-DASH-001 | `crates/plaesy/interface/cli/src/cli/dashboard.rs:245` (`fs::write(path, html)`) | The process is killed while the dashboard is being written. | Principle: a generated output file is either the previous version or the new one. A plain `fs::write` can leave a truncated page, unlike the atomic replace used for `task.md`. | 1 | source-reviewed | open | Write to a temporary file in the same folder, then rename it over the target. |
 
 ## Observations (not violations, not in the table)
 
 - Flaky test `concurrent_workers_claim_a_task_only_once` (`crates/plaesy/support/tasks/src/tasks/claim_test.rs:30-39`). Both tests passed on the first build. Repeating the run 40 times in `plaesy-tasks` passed every time (`test-executed`, no code change). The root cause noted in `.plaesy/context.md` has not been found. No violation can be pointed to in the code.
 - `unwrap` and `expect` in library code (81 uses). Nearly all are static regexes or marked invariants. `designlint` has no panic from user input. No violation.
 - stdout protocol output in `interface/mcp`, `interface/acp`, and `adapter/memory/src/serve`. No `println!` on the protocol path. Only `eprintln!` in `interface/http/src/auth.rs`, which is consistent with the stdout rule.
-- **Redaction of short stored values** (`crates/plaesy/domain/identity/src/secrets/mod.rs:33-41`). A stored value such as `abc` is replaced everywhere it appears. The test `approval_secret_overlapping_values_do_not_leak_suffix` asserts this on purpose, so it is recorded here, not as a violation.
+- Redaction of short stored values (`crates/plaesy/domain/identity/src/secrets/mod.rs:33-41`). A stored value such as `abc` is replaced everywhere it appears. The test `approval_secret_overlapping_values_do_not_leak_suffix` asserts this on purpose, so it is recorded here, not as a violation.
+- Dashboard HTML escaping (`crates/plaesy/interface/cli/src/cli/dashboard.rs:143-155`, `escape_html`) covers `&`, `<`, `>`, `"`, and `'`. Checked; no violation.
 
 ## Checks with no findings
 
