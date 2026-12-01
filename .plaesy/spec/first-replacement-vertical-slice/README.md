@@ -124,7 +124,7 @@ The cohort, success outcome, incumbent baseline, availability/latency/recovery N
 
 Owner decision (orchestrator, cli-152): run-control grants are project roles, not tool strings. Revises section 6 for start and cancel. Cross-project access stays denied with no exception (threat T1).
 
-### 10.1 Roles and permissions
+### 12.1 Roles and permissions
 
 Each principal holds at most one role in its project. Without a role it is `none`.
 
@@ -134,27 +134,27 @@ Each principal holds at most one role in its project. Without a role it is `none
 | start a run | allow | allow | allow | deny `not_run_owner` |
 | cancel a run | allow | allow | allow | deny `not_run_owner` |
 | manage roles (add, set-role) | allow | deny `not_owner` | deny `not_owner` | deny `not_owner` |
-| any action, other project | deny `wrong_project` | deny `wrong_project` | deny `wrong_project` | deny `wrong_project` |
+| any action, principal of another project | deny `unknown_principal` (not registered here) | same | same | same |
 
 - The difference between owner and operator is role management only. Both control runs.
 - A run with no recorded owner (a run from before this change) counts as owned by no principal: only owner and operator may start or cancel it.
 - Bootstrap: `principal add --role owner` is allowed while the project has no owner. Afterwards every role change needs an owner caller.
 - Denial reasons: `not_run_owner`, `not_owner`, plus the existing `wrong_project` and `unknown_principal`.
 
-### 10.2 Run owner
+### 12.2 Run owner
 
 - The run owner is the principal that submitted the run (VS-01).
 - The owner is recorded as the first record of the run in the run log, before any state event.
 - Owner is not part of the state machine. It does not change the transitions in section 4.
 
-### 10.3 Migration of the run log
+### 12.3 Migration of the run log
 
 - Opening a run log with the run store (`plaesy run` commands) adds an owner record for each run that has none. The owner is empty, meaning unowned. The migration is idempotent: a second open adds nothing.
 - The migration refuses to run when the log ends in a torn record. Appending after a torn tail makes the log permanently corrupt (audit BUG-RUN-001), so the operator must repair the log first.
 - Existing record formats are unchanged. Old logs read the same way, with owner empty.
 - Test: open a log written without owner records, check the migrated owner is empty and the state is unchanged, then open it again and check nothing was added.
 
-### 10.4 CLI (local, one project root)
+### 12.4 CLI (local, one project root)
 
 Project root is found as for other commands. Project id is the root folder name, as in `plaesy approvals`. Files, all under `<root>/.plaesy/`: `identity.json` (principals and roles), `runs.log` (run log), `audit.log` (authorization decisions).
 
@@ -165,10 +165,9 @@ The caller is given with `--principal <id>` or `PLAESY_PRINCIPAL`. On the local 
 - `plaesy run cancel --run <id> --principal <id>`: checks cancel. Moves a queued or running run to cancelled.
 - `plaesy principal add <id> --role owner|operator|none --principal <id>` and `plaesy principal set-role <id> --role owner|operator|none --principal <id>`: check manage roles, except the bootstrap in 10.1.
 
-Every command appends its decision (allowed or denied, with reason) to `audit.log`. On denial, nothing changes, the command prints the reason, and it exits with status 1.
+Every command appends its decision (allowed or denied, with reason) to `audit.log`. On denial, no run changes state, the command prints the reason, and it exits with status 1. Opening the run log can still migrate it (12.3) before the check. A principal of another project is not in this project's `identity.json`, so the result is `unknown_principal`; `wrong_project` applies only when a store holds the principal under another project.
 
-### 10.5 Scope limits
+### 12.5 Scope limits
 
 - The tool request path (FTR-AUTHZ-001) is still not wired: there is no tool dispatch surface in the binary.
 - No command inspects runs. Output is the run id and its state line.
-

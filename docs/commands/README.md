@@ -18,6 +18,7 @@ Command behavior and options are described in the pages below. The executable is
 | `mcp` | [MCP server](mcp.md) |
 | `memory` | [Memory subsystem CLI](memory.md) |
 | `projects` | [Local project registry](projects.md) |
+| `run`, `principal` | [Run and principal](run.md) |
 | `reach` | [External data sources](reach.md) |
 | `relay` | [Durable direct messaging between agents](relay.md) |
 | `repair` | [Repair installation](repair.md) |
