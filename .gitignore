@@ -3,6 +3,7 @@
 debug
 target
 dist
+node_modules
 
 .kilo*
 .claude*
