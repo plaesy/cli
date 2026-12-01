@@ -1,87 +1,87 @@
 # Nimbalyst: gap analysis
 
-- **Revisi upstream:** `30482d5b719cd7609fb02645008c2f5088565ab9`.
-- **Ledger:** [README](../../nimbalyst/README.md), tanpa tabel leaf.
-- **Baris:** 661. belum 634, sebagian 27 (NMB-006 turun dari `ada`), ada 0.
-- **Disposisi:** kolaborasi, tracker, agen, CLI, sesi, super loop, MCP, dan penyedia AI dalam domain. Editor, mobile, jendela, navigasi, tema, dikte, dan lisensi luar.
+- **Upstream revision:** `30482d5b719cd7609fb02645008c2f5088565ab9`.
+- **Ledger:** [README](../../nimbalyst/README.md), no leaf table.
+- **Rows:** 661. belum 634, sebagian 27 (NMB-006 downgraded from `ada`), ada 0.
+- **Disposition:** collaboration, tracker, agent, CLI, session, super loop, MCP, and AI providers are in domain. Editor, mobile, windows, navigation, themes, dictation, and license are out of domain.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-Bukti dari bagian "Bukti status plaesy (baris bukan `belum`)" di [inventori](../../nimbalyst/features/README.md). Semua jalur relatif terhadap `crates/plaesy/`.
+Evidence from the section "Bukti status plaesy (baris bukan `belum`)" in the [inventory](../../nimbalyst/features/README.md). All paths are relative to `crates/plaesy/`.
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| NMB-006 | Konten sebagai berkas biasa | `adapter/memory/src/storage/storage_test.rs` (berkas, bukan fungsi) | Turun dari `ada`; perlu nama tes |
-| NMB-007 | Sesi paralel bisa dicari dan dilanjutkan | `interface/cli/src/cli/chat_history.rs`, `chat_history_test.rs` | Berjalan satu per satu, tidak paralel |
-| NMB-110, NMB-111 | Penyedia Anthropic dan OpenAI | `adapter/model-anthropic-tools/src/anthropic_test.rs`, `adapter/model-openai-tools/src/openai_test.rs` | Tidak ada UI chat |
-| NMB-140 | Sesi dilanjutkan setelah restart | `plaesy/tests/run_crash_recovery.rs` | Ini run tugas, bukan sesi AI |
-| NMB-176 | Persetujuan bertahan setelah restart | `domain/workflow/src/policy/approvals_test.rs` | Gerbang persetujuan aksi, bukan prompt izin alat |
-| NMB-195 | Pesan antar agen | `adapter/relay/src/relay_test.rs` | Lokal, tanpa UI |
-| NMB-209, NMB-210 | Super loop dengan learnings | `support/loop/src/loop_run/driver_test.rs`, `completion_test.rs` | Berkas `learnings.md`, bukan `progress.json`; tanpa worktree per loop atau panel |
-| NMB-249 | Pemantauan berkas | `adapter/memory/src/indexer/indexer_test.rs` | Dampak ke indeks, bukan muat ulang editor |
-| NMB-269 | Log audit | `domain/identity/src/authz/authz_test.rs` | Hanya library (authz tanpa pemanggil); sifat append-only belum diverifikasi |
-| NMB-309, NMB-310 | Wiki lokal dan backlink | `adapter/memory/src/storage/storage_test.rs`, `graph/graph_test.rs`, `mcp/mcp_test.rs` | Tanpa validasi sintaks proyek |
-| NMB-331 | Replika sinkron | `adapter/sync/src/sync_test.rs` | Tanpa penyuntingan offline di UI |
-| NMB-366 | `depends_on` dengan deteksi siklus | `support/tasks/src/tasks/issue_test.rs` | |
-| NMB-381 | Izin per prinsipal dan proyek | `domain/identity/src/authz/authz_test.rs` | Hanya library |
-| NMB-397 | Manifest kapabilitas plugin | `plugin/sdk/src/sdk_test.rs` | |
-| NMB-431, NMB-448 | Pencarian hibrida | `adapter/memory/src/search/query.rs`, `search_test.rs` | Tanpa UI |
-| NMB-523 | CLI membuat tugas | `interface/cli/src/cli/tasks_create_test.rs` | Status blocked dan ready ada di kode, tesnya belum dicocokkan |
-| NMB-529 | Perintah memori untuk tulis dan cari | `adapter/memory/src/cli/definitions.rs`, `cli/cli_test.rs` | Tanpa init, move, atau daftar wiki |
-| NMB-533 | Server MCP dengan tool memori | `adapter/memory/src/mcp/mcp_test.rs` | Tanpa tool tracker |
-| NMB-536 | Validasi tautan dan pemindai memori | `storage_test.rs`, `cli/cli_test.rs` | Tidak memeriksa halaman yatim atau usang |
-| NMB-584 | Pencarian hibrida pada Markdown | `adapter/memory/src/search/search_test.rs` | Tanpa cakupan Sessions atau Trackers |
-| NMB-603 | SQLite dengan migrasi saat dibuka | `adapter/sqlite/src/sqlite_test.rs` | Tanpa migrasi dari PGLite |
-| NMB-660 | Tambah tugas dan tolak symlink | `support/tasks/src/tasks/tasks_test.rs` | Pemindahan status dan `tasks validate` ada di kode, tesnya belum dicocokkan |
-| NMB-661 | Tugas sebagai berkas `task.md` | `support/tasks/src/tasks/` | Tanpa UI |
+| NMB-006 | Content as plain files | `adapter/memory/src/storage/storage_test.rs` (file, not function) | Downgraded from `ada`; needs a test name |
+| NMB-007 | Parallel sessions can be searched and resumed | `interface/cli/src/cli/chat_history.rs`, `chat_history_test.rs` | Runs one at a time, not in parallel |
+| NMB-110, NMB-111 | Anthropic and OpenAI providers | `adapter/model-anthropic-tools/src/anthropic_test.rs`, `adapter/model-openai-tools/src/openai_test.rs` | No chat UI |
+| NMB-140 | Sessions resume after restart | `plaesy/tests/run_crash_recovery.rs` | These are task runs, not AI sessions |
+| NMB-176 | Approvals survive restart | `domain/workflow/src/policy/approvals_test.rs` | An action-approval gate, not a tool-permission prompt |
+| NMB-195 | Messages between agents | `adapter/relay/src/relay_test.rs` | Local, no UI |
+| NMB-209, NMB-210 | Super loop with learnings | `support/loop/src/loop_run/driver_test.rs`, `completion_test.rs` | Uses a `learnings.md` file, not `progress.json`; no worktree per loop and no panel |
+| NMB-249 | File watching | `adapter/memory/src/indexer/indexer_test.rs` | Affects the index, not an editor reload |
+| NMB-269 | Audit log | `domain/identity/src/authz/authz_test.rs` | Library only (authz has no caller); append-only property not yet verified |
+| NMB-309, NMB-310 | Local wiki and backlinks | `adapter/memory/src/storage/storage_test.rs`, `graph/graph_test.rs`, `mcp/mcp_test.rs` | No project syntax validation |
+| NMB-331 | Replica sync | `adapter/sync/src/sync_test.rs` | No offline editing in the UI |
+| NMB-366 | `depends_on` with cycle detection | `support/tasks/src/tasks/issue_test.rs` | |
+| NMB-381 | Permissions per principal and per project | `domain/identity/src/authz/authz_test.rs` | Library only |
+| NMB-397 | Plugin capability manifest | `plugin/sdk/src/sdk_test.rs` | |
+| NMB-431, NMB-448 | Hybrid search | `adapter/memory/src/search/query.rs`, `search_test.rs` | No UI |
+| NMB-523 | CLI creates tasks | `interface/cli/src/cli/tasks_create_test.rs` | The blocked and ready statuses exist in code, but their tests have not been matched |
+| NMB-529 | Memory commands to write and search notes | `adapter/memory/src/cli/definitions.rs`, `cli/cli_test.rs` | No init, move, or wiki listing |
+| NMB-533 | MCP server with memory tools | `adapter/memory/src/mcp/mcp_test.rs` | No tracker tools |
+| NMB-536 | Link validation and memory health scan | `storage_test.rs`, `cli/cli_test.rs` | Does not check orphaned or stale pages |
+| NMB-584 | Hybrid search over Markdown notes | `adapter/memory/src/search/search_test.rs` | No shortcut, and no coverage of Sessions or Trackers |
+| NMB-603 | SQLite with schema migration on open | `adapter/sqlite/src/sqlite_test.rs` | No migration from PGLite |
+| NMB-660 | Add tasks and reject symlinks | `support/tasks/src/tasks/tasks_test.rs` | Status movement and `tasks validate` exist in code, but their tests have not been matched |
+| NMB-661 | Tasks as plain `task.md` files | `support/tasks/src/tasks/` | No UI |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Kandidat Plaesy atau catatan |
+| Category | Count | Disposition | Plaesy candidates or notes |
 |---|---:|---|---|
-| Kolaborasi | 66 | dalam, parsial | Audit, wiki, dan sinkron ada sebagian; tim dan izin belum |
-| Editor | 61 | luar | |
-| Editor lintas-editor | 40 | luar | |
-| Sistem tracker | 34 | dalam, parsial | Tugas lokal |
-| Mode agen | 32 | dalam, parsial | `chat` |
-| Mobile iOS | 32 | luar | |
-| CLI dan eksekusi jarak jauh | 32 | dalam, parsial | Perintah `nim` tidak ditemukan di `crates/`; `plaesy memory`, `tasks`, dan `mcp` ada |
-| Ekstensi bawaan | 28 | dalam, parsial | `adapter/memory`, `support/plugins` |
-| Penyedia AI | 18 | dalam, parsial | Dua adaptor, tanpa Ollama di daftar ini |
-| Pemasangan, pembaruan, telemetri | 18 | dalam, parsial | `installer.rs`, `telemetry.rs` |
-| Jendela dan aplikasi | 16 | luar | |
-| Integrasi git | 16 | dalam, parsial | `support/common/src/common/git.rs` |
-| Sesi AI | 14 | dalam, parsial | `chat_history.rs` |
-| Mobile Android | 14 | luar | |
-| Manajemen berkas | 14 | dalam, parsial | |
-| Sistem ekstensi | 13 | dalam, parsial | `plugin/sdk` |
-| Pengaturan | 12 | luar | |
-| Mode suara | 12 | dalam, parsial | `interface/cli/src/cli/voice.rs`, parse saja |
-| Worktree git | 11 | dalam, parsial | `chat_subagent.rs:22` |
-| Workstream | 11 | dalam | |
-| Web console | 11 | dalam, parsial | `interface/cli/src/cli/dashboard.rs`, statis |
-| Tinjauan pull request | 11 | dalam, parsial | `git.rs:263`, teks saja |
-| Server MCP internal | 11 | dalam, parsial | `interface/mcp` |
-| Navigasi | 9 | luar | |
-| Tracker kustom | 8 | dalam | |
-| Terminal | 8 | dalam, parsial | `adapter/pty` |
-| Onboarding dan bantuan | 8 | luar | |
-| Dikte | 8 | luar | |
-| Analitik | 7 | dalam, parsial | `telemetry.rs` |
-| Umpan balik dan laporan bug | 6 | dalam, parsial | `interface/cli/src/cli/triage.rs` |
-| Tab | 6 | luar | |
-| Otomasi | 6 | dalam, parsial | `automation.rs` |
-| Tema | 5 | luar | |
-| Ringkasan README | 5 | | |
-| Pesan dan umpan balik organisasi | 5 | dalam | |
-| Multi-agen dan tim | 5 | dalam, parsial | `adapter/relay` |
-| Tautan bersama | 4 | dalam | |
-| Super loop | 4 | dalam, parsial | `support/loop` |
-| Papan kanban sesi | 4 | dalam, parsial | `tasks board` |
-| Lisensi dan komunitas | 4 | luar | |
+| Collaboration | 66 | in domain, partial | Audit, wiki, and sync partly exist; teams and permissions do not |
+| Editor | 61 | out of domain | |
+| Cross-editor | 40 | out of domain | |
+| Tracker system | 34 | in domain, partial | Local tasks |
+| Agent mode | 32 | in domain, partial | `chat` |
+| iOS mobile | 32 | out of domain | |
+| CLI and remote execution | 32 | in domain, partial | No `nim` command found in `crates/`; `plaesy memory`, `tasks`, and `mcp` exist |
+| Bundled extensions | 28 | in domain, partial | `adapter/memory`, `support/plugins` |
+| AI providers | 18 | in domain, partial | Two adapters; Ollama is not in this list |
+| Install, update, telemetry | 18 | in domain, partial | `installer.rs`, `telemetry.rs` |
+| Windows and apps | 16 | out of domain | |
+| Git integration | 16 | in domain, partial | `support/common/src/common/git.rs` |
+| AI sessions | 14 | in domain, partial | `chat_history.rs` |
+| Android mobile | 14 | out of domain | |
+| File management | 14 | in domain, partial | |
+| Extension system | 13 | in domain, partial | `plugin/sdk` |
+| Settings | 12 | out of domain | |
+| Voice mode | 12 | in domain, partial | `interface/cli/src/cli/voice.rs`, parsing only |
+| Git worktree | 11 | in domain, partial | `chat_subagent.rs:22` |
+| Workstream | 11 | in domain | |
+| Web console | 11 | in domain, partial | `interface/cli/src/cli/dashboard.rs`, static |
+| Pull request review | 11 | in domain, partial | `git.rs:263`, text only |
+| Internal MCP server | 11 | in domain, partial | `interface/mcp` |
+| Navigation | 9 | out of domain | |
+| Custom tracker | 8 | in domain | |
+| Terminal | 8 | in domain, partial | `adapter/pty` |
+| Onboarding and help | 8 | out of domain | |
+| Dictation | 8 | out of domain | |
+| Analytics | 7 | in domain, partial | `telemetry.rs` |
+| Feedback and bug reports | 6 | in domain, partial | `interface/cli/src/cli/triage.rs` |
+| Tabs | 6 | out of domain | |
+| Automation | 6 | in domain, partial | `automation.rs` |
+| Themes | 5 | out of domain | |
+| README summary | 5 | | |
+| Organization messages and feedback | 5 | in domain | |
+| Multi-agent and team | 5 | in domain, partial | `adapter/relay` |
+| Shared links | 4 | in domain | |
+| Super loop | 4 | in domain, partial | `support/loop` |
+| Session kanban board | 4 | in domain, partial | `tasks board` |
+| License and community | 4 | out of domain | |
 
-## Diskrepansi
+## Discrepancies
 
-- **NMB-006:** `ada` ditulis dengan bukti berkas tes, bukan nama fungsi. Diturunkan.
-- **NMB-523, NMB-660:** catatan bukti menyebut status blocked atau pemindahan ada di kode, tetapi tesnya belum dicocokkan. Keduanya bisa turun ke `belum` jika tes memang tidak ada.
-- **Indeks:** `.plaesy/audits.md` mencatat 26 `sebagian` dan 1 `ada`. Setelah verifikasi: 27 `sebagian`, 0 `ada`.
+- **NMB-006:** `ada` was written with evidence of a test file, not a function name. Downgraded.
+- **NMB-523, NMB-660:** the evidence notes say that the blocked status or status movement exists in code, but its test has not been matched. Either could drop to `belum` if no test exists.
+- **Index:** `.plaesy/audits.md` records 26 `sebagian` and 1 `ada`. After verification: 27 `sebagian`, 0 `ada`.

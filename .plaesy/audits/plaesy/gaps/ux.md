@@ -1,33 +1,33 @@
-# Gap UX di Plaesy: alur CLI dan MCP yang membingungkan
+# UX gaps in Plaesy: confusing CLI and MCP flows
 
-Berkas ini mencatat gap pada alur CLI dan MCP, pesan error, dan keadaan yang tidak tertangani. Prinsipnya adalah prinsip usability: pesan harus menjelaskan keadaan dan langkah berikutnya, dan satu konsep dijelaskan dengan satu nama.
+This file records gaps in CLI and MCP flows, error messages, and unhandled states. The principle is usability: a message should explain the state and the next step, and one concept should be named one way. The severity scale, evidence labels, and IDs are defined in the [gaps README](README.md#findings-in-plaesy). Observations are not in the table.
 
-Revisi kode yang ditinjau: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Tanggal: 2026-12-01.
+Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-**ID.** `<JENIS>-<AREA>-NNN`, dengan NNN tiga digit mulai 001 per area. ID tidak pernah dipakai ulang. AREA adalah area modul Plaesy: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Pelanggaran dan observasi.** Setiap baris tabel adalah pelanggaran: ada prinsip, kontrak, atau aturan yang dilanggar. Observasi tidak melanggar prinsip, hanya dicatat di bagian akhir, dan tidak masuk tabel.
+**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Skala severitas, 0 sampai 4.** Dihitung dari dampak dan frekuensi.
+**Severity scale, 0 to 4.** Derived from impact and frequency.
 
-- 0: tidak ada masalah.
-- 1: kecil. Ketidaknyamanan atau kasus jarang, dan ada jalan keluar.
-- 2: sedang. Alur salah atau terblokir, atau dampak pada data yang bisa dipulihkan, dan jalan keluarnya tidak jelas.
-- 3: serius. Hasil salah atau paparan keamanan pada kondisi yang wajar, atau kehilangan data pada alur normal.
-- 4: katastrof. Kehilangan data atau kompromi keamanan pada konfigurasi default tanpa tindakan pengguna.
+- 0: no problem.
+- 1: small. An inconvenience or a rare case, and there is a workaround.
+- 2: moderate. A flow is wrong or blocked, or data impact that can be recovered, and the workaround is unclear.
+- 3: serious. Wrong results or a security exposure under a normal condition, or data loss on a normal flow.
+- 4: catastrophic. Data loss or security compromise under the default configuration without user action.
 
-Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat. Penilaian saat ini dibuat oleh satu penilai dan belum ditinjau ulang.
+If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Label bukti.** `documented` (dokumen atau komentar `///`), `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-read` (assertion tes dibaca), `test-executed` (tes dijalankan dengan perintah scoped), `runtime-verified` (perilaku diamati saat program berjalan), `UNKNOWN` (belum diverifikasi).
+**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, atau `won't-fix`.
+**Status.** `open`, `fixed`, or `won't-fix`.
 
-| ID | Lokasi | Kondisi pemicu | Prinsip atau aturan yang dilanggar | Severitas | Bukti | Status | Rekomendasi |
+| ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
-| UX-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:514-515` (pesan "run-due skipped: another pass is active"), `:360-395` (`PassLock`) | Lock `.run-due.lock` tertinggal setelah crash. Penjadwalan diam sampai 24 jam. | Prinsip: pesan harus menjelaskan keadaan dan langkah berikutnya. Pesan tidak menyebut umur lock, lokasi berkas, atau cara membersihkannya. | 2 | source-reviewed | open | Tampilkan umur lock, path berkas, dan perintah atau langkah untuk membersihkannya jika umurnya lebih dari beberapa menit. |
-| UX-CLI-001 | `crates/plaesy/interface/cli/src/cli/mod.rs:157,159,185` (Automation, ChatSchedule), `crates/plaesy/adapter/memory/src/schedule/mod.rs` | Pengguna ingin menjadwalkan agen. Tiga modul dengan nama mirip tersedia. | Prinsip: satu konsep, satu nama. Tiga penjadwalan (`automation`, `chat-schedule`, jadwal memori) tanpa penjelasan tentang perbedaannya. | 1 | source-reviewed (komentar `///` di `automation.rs:45-97` dan `chat_schedule.rs` ikut dibaca) | open | Tulis perbedaan ketiganya di `--help` dan `docs/commands/`. Pertimbangkan menggabungkan jika fungsinya tumpang tindih. |
+| UX-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:514-515` (the message "run-due skipped: another pass is active"), `:360-395` (`PassLock`) | A `.run-due.lock` is left behind after a crash. Scheduling is silent for up to 24 hours. | Principle: a message must explain the state and the next step. The message does not say how old the lock is, where the file is, or how to remove it. | 2 | source-reviewed | open | Show the lock's age, the file path, and a command or steps to clear it when the age is more than a few minutes. |
+| UX-CLI-001 | `crates/plaesy/interface/cli/src/cli/mod.rs:157,159,185` (Automation, ChatSchedule), `crates/plaesy/adapter/memory/src/schedule/mod.rs` | The user wants to schedule an agent. Three modules with similar names are available. | Principle: one concept, one name. Three schedulers (`automation`, `chat-schedule`, and the memory schedule) with no explanation of how they differ. | 1 | source-reviewed (the `///` comments in `automation.rs:45-97` and `chat_schedule.rs` were also read) | open | Write the differences between the three in `--help` and `docs/commands/`. Consider merging them if their functions overlap. |
 
-## Observasi (bukan pelanggaran, tidak masuk tabel)
+## Observations (not violations, not in the table)
 
-- **Error dari `run-due` tidak menyebut automation mana yang gagal.** Ini terkait BUG-AUTOMATION-001, yang sudah mencatat perilakunya. Perbaikan BUG-AUTOMATION-001 otomatis memperbaiki bagian ini.
-- **Pesan error `hygiene --strict`** (`crates/plaesy/adapter/memory/src/cli/dispatch.rs:73`) mencetak detail kegagalan ke stderr sebelum keluar. Ini sesuai aturan stdout. Tidak ada gap yang tercatat.
+- **An error from `run-due` does not say which automation failed.** This is related to BUG-AUTOMATION-001, which records the behaviour. Fixing BUG-AUTOMATION-001 also fixes this part.
+- **The `hygiene --strict` error message** (`crates/plaesy/adapter/memory/src/cli/dispatch.rs:73`) prints failure details to stderr before exiting. This is consistent with the stdout rule. No gap is recorded.

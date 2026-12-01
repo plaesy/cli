@@ -1,35 +1,35 @@
-# Fitur yang kurang di Plaesy untuk kemampuan yang sudah ada
+# Missing features in Plaesy for capabilities that already exist
 
-Berkas ini mencatat kemampuan yang seharusnya ada karena Plaesy sudah punya modul atau perintah yang terkait. Kemampuan ini tidak harus ada di produk pesaing mana pun.
+This file records capabilities that should exist because Plaesy already has a related module or command. These capabilities do not have to exist in any competitor product. The severity scale, evidence labels, and IDs are defined in the [gaps README](README.md#findings-in-plaesy). Observations are not in the table.
 
-Revisi kode yang ditinjau: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Tanggal: 2026-12-01.
+Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-**ID.** `<JENIS>-<AREA>-NNN`, dengan NNN tiga digit mulai 001 per area. ID tidak pernah dipakai ulang. AREA adalah area modul Plaesy: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+**ID.** `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
 
-**Pelanggaran dan observasi.** Setiap baris tabel adalah pelanggaran: ada prinsip, kontrak, atau aturan yang dilanggar. Observasi tidak melanggar prinsip, hanya dicatat di bagian akhir, dan tidak masuk tabel.
+**Violations and observations.** Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
-**Skala severitas, 0 sampai 4.** Dihitung dari dampak dan frekuensi.
+**Severity scale, 0 to 4.** Derived from impact and frequency.
 
-- 0: tidak ada masalah.
-- 1: kecil. Ketidaknyamanan atau kasus jarang, dan ada jalan keluar.
-- 2: sedang. Alur salah atau terblokir, atau dampak pada data yang bisa dipulihkan, dan jalan keluarnya tidak jelas.
-- 3: serius. Hasil salah atau paparan keamanan pada kondisi yang wajar, atau kehilangan data pada alur normal.
-- 4: katastrof. Kehilangan data atau kompromi keamanan pada konfigurasi default tanpa tindakan pengguna.
+- 0: no problem.
+- 1: small. An inconvenience or a rare case, and there is a workaround.
+- 2: moderate. A flow is wrong or blocked, or data impact that can be recovered, and the workaround is unclear.
+- 3: serious. Wrong results or a security exposure under a normal condition, or data loss on a normal flow.
+- 4: catastrophic. Data loss or security compromise under the default configuration without user action.
 
-Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat. Penilaian saat ini dibuat oleh satu penilai dan belum ditinjau ulang.
+If two assessors disagree, use the higher value unless there is a strong reason. This rating was made by one assessor and has not yet been reviewed.
 
-**Label bukti.** `documented` (dokumen atau komentar `///`), `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-read` (assertion tes dibaca), `test-executed` (tes dijalankan dengan perintah scoped), `runtime-verified` (perilaku diamati saat program berjalan), `UNKNOWN` (belum diverifikasi).
+**Evidence labels.** `documented` (documents or `///` comments), `source-reviewed` (code read, behaviour not run), `test-read` (test assertions read), `test-executed` (tests run with a scoped command), `runtime-verified` (behaviour observed while the program ran), `UNKNOWN` (not yet verified).
 
-**Status.** `open`, `fixed`, atau `won't-fix`.
+**Status.** `open`, `fixed`, or `won't-fix`.
 
-| ID | Lokasi | Kondisi pemicu | Prinsip atau aturan yang dilanggar | Severitas | Bukti | Status | Rekomendasi |
+| ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation |
 |---|---|---|---|---|---|---|---|
-| FTR-RELAY-001 | `crates/plaesy/adapter/relay/src/relay.rs:650` (`release_claim`), `crates/plaesy/interface/cli/src/cli/relay.rs:21-56` (Send, Inbox, Wait, Claim, Ack) | Consumer yang mengklaim pesan mati. Klaim ditahan sampai lease habis (default 300 detik). | Kemampuan: `release_claim` ada di domain dan dipakai lewat HTTP agen (`interface/cli/src/cli/agent_http.rs:129,568-580`), tetapi `plaesy relay` tidak punya perintah release. | 1 | source-reviewed | open | Tambah `plaesy relay release` yang memakai token klaim, sejajar dengan `ack`. |
-| FTR-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:45-97` (varian `Action`), `:316-327` (`remove` menghapus `.runs.jsonl`) | Pengguna ingin mengubah jadwal atau prompt automation. | Kemampuan: `pause` dan `resume` sudah ada, tetapi definisi tidak bisa diubah. Pengguna harus `rm` lalu `create`, dan `rm` menghapus riwayat run. | 2 | source-reviewed | open | Tambah `automation edit` yang mempertahankan riwayat run dan memvalidasi jadwal dengan cara yang sama seperti `create`. |
-| FTR-AUTOMATION-002 | `crates/plaesy/interface/cli/src/cli/automation.rs:97-100` (`RunDue { path }`) | Pengguna ingin melihat automation yang jatuh tempo tanpa mengantrekan. | Kemampuan: `run-due` langsung mengantrekan dan menandai `last_run`. Tidak ada cara pratinjau. | 1 | source-reviewed | open | Tambah `--dry-run` yang menghitung daftar tanpa menulis apa pun. |
-| FTR-RELAY-002 | `crates/plaesy/adapter/relay/src/relay.rs:737` (`purge_completed`) | Pesan relay yang sudah selesai menumpuk di `relay.sqlite`. | Kemampuan: `purge_completed` ada di domain, tetapi tidak punya pemanggil di `crates/plaesy` di luar `relay.rs` (pencarian nama fungsi). | 1 | source-reviewed | open | Ekspos lewat `plaesy relay purge --older-than <durasi>`, atau jadwalkan pembersihan di `run-due`. |
+| FTR-RELAY-001 | `crates/plaesy/adapter/relay/src/relay.rs:650` (`release_claim`), `crates/plaesy/interface/cli/src/cli/relay.rs:21-56` (Send, Inbox, Wait, Claim, Ack) | A consumer that claimed a message dies. The claim is held until the lease expires (default 300 seconds). | Capability: `release_claim` exists in the domain and is used through the agent HTTP API (`interface/cli/src/cli/agent_http.rs:129,568-580`), but `plaesy relay` has no release command. | 1 | source-reviewed | open | Add `plaesy relay release` that uses the claim token, in line with `ack`. |
+| FTR-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:45-97` (`Action` variants), `:316-327` (`remove` deletes `.runs.jsonl`) | The user wants to change an automation's schedule or prompt. | Capability: `pause` and `resume` exist, but the definition cannot be changed. The user has to run `rm` and then `create`, and `rm` deletes the run history. | 2 | source-reviewed | open | Add `automation edit` that keeps the run history and validates the schedule the same way `create` does. |
+| FTR-AUTOMATION-002 | `crates/plaesy/interface/cli/src/cli/automation.rs:97-100` (`RunDue { path }`) | The user wants to see which automations are due without queueing them. | Capability: `run-due` queues immediately and sets `last_run`. There is no preview. | 1 | source-reviewed | open | Add `--dry-run`, which computes the list without writing anything. |
+| FTR-RELAY-002 | `crates/plaesy/adapter/relay/src/relay.rs:737` (`purge_completed`) | Completed relay messages pile up in `relay.sqlite`. | Capability: `purge_completed` exists in the domain, but no caller in `crates/plaesy` outside `relay.rs` (searched by function name). | 1 | source-reviewed | open | Expose it as `plaesy relay purge --older-than <duration>`, or schedule the cleanup in `run-due`. |
 
-## Observasi (bukan kekurangan, tidak masuk tabel)
+## Observations (not gaps, not in the table)
 
-- **Relay memakai lease yang kedaluwarsa.** Klaim yang lease-nya habis kembali ke `menunggu`. Ini perilaku yang benar. Yang kurang hanya cara melepas klaim lebih awal (FTR-RELAY-001).
-- **Hapus notifikasi per ID sudah ada.** `notify clear --id` (`interface/cli/src/cli/notify.rs:37-42`) memenuhi kebutuhan yang tadinya dicurigai kurang.
+- **Relay uses expiring leases.** A claim whose lease has expired returns to `menunggu`. This is correct behaviour. The only thing missing is a way to release a claim earlier (FTR-RELAY-001).
+- **Deleting a notification by ID already exists.** `notify clear --id` (`interface/cli/src/cli/notify.rs:37-42`) covers the need that was suspected to be missing.

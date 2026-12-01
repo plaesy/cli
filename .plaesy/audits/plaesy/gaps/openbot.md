@@ -1,60 +1,60 @@
 # OpenBot: gap analysis
 
-- **Revisi upstream:** `0f1737857e878a8f46c5a5bce2fdd1e80f5eefe5`.
-- **Ledger:** tidak ada. Analisis hanya dari [inventori](../../openbot/features/README.md).
-- **Baris:** 270. belum 260, sebagian 10. Tidak ada `ada`.
-- **Disposisi:** provider, rutin, skill, server, automasi, webhook, antrean, alur kerja, agen, memori, dan keamanan dalam domain. Browser, mobile, computer use, remote desktop, tampilan, penagihan, dan lokalisasi luar.
+- **Upstream revision:** `0f1737857e878a8f46c5a5bce2fdd1e80f5eefe5`.
+- **Ledger:** none. The analysis comes only from the [inventory](../../openbot/features/README.md).
+- **Rows:** 270. belum 260, sebagian 10. No `ada`.
+- **Disposition:** providers, routines, skills, server, local automation, webhooks, queues, workflows, agents, memory, and security are in domain. Browser, mobile, computer use, remote desktop, display, billing, and localisation are out of domain.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| OBT-036 | Antrean FIFO per agen | `adapter/relay/src/relay.rs` | |
-| OBT-037 | Pesan antrean bertahan setelah restart | `adapter/relay/src/relay.rs` (SQLite) | |
-| OBT-039 | Pesan agen ke agen dari kotak masuk | `adapter/relay/src/relay.rs` (`send`, `inbox`) | |
-| OBT-040 | Kunci idempotensi `--id` | `adapter/relay/src/relay.rs:93-94,220` (`IdempotencyConflict`) | Kunci dengan isi berbeda ditolak |
-| OBT-044 | Pembatalan pesan atau run yang diantrekan | `domain/workflow/src/task_run/mod.rs` | |
-| OBT-045 | Status run dari status antrean | (tidak dipetakan ke path di sini; lihat catatan inventori) | |
-| OBT-095 | Endpoint kustom OpenAI-compatible dengan API key | `adapter/model-openai-tools/src/openai_test.rs` | |
-| OBT-097 | Ollama dengan tool call dan batas putaran | `adapter/model-ollama/src/ollama_test.rs` | |
-| OBT-104 | Simpan memori lewat tool `remember` | `adapter/memory/src/mcp/mcp_test.rs` | Nama tool berbeda (`memory_remember`) |
-| OBT-105 | Cari memori lewat tool `search_memories` | `adapter/memory/src/mcp/mcp_test.rs` | Nama tool berbeda (`memory_search`) |
+| OBT-036 | FIFO queue per agent | `adapter/relay/src/relay.rs` | |
+| OBT-037 | Queued messages survive restart | `adapter/relay/src/relay.rs` (SQLite) | |
+| OBT-039 | Agent-to-agent messages from the inbox | `adapter/relay/src/relay.rs` (`send`, `inbox`) | |
+| OBT-040 | `--id` idempotency key | `adapter/relay/src/relay.rs:93-94,220` (`IdempotencyConflict`) | A key reused with different content is rejected |
+| OBT-044 | Cancelling a queued message or run | `domain/workflow/src/task_run/mod.rs` | |
+| OBT-045 | Run status from queue status | (not mapped to a path here; see the inventory note) | |
+| OBT-095 | Custom OpenAI-compatible endpoint with an API key | `adapter/model-openai-tools/src/openai_test.rs` | |
+| OBT-097 | Ollama with tool calls and a turn limit | `adapter/model-ollama/src/ollama_test.rs` | |
+| OBT-104 | Store memory with the `remember` tool | `adapter/memory/src/mcp/mcp_test.rs` | Tool name differs (`memory_remember`) |
+| OBT-105 | Search memory with the `search_memories` tool | `adapter/memory/src/mcp/mcp_test.rs` | Tool name differs (`memory_search`) |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Kandidat Plaesy atau catatan |
+| Category | Count | Disposition | Plaesy candidates or notes |
 |---|---:|---|---|
-| Provider | 35 | dalam, parsial | Tiga adaptor; rantai provider (`providers.rs:50`) |
-| Rutin | 16 | dalam, parsial | `automation.rs`, `support/loop` |
-| Skill | 13 | dalam, parsial | `skills.rs` |
-| Server | 13 | dalam, parsial | `interface/cli/src/cli/server.rs`, `remote.rs` |
-| Automasi lokal | 13 | dalam, parsial | `automation.rs` |
-| Webhook | 12 | dalam, parsial | Tes `chat_webhook_test.rs` di `support/common` (perlu dibaca) |
-| Rilis | 12 | dalam, parsial | `update.rs`, `installer.rs` |
-| Chat | 12 | dalam, parsial | `plaesy chat` |
-| Browser | 12 | luar | |
-| Messaging | 11 | dalam, parsial | `relay`, `notify.rs` |
-| Alur kerja | 11 | dalam, parsial | `domain/workflow` |
-| Agen | 10 | dalam | |
-| Mobile | 9 | luar | |
-| Lampiran | 9 | | |
-| Antrean | 9 | dalam, parsial | `adapter/relay` |
-| Instalasi | 8 | dalam, parsial | `installer.rs` |
-| Computer Use | 8 | luar | |
-| Akun | 7 | dalam | `domain/identity` (library); `tenancy` terhubung |
-| Tampilan | 6 | luar | |
-| Penagihan | 5 | luar | |
-| Memori | 5 | dalam, parsial | `adapter/memory` |
-| Status | 4 | dalam | |
-| Remote desktop | 4 | luar | |
-| Keamanan | 4 | dalam, parsial | `policy`, `secrets` |
-| Channel | 4 | dalam, parsial | |
-| Telemetri | 3 | dalam, parsial | `telemetry.rs` |
-| Notifikasi | 2 | dalam, parsial | `notify.rs` |
-| Akses dan tim | 2 | dalam | `authz` (library, tanpa pemanggil) |
-| Lokalisasi | 1 | luar | |
+| Provider | 35 | in domain, partial | Three adapters; provider chain (`providers.rs:50`) |
+| Routines | 16 | in domain, partial | `automation.rs`, `support/loop` |
+| Skill | 13 | in domain, partial | `skills.rs` |
+| Server | 13 | in domain, partial | `interface/cli/src/cli/server.rs`, `remote.rs` |
+| Local automation | 13 | in domain, partial | `automation.rs` |
+| Webhook | 12 | in domain, partial | Test `chat_webhook_test.rs` in `support/common` (needs reading) |
+| Release | 12 | in domain, partial | `update.rs`, `installer.rs` |
+| Chat | 12 | in domain, partial | `plaesy chat` |
+| Browser | 12 | out of domain | |
+| Messaging | 11 | in domain, partial | `relay`, `notify.rs` |
+| Workflow | 11 | in domain, partial | `domain/workflow` |
+| Agent | 10 | in domain | |
+| Mobile | 9 | out of domain | |
+| Attachments | 9 | | |
+| Queue | 9 | in domain, partial | `adapter/relay` |
+| Installation | 8 | in domain, partial | `installer.rs` |
+| Computer Use | 8 | out of domain | |
+| Account | 7 | in domain | `domain/identity` (library); `tenancy` wired |
+| Display | 6 | out of domain | |
+| Billing | 5 | out of domain | |
+| Memory | 5 | in domain, partial | `adapter/memory` |
+| Status | 4 | in domain | |
+| Remote desktop | 4 | out of domain | |
+| Security | 4 | in domain, partial | `policy`, `secrets` |
+| Channel | 4 | in domain, partial | |
+| Telemetry | 3 | in domain, partial | `telemetry.rs` |
+| Notifications | 2 | in domain, partial | `notify.rs` |
+| Access and team | 2 | in domain | `authz` (library, no caller) |
+| Localisation | 1 | out of domain | |
 
-## Diskrepansi
+## Discrepancies
 
-- **Ledger tidak ada:** tidak bisa memeriksa klaim arsitektur upstream. Perlu ledger sebelum gap bisa diperdalam.
-- **OBT-104 dan OBT-105:** bukti sudah ada, tetapi nama tool berbeda. Status `sebagian` tetap, dengan catatan bahwa kontrak tool tidak sama.
+- **No ledger:** the upstream architecture claims cannot be checked. A ledger is needed before the gaps can be examined in depth.
+- **OBT-104 and OBT-105:** the evidence exists, but the tool names differ. The status stays `sebagian`, with a note that the tool contract is not the same.

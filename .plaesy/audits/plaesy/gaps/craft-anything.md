@@ -1,66 +1,66 @@
 # Craft Anything: gap analysis
 
-- **Revisi upstream:** `ba46f341abf0c31e83d050bbc0f0d7ebba295367`.
+- **Upstream revision:** `ba46f341abf0c31e83d050bbc0f0d7ebba295367`.
 - **Ledger:** [README](../../craft-anything/README.md).
-- **Baris:** 442. belum 433, sebagian 9. Tidak ada `ada`.
-- **Disposisi:** sebagian besar luar domain. Produk ini adalah toolkit reverse engineering dan analisis program (native, Apple, Android, Frida, .NET, Java, Electron, Telepon). Kategori yang dalam domain: keamanan, agen AI, penyedia AI, plugin, distribusi, pemasangan, berkas, dan pemeriksaan.
+- **Rows:** 442. belum 433, sebagian 9. No `ada`.
+- **Disposition:** mostly out of domain. The product is a toolkit for reverse engineering and program analysis (native, Apple, Android, Frida, .NET, Java, Electron, telephone). The categories in domain are security, AI agents, AI providers, plugins, distribution, installation, files, and checks.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| CRA-008 | Gerbang persetujuan untuk tindakan dengan efek eksternal | `domain/workflow/src/policy/policy_test.rs` (dan `policy/approvals.rs`, terhubung lewat `plaesy approvals`) | Tindakan yang ditolak tanpa persetujuan eksplisit perlu dicek per tindakan |
-| CRA-058 | Claude Code sebagai pembangun, memakai login sendiri | `support/common/src/config/delegate_test.rs` | Lihat catatan inventori |
-| CRA-070 | Penyedia Anthropic | `adapter/model-anthropic-tools/src/anthropic_test.rs` | |
-| CRA-071 | Penyedia OpenAI | `adapter/model-openai-tools/src/openai_test.rs` | |
-| CRA-074 | Server lokal OpenAI-compatible | Tidak dipetakan ke path di sini (lihat catatan inventori) | |
-| CRA-089 | Server MCP lewat stdin dan stdout | `interface/mcp/src/mcp_test.rs` | |
-| CRA-100 | Berkas bernomor versi dan migrasi bertingkat | `adapter/sqlite/src/sqlite_test.rs` | Tes ini menguji migrasi **basis data**, bukan berkas proyek. Kesetaraan perlu ditinjau |
-| CRA-101 | Berkas versi lebih baru ditolak | `adapter/sqlite/src/sqlite_test.rs` | Sama dengan CRA-100 |
-| CRA-108 | Dua tema yang bisa dipilih | `interface/client/src/state/preferences_test.rs` | Antarmuka desktop luar domain |
+| CRA-008 | Approval gate for actions with external effects | `domain/workflow/src/policy/policy_test.rs` (and `policy/approvals.rs`, wired through `plaesy approvals`) | Actions refused without explicit approval need checking one by one |
+| CRA-058 | Claude Code as the builder, using its own login | `support/common/src/config/delegate_test.rs` | See the inventory note |
+| CRA-070 | Anthropic provider | `adapter/model-anthropic-tools/src/anthropic_test.rs` | |
+| CRA-071 | OpenAI provider | `adapter/model-openai-tools/src/openai_test.rs` | |
+| CRA-074 | Local OpenAI-compatible server | Not mapped to a path here (see the inventory note) | |
+| CRA-089 | MCP server over stdin and stdout | `interface/mcp/src/mcp_test.rs` | |
+| CRA-100 | Versioned files with staged migration | `adapter/sqlite/src/sqlite_test.rs` | This test checks database **migration**, not project files. Equivalence needs review |
+| CRA-101 | Files from a newer version are refused | `adapter/sqlite/src/sqlite_test.rs` | Same as CRA-100 |
+| CRA-108 | Two selectable themes | `interface/client/src/state/preferences_test.rs` | Desktop UI is out of domain |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Catatan |
+| Category | Count | Disposition | Notes |
 |---|---:|---|---|
-| Tool: Program native | 36 | luar | Reverse engineering |
-| Tool: Format berkas | 36 | luar | |
-| Tool: Esensial | 36 | luar | |
-| Tool: Telepon (adb) | 24 | luar | |
-| Tool: Situs (browser) | 24 | luar | |
-| Tool: Proyek | 21 | luar | |
-| Tool: Perbandingan dan rebuild | 17 | luar | |
-| Keamanan | 15 | dalam, parsial | `policy`, `secrets` (redaksi terhubung di `triage.rs`) |
-| Aplikasi desktop | 15 | luar | |
-| Agen AI | 15 | dalam, parsial | `chat`, `delegate` |
-| Tool: Program berjalan (runtime) | 14 | luar | |
-| Tool: Apple | 14 | luar | |
-| Tool: Android | 14 | luar | |
-| Distribusi | 14 | dalam, parsial | `installer.rs` |
-| Antarmuka | 12 | luar | |
-| Tool: Electron dan JavaScript | 11 | luar | |
-| Tool: rebuild (crates/ai) | 10 | luar | |
-| Tool: Frida | 9 | luar | |
-| Tool: Engine dan pengaturan | 9 | luar | |
-| Tool: .NET | 8 | luar | |
-| Plugin | 7 | dalam, parsial | `plugin/sdk` |
-| Tool: Java | 6 | luar | |
-| Tool: Build | 6 | luar | |
-| Berkas | 5 | dalam, parsial | |
-| Tool: setup (crates/setup) | 4 | luar | |
-| Pemeriksaan | 4 | dalam | |
-| Pemasangan | 4 | dalam, parsial | `installer.rs` |
-| Penyedia AI | 3 | dalam, parsial | Tiga adaptor |
-| Lokalisasi | 3 | luar | |
-| Tool: kunci aset (crates/ai) | 3 | luar | |
-| Tool: model AI (crates/ai) | 2 | luar | |
-| Studi | 2 | | |
-| Produk, Mode, Bangun | 5 | | |
-| Tool: Basis data | 1 | luar | |
-| Pengembang | 1 | dalam | |
-| Pelaporan, Bukti, Aset | 3 | | |
+| Tool: native programs | 36 | out of domain | Reverse engineering |
+| Tool: file formats | 36 | out of domain | |
+| Tool: essentials | 36 | out of domain | |
+| Tool: telephone (adb) | 24 | out of domain | |
+| Tool: websites (browser) | 24 | out of domain | |
+| Tool: projects | 21 | out of domain | |
+| Tool: comparison and rebuild | 17 | out of domain | |
+| Security | 15 | in domain, partial | `policy`, `secrets` (redaction wired in `triage.rs`) |
+| Desktop app | 15 | out of domain | |
+| AI agents | 15 | in domain, partial | `chat`, `delegate` |
+| Tool: running programs (runtime) | 14 | out of domain | |
+| Tool: Apple | 14 | out of domain | |
+| Tool: Android | 14 | out of domain | |
+| Distribution | 14 | in domain, partial | `installer.rs` |
+| Interface | 12 | out of domain | |
+| Tool: Electron and JavaScript | 11 | out of domain | |
+| Tool: rebuild (crates/ai) | 10 | out of domain | |
+| Tool: Frida | 9 | out of domain | |
+| Tool: engine and settings | 9 | out of domain | |
+| Tool: .NET | 8 | out of domain | |
+| Plugin | 7 | in domain, partial | `plugin/sdk` |
+| Tool: Java | 6 | out of domain | |
+| Tool: build | 6 | out of domain | |
+| Files | 5 | in domain, partial | |
+| Tool: setup (crates/setup) | 4 | out of domain | |
+| Checks | 4 | in domain | |
+| Installation | 4 | in domain, partial | `installer.rs` |
+| AI providers | 3 | in domain, partial | Three adapters |
+| Localisation | 3 | out of domain | |
+| Tool: asset keys (crates/ai) | 3 | out of domain | |
+| Tool: AI models (crates/ai) | 2 | out of domain | |
+| Studies | 2 | | |
+| Products, modes, build | 5 | | |
+| Tool: databases | 1 | out of domain | |
+| Developer | 1 | in domain | |
+| Reporting, evidence, assets | 3 | | |
 
-## Diskrepansi
+## Discrepancies
 
-- **CRA-100 dan CRA-101:** bukti berupa tes migrasi SQLite, bukan tes berkas proyek craft. Turunkan jika kesetaraan tidak bisa dibuktikan.
-- **Kategori luar domain:** sekitar 360 baris. Tidak dicek per baris karena produk ini tidak menjadi target Plaesy.
+- **CRA-100 and CRA-101:** the evidence is a SQLite migration test, not a test of Craft project files. Lower these if equivalence cannot be shown.
+- **Out-of-domain categories:** about 360 rows. They were not checked row by row because this product is not a Plaesy target.

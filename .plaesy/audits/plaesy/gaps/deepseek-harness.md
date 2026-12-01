@@ -1,36 +1,36 @@
 # DeepSeek Harness: gap analysis
 
-- **Revisi upstream:** `39163dd30f703a79079e2d2446545cff3c453738`.
-- **Ledger:** [README](../../deepseek-harness/README.md), tanpa tabel leaf.
-- **Baris:** 153. belum 148, sebagian 5. Tidak ada `ada`.
-- **Disposisi:** dalam domain untuk sebagian besar kategori (agen dan tool, model dan kredensial, keamanan, otomasi, integrasi, profil dan plugin, CLI, sesi). Web UI dan Desktop/SDK luar.
+- **Upstream revision:** `39163dd30f703a79079e2d2446545cff3c453738`.
+- **Ledger:** [README](../../deepseek-harness/README.md), no leaf table.
+- **Rows:** 153. belum 148, sebagian 5. No `ada`.
+- **Disposition:** in domain for most categories (agents and tools, models and credentials, security, automation, integration, profiles and plugins, CLI, sessions). Web UI and Desktop/SDK are out of domain.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| DSH-045 | Ulang otomatis permintaan model yang gagal | `support/loop/src/delegate/retry.rs:39` (`RetryPolicy`), `support/loop/src/delegate_test.rs` | Kebijakan `always` tanpa batas perlu dicek |
-| DSH-047 | Protokol `openai-completions` untuk model dengan tool call | `adapter/model-openai-tools/src/lib.rs` | Hanya adaptor OpenAI-compatible |
-| DSH-048 | Protokol `anthropic-messages` untuk model dengan tool call | `adapter/model-anthropic-tools/src/lib.rs` | |
-| DSH-073 | Perintah latar belakang: output dibaca lewat `job_output`, notifikasi saat selesai | `support/loop/src/loop_run/jobs.rs` (`start`, `read_result`) | Notifikasi ke sesi belum ada |
-| DSH-133 | ACP stdio: `dsh --profile acp` | `interface/cli/src/cli/acp.rs`, `interface/acp/src/acp_test.rs` | Alias `dsh` hanya terdaftar sebagai harness (`support/common/src/harness.rs:106`), tanpa profil ACP bernama `dsh` |
+| DSH-045 | Automatic retry of failed model requests | `support/loop/src/delegate/retry.rs:39` (`RetryPolicy`), `support/loop/src/delegate_test.rs` | The `always` policy without a limit needs checking |
+| DSH-047 | `openai-completions` protocol for models with tool calls | `adapter/model-openai-tools/src/lib.rs` | OpenAI-compatible adapter only |
+| DSH-048 | `anthropic-messages` protocol for models with tool calls | `adapter/model-anthropic-tools/src/lib.rs` | |
+| DSH-073 | Background commands: output read through `job_output`, notification on completion | `support/loop/src/loop_run/jobs.rs` (`start`, `read_result`) | Notification to the session does not exist yet |
+| DSH-133 | ACP stdio: `dsh --profile acp` | `interface/cli/src/cli/acp.rs`, `interface/acp/src/acp_test.rs` | The alias `dsh` is registered only as a harness (`support/common/src/harness.rs:106`), with no ACP profile named `dsh` |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Kandidat Plaesy atau catatan |
+| Category | Count | Disposition | Plaesy candidates or notes |
 |---|---:|---|---|
-| Agen dan tool | 19 | dalam, parsial | `chat_tools.rs`, `delegate` |
-| Model dan kredensial | 19 | dalam, parsial | Tiga adaptor; `providers.rs` (rantai) |
-| Keamanan | 14 | dalam, parsial | `policy`, `secrets`, `triage.rs` |
-| Jaringan dan privasi | 14 | dalam, parsial | `telemetry.rs` (opt-in lokal) |
-| Otomasi | 13 | dalam, parsial | `automation.rs`, `support/loop` |
-| Integrasi | 12 | dalam, parsial | MCP, ACP, gateway |
-| Profil dan plugin | 11 | dalam, parsial | `plugin/sdk` (grant kapabilitas) |
-| CLI | 10 | dalam | |
-| Sesi | 9 | dalam, parsial | `chat_history.rs` |
-| Web UI | 7 | luar | `dashboard.rs` (statis, tanpa server) |
-| Desktop dan SDK | 5 | luar | |
+| Agents and tools | 19 | in domain, partial | `chat_tools.rs`, `delegate` |
+| Models and credentials | 19 | in domain, partial | Three adapters; `providers.rs` (chain) |
+| Security | 14 | in domain, partial | `policy`, `secrets`, `triage.rs` |
+| Network and privacy | 14 | in domain, partial | `telemetry.rs` (local opt-in) |
+| Automation | 13 | in domain, partial | `automation.rs`, `support/loop` |
+| Integration | 12 | in domain, partial | MCP, ACP, gateway |
+| Profiles and plugins | 11 | in domain, partial | `plugin/sdk` (capability grants) |
+| CLI | 10 | in domain | |
+| Sessions | 9 | in domain, partial | `chat_history.rs` |
+| Web UI | 7 | out of domain | `dashboard.rs` (static, no server) |
+| Desktop and SDK | 5 | out of domain | |
 
-## Diskrepansi
+## Discrepancies
 
-- **DSH-073 dan DSH-133:** bukti ada, tetapi celah (notifikasi, profil `dsh`) perlu dicatat di inventori supaya tidak dibaca sebagai paritas penuh.
+- **DSH-073 and DSH-133:** the evidence exists, but the gaps (notification, the `dsh` profile) need recording in the inventory so they are not read as full parity.

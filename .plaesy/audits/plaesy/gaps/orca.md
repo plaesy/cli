@@ -1,61 +1,61 @@
 # Orca: gap analysis
 
-- **Revisi upstream:** `65c84d41101e2e6255f64155985de873fc81c902`.
-- **Ledger:** [README](../../orca/README.md), tanpa tabel leaf.
-- **Baris:** 451. belum 437, sebagian 14. Tidak ada `ada`.
-- **Disposisi:** orkestrasi agen, worktree, git, agen, konfigurasi, CLI, remote, tugas, otomasi, notifikasi, dan penggunaan dalam domain. Editor, browser, mobile, UI, computer use, dan emulator luar.
+- **Upstream revision:** `65c84d41101e2e6255f64155985de873fc81c902`.
+- **Ledger:** [README](../../orca/README.md), no leaf table.
+- **Rows:** 451. belum 437, sebagian 14. No `ada`.
+- **Disposition:** agent orchestration, worktree, git, agent, configuration, CLI, remote, tasks, automation, notifications, and usage are in domain. Editor, browser, mobile, UI, computer use, and emulator are out of domain.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| ORC-356 | `task-create` dan `task-update`, termasuk blocked | `support/tasks/src/tasks/mod.rs` | |
-| ORC-360 | `check` mengambil mail FIFO, `--peek` tidak mengonsumsi | `adapter/relay/src/relay.rs` | |
-| ORC-361 | `send` ke dispatch, run, atau grup | `adapter/relay/src/relay.rs` | Alamat grup tidak ditemukan di `relay.rs` |
-| ORC-368 | `worker-stop` membekukan dispatch | `domain/workflow/src/task_run/mod.rs` | Kontrol worker belum dicek |
-| ORC-373 | `gate-create` dan `gate-resolve` | `domain/workflow/src/policy/mod.rs` | |
-| ORC-443 | Pesan durable sampai di-ack | `adapter/relay/src/relay.rs` | |
-| ORC-444 | Setiap pesan dikirim sekali | `adapter/relay/src/relay.rs` | |
-| ORC-445 | Transisi status dispatch yang tervalidasi | `domain/workflow/src/task_run/mod.rs` | |
-| ORC-446 | Klaim tugas eksklusif | `support/tasks/src/tasks/claim.rs`, `claim_test.rs` | |
-| ORC-447 | Persetujuan per ID tindakan | `domain/workflow/src/policy/approvals.rs`, `approvals_test.rs` | Terhubung lewat `plaesy approvals` |
-| ORC-448 | Automation berulang | `adapter/memory/src/schedule/mod.rs` | Jadwal memori, bukan automation agen |
-| ORC-449 | Pemakaian token per provider | `support/loop/src/delegate/usage.rs` (anggaran harian di `:210,228`), `usage_test.rs` | Agregasi per periode lain belum dicek |
-| ORC-450 | `--json` ke stdout | `interface/cli/src/cli/reach.rs` | Cakupan `--json` per perintah belum dicek |
-| ORC-451 | Notifikasi dalam daftar berkapasitas tetap | `interface/client/src/state/notifications.rs` | **Tanpa tes** (catatan agent-orchestrator); bukti `notify_test.rs` mungkin lebih tepat |
+| ORC-356 | `task-create` and `task-update`, including blocked | `support/tasks/src/tasks/mod.rs` | |
+| ORC-360 | `check` takes FIFO mail; `--peek` does not consume | `adapter/relay/src/relay.rs` | |
+| ORC-361 | `send` to a dispatch, run, or group | `adapter/relay/src/relay.rs` | No group address found in `relay.rs` |
+| ORC-368 | `worker-stop` freezes the dispatch | `domain/workflow/src/task_run/mod.rs` | Worker control not checked yet |
+| ORC-373 | `gate-create` and `gate-resolve` | `domain/workflow/src/policy/mod.rs` | |
+| ORC-443 | Durable messages until acknowledged | `adapter/relay/src/relay.rs` | |
+| ORC-444 | Each message is sent once | `adapter/relay/src/relay.rs` | |
+| ORC-445 | Validated dispatch status transitions | `domain/workflow/src/task_run/mod.rs` | |
+| ORC-446 | Exclusive task claim | `support/tasks/src/tasks/claim.rs`, `claim_test.rs` | |
+| ORC-447 | Approval per action ID | `domain/workflow/src/policy/approvals.rs`, `approvals_test.rs` | Wired through `plaesy approvals` |
+| ORC-448 | Recurring automation | `adapter/memory/src/schedule/mod.rs` | Memory schedule, not agent automation |
+| ORC-449 | Token usage per provider | `support/loop/src/delegate/usage.rs` (daily budget at `:210,228`), `usage_test.rs` | Aggregation over other periods not checked |
+| ORC-450 | `--json` to stdout | `interface/cli/src/cli/reach.rs` | `--json` coverage per command not checked |
+| ORC-451 | Notifications in a fixed-capacity list | `interface/client/src/state/notifications.rs` | **No test** (agent-orchestrator notes); `notify_test.rs` evidence may fit better |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Kandidat Plaesy atau catatan |
+| Category | Count | Disposition | Plaesy candidates or notes |
 |---|---:|---|---|
-| git | 51 | dalam, parsial | `support/common/src/common/git.rs` |
-| agen | 43 | dalam | |
-| orkestrasi worktree | 28 | dalam, parsial | `chat_subagent.rs:22` |
-| editor | 28 | luar | |
-| konfigurasi | 27 | dalam | |
-| terminal | 24 | dalam, parsial | `adapter/pty` |
-| remote | 24 | dalam, parsial | `interface/cli/src/cli/remote.rs` |
-| orkestrasi agen | 24 | dalam, parsial | `adapter/relay`, `task_run`, `policy` |
-| browser | 24 | luar | |
-| CLI | 21 | dalam | |
-| UI | 17 | luar | |
-| tugas eksternal | 15 | dalam | Tidak ada integrasi tracker eksternal |
-| mobile | 15 | luar | |
-| plugin | 11 | dalam, parsial | `support/plugins`, `plugin/sdk` |
-| publikasi | 9 | | |
-| otomasi | 9 | dalam, parsial | `automation.rs` |
-| notifikasi | 9 | dalam, parsial | `notify.rs` |
-| akun | 9 | dalam | `domain/identity` (library) |
-| penggunaan | 8 | dalam, parsial | `runtime/usage.rs`, `support/loop/src/delegate/usage.rs` |
-| navigasi | 8 | luar | |
-| instalasi | 8 | dalam, parsial | `installer.rs` |
-| computer use | 8 | luar | |
-| telemetri | 6 | dalam, parsial | `telemetry.rs` |
-| sesi | 6 | dalam, parsial | `sessions.rs` |
-| emulator | 3 | luar | |
-| pencarian | 2 | dalam, parsial | `adapter/memory/src/search` |
+| git | 51 | in domain, partial | `support/common/src/common/git.rs` |
+| agent | 43 | in domain | |
+| worktree orchestration | 28 | in domain, partial | `chat_subagent.rs:22` |
+| editor | 28 | out of domain | |
+| configuration | 27 | in domain | |
+| terminal | 24 | in domain, partial | `adapter/pty` |
+| remote | 24 | in domain, partial | `interface/cli/src/cli/remote.rs` |
+| agent orchestration | 24 | in domain, partial | `adapter/relay`, `task_run`, `policy` |
+| browser | 24 | out of domain | |
+| CLI | 21 | in domain | |
+| UI | 17 | out of domain | |
+| external tasks | 15 | in domain | No external tracker integration |
+| mobile | 15 | out of domain | |
+| plugin | 11 | in domain, partial | `support/plugins`, `plugin/sdk` |
+| publishing | 9 | | |
+| automation | 9 | in domain, partial | `automation.rs` |
+| notifications | 9 | in domain, partial | `notify.rs` |
+| account | 9 | in domain | `domain/identity` (library) |
+| usage | 8 | in domain, partial | `runtime/usage.rs`, `support/loop/src/delegate/usage.rs` |
+| navigation | 8 | out of domain | |
+| installation | 8 | in domain, partial | `installer.rs` |
+| computer use | 8 | out of domain | |
+| telemetry | 6 | in domain, partial | `telemetry.rs` |
+| session | 6 | in domain, partial | `sessions.rs` |
+| emulator | 3 | out of domain | |
+| search | 2 | in domain, partial | `adapter/memory/src/search` |
 
-## Diskrepansi
+## Discrepancies
 
-- **ORC-451:** bukti tanpa tes. Keputusan pemilik: pertahankan `sebagian` dengan bukti `notify_test.rs`, atau turunkan ke `belum`.
-- **Kategori "publikasi" dan "akun":** belum dirinci per baris. Tidak dianalisis lebih dalam.
+- **ORC-451:** evidence with no test. Owner decision: keep `sebagian` with the `notify_test.rs` evidence, or lower it to `belum`.
+- **Categories "publishing" and "account":** not broken down per row. Not analysed further.

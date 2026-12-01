@@ -1,60 +1,60 @@
 # Herald OS: gap analysis
 
-- **Revisi upstream:** `d8733e9393c7186e5e8c843ea4abc97d9173ee45`.
-- **Ledger:** [README](../../herald-os/README.md), tanpa tabel leaf.
-- **Baris:** 402. belum 394, sebagian 8. Tidak ada `ada`.
-- **Disposisi:** sebagian besar luar domain. Herald OS adalah asisten desktop konsumen (Office, Pet, Kanvas, Kalkulator, Suara, Layar, Tema, Jendela, Mac, Studio, Dikte). Kategori dalam domain: izin, otomasi, keamanan, kunci, CLI, memori, Hermes, instalasi, pembaruan, notifikasi, penggunaan, dan terminal.
+- **Upstream revision:** `d8733e9393c7186e5e8c843ea4abc97d9173ee45`.
+- **Ledger:** [README](../../herald-os/README.md), no leaf table.
+- **Rows:** 402. belum 394, sebagian 8. No `ada`.
+- **Disposition:** mostly out of domain. Herald OS is a consumer desktop assistant (Office, Pet, Canvas, Calculator, Voice, Screen, Theme, Window, Mac, Studio, Dictation). The categories in domain are permissions, automation, security, keys, CLI, memory, Hermes, installation, updates, notifications, usage, and terminal.
 
-## Sebagian terverifikasi
+## Verified sebagian
 
-Bukti dari bagian "Catatan status plaesy" di [inventori](../../herald-os/features/README.md).
+Evidence from the section "Catatan status plaesy" in the [inventory](../../herald-os/features/README.md).
 
-| ID | Fitur (ringkas) | Bukti Plaesy | Celah yang tersisa |
+| ID | Feature (short) | Plaesy evidence | Remaining gap |
 |---|---|---|---|
-| HLD-042 | Kartu persetujuan Allow once, Allow this session, Always allow | `domain/workflow/src/policy/` (`policy_test.rs`, `approvals_test.rs`) | Tidak ada UI kartu. `plaesy approvals` terhubung, tanpa kartu |
-| HLD-054 | Penyedia model dan API key di pengaturan | `adapter/model-anthropic-tools`, `model-openai-tools`, `model-ollama` (satu tes per adaptor) | Tanpa UI pengaturan |
-| HLD-197 | Memori ditambah dengan "remember that ..." | `adapter/memory/` (tes `remember`) | Catatan Markdown di vault, bukan `MEMORY.md` dan `USER.md` |
-| HLD-199 | Pencarian memori | `adapter/memory/` (tes `search`) | Tanpa filter Preferences, Projects, People, Knowledge |
-| HLD-201 | Hapus memori dengan konfirmasi | `adapter/memory/` (tes `forget`) | |
-| HLD-202 | Memori sebagai berkas teks biasa | `adapter/memory/` | Lokasi dan format berbeda |
-| HLD-205 | Automasi berjadwal dari frasa | `adapter/memory/src/schedule/` (job memori dari konfigurasi) | Plaesy tidak menjalankan instruksi agen terjadwal |
-| HLD-233 | Log audit setiap tindakan | `domain/identity/src/authz/` (`AuditEvent`, `AuditLog`, ekspor JSON-lines, `authz_test.rs`, `export_test.rs`) | Hanya library (tanpa pemanggil). Mencatat keputusan izin, bukan tingkat izin Herald |
+| HLD-042 | Approval card: Allow once, Allow this session, Always allow | `domain/workflow/src/policy/` (`policy_test.rs`, `approvals_test.rs`) | No card UI. `plaesy approvals` is wired, without a card |
+| HLD-054 | Model provider and API key in settings | `adapter/model-anthropic-tools`, `model-openai-tools`, `model-ollama` (one test per adapter) | No settings UI |
+| HLD-197 | Memory added with "remember that ..." | `adapter/memory/` (`remember` test) | Markdown notes in the vault, not `MEMORY.md` and `USER.md` |
+| HLD-199 | Memory search | `adapter/memory/` (`search` test) | No filters for Preferences, Projects, People, Knowledge |
+| HLD-201 | Memory deletion with confirmation | `adapter/memory/` (`forget` test) | |
+| HLD-202 | Memory as plain text files | `adapter/memory/` | Location and format differ |
+| HLD-205 | Scheduled automation from phrases | `adapter/memory/src/schedule/` (memory jobs from configuration) | Plaesy does not run scheduled agent instructions |
+| HLD-233 | Audit log for every action | `domain/identity/src/authz/` (`AuditEvent`, `AuditLog`, JSON-lines export, `authz_test.rs`, `export_test.rs`) | Library only (no caller). Records Plaesy permission decisions, not Herald's permission levels |
 
-## Belum per kategori
+## Belum by category
 
-| Kategori | Jumlah | Disposisi | Catatan |
+| Category | Count | Disposition | Notes |
 |---|---:|---|---|
-| Office | 47 | luar | |
-| Pet | 24 | luar | |
-| Kanvas | 24 | luar | |
-| Kalkulator | 20 | luar | |
-| Alat sistem | 19 | luar | |
-| Suara | 18 | luar, parsial | `interface/cli/src/cli/voice.rs` (parse saja, tanpa audio) |
-| Desktop | 18 | luar | |
-| Pembaruan | 16 | dalam, parsial | `update.rs`, `installer.rs` |
-| Layar | 16 | luar | |
-| Izin | 16 | dalam, parsial | `approvals` (CLI), tanpa kartu |
-| Instalasi | 16 | dalam, parsial | `installer.rs` |
-| Otomasi | 15 | dalam, parsial | `automation.rs` |
-| Keamanan | 14 | dalam, parsial | `policy`, `secrets` |
-| Tema | 11 | luar | |
-| Jendela | 11 | luar | |
-| Aplikasi | 11 | luar | |
-| CLI | 10 | dalam | |
-| Mac | 9 | luar | |
-| Hermes | 9 | dalam, parsial | Lihat [hermes-agent](hermes-agent.md) |
-| Misi | 7 | | Tidak ada kode misi di `crates/` (catatan inventori: HLD-190, 191) |
-| Kunci | 7 | dalam, parsial | `domain/identity/src/secrets` |
-| Dikte | 6 | luar | |
-| Terminal | 5 | dalam, parsial | `adapter/pty` |
-| Studio | 5 | luar | |
-| Pengingat | 5 | luar | |
-| Penggunaan | 5 | dalam, parsial | `runtime/usage.rs` |
-| Notifikasi | 5 | dalam, parsial | `notify.rs` |
-| Memori | 4 | dalam, parsial | `adapter/memory` |
-| Crash | 4 | luar | |
-| Clipboard, Widget, Overview, Koneksi, Sistem, Privasi, Aksesibilitas, Linux | 12 | luar | |
+| Office | 47 | out of domain | |
+| Pet | 24 | out of domain | |
+| Canvas | 24 | out of domain | |
+| Calculator | 20 | out of domain | |
+| System tools | 19 | out of domain | |
+| Voice | 18 | out of domain, partial | `interface/cli/src/cli/voice.rs` (parsing only, no audio) |
+| Desktop | 18 | out of domain | |
+| Updates | 16 | in domain, partial | `update.rs`, `installer.rs` |
+| Screen | 16 | out of domain | |
+| Permissions | 16 | in domain, partial | `approvals` (CLI), without a card |
+| Installation | 16 | in domain, partial | `installer.rs` |
+| Automation | 15 | in domain, partial | `automation.rs` |
+| Security | 14 | in domain, partial | `policy`, `secrets` |
+| Theme | 11 | out of domain | |
+| Window | 11 | out of domain | |
+| Apps | 11 | out of domain | |
+| CLI | 10 | in domain | |
+| Mac | 9 | out of domain | |
+| Hermes | 9 | in domain, partial | See [hermes-agent](hermes-agent.md) |
+| Mission | 7 | | No mission code in `crates/` (inventory note: HLD-190, 191) |
+| Keys | 7 | in domain, partial | `domain/identity/src/secrets` |
+| Dictation | 6 | out of domain | |
+| Terminal | 5 | in domain, partial | `adapter/pty` |
+| Studio | 5 | out of domain | |
+| Reminders | 5 | out of domain | |
+| Usage | 5 | in domain, partial | `runtime/usage.rs` |
+| Notifications | 5 | in domain, partial | `notify.rs` |
+| Memory | 4 | in domain, partial | `adapter/memory` |
+| Crash | 4 | out of domain | |
+| Clipboard, Widget, Overview, Connection, System, Privacy, Accessibility, Linux | 12 | out of domain | |
 
-## Diskrepansi
+## Discrepancies
 
-- **Catatan "belum terhubung":** bukti `policy` dan `authz` di catatan menyebut keduanya belum terhubung ke binary. `approvals` terhubung lewat CLI. Kalimat di catatan perlu diperbarui.
+- **"Not wired" note:** the notes say that the `policy` and `authz` evidence is not wired to the binary. `approvals` is wired through the CLI. The sentence in the notes needs updating.
