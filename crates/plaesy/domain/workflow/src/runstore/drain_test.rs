@@ -1,5 +1,5 @@
 use super::*;
-use crate::runstore::MemoryLog;
+use crate::runstore::{MemoryLog, Recovered};
 
 #[test]
 fn runstore_shutdown_drains_pending_in_order_then_refuses() {
@@ -10,6 +10,43 @@ fn runstore_shutdown_drains_pending_in_order_then_refuses() {
     assert_eq!(draining.shutdown(), Ok(2));
     assert_eq!(draining.enqueue("late"), Err(DrainError::Closed));
     assert_eq!(log.recover().unwrap().records, vec!["one", "two"]);
+}
+
+#[derive(Debug, Default)]
+struct FailingLog {
+    log: MemoryLog,
+    fail: std::sync::atomic::AtomicBool,
+}
+
+impl RunSink for FailingLog {
+    fn append(&self, payload: &str) -> Result<(), RunLogError> {
+        if self.fail.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(RunLogError::Io("injected failure".to_owned()));
+        }
+        self.log.append(payload)
+    }
+
+    fn recover(&self) -> Result<Recovered, RunLogError> {
+        self.log.recover()
+    }
+}
+
+#[test]
+fn runstore_shutdown_failure_keeps_pending_records_and_allows_retry() {
+    let log = FailingLog::default();
+    log.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut draining = DrainingLog::new(log);
+    draining.enqueue("one").unwrap();
+    draining.enqueue("two").unwrap();
+
+    assert_eq!(
+        draining.shutdown(),
+        Err(RunLogError::Io("injected failure".to_owned()))
+    );
+    assert_eq!(draining.pending(), 2);
+    assert_eq!(draining.flush(), Ok(2));
+    assert_eq!(draining.enqueue("late"), Ok(()));
+    assert_eq!(draining.shutdown(), Ok(1));
 }
 
 #[test]

@@ -63,3 +63,9 @@ Define a minimal adapter contract and executable fake-adapter tests for the chos
 ## Progress (2026-11-19)
 
 Implemented: adapter contract, deterministic fake, conformance checks (VS-02, VS-03), and a native process adapter that passes the same contract rules in its tests. Remaining: owner approval of the production backend and a conformance run against it. Status stays backlog until every acceptance criterion passes.
+
+## Progress (2026-12-01)
+
+Focused verification on current workspace HEAD `e204658e4a4091d2207e9998d414d87fb588ae13`: `cargo test --locked -p plaesy-adapter-runtime adapter_conformance` passed 3/3; `cargo test --locked -p plaesy --test adapter_conformance` passed 4/4; `cargo test --locked -p plaesy-loop model_fallback` passed 5/5. These verify the basic fake outcome/evidence rules and model-fallback retry/terminal-error behavior only.
+
+Acceptance remains incomplete: no evidence yet for approved provider/model/API-mode resolution precedence, endpoint-scoped credential isolation, separate primary versus auxiliary fallback, full tool discovery/filtering/dispatch and ordering conformance, or owner approval of the workflow/provider set. The owner-selected provider set remains unresolved in the slice spec; documentation-derived candidates are not tested parity evidence. Keep in review; do not treat these focused test passes as completion.
