@@ -75,7 +75,14 @@ fn authz_audit_deny_decisions_survive_restart_with_reason() {
         "project-a",
         &Action::ToolRequest { tool: "net".into() },
     );
-    let wrong_project = decide_and_take(&store, &mut memory, "project-b", &Action::Cancel);
+    let wrong_project = decide_and_take(
+        &store,
+        &mut memory,
+        "project-b",
+        &Action::Cancel {
+            run_owner: PrincipalId::new("agent-1"),
+        },
+    );
     assert!(!no_grant.allowed);
     assert!(!wrong_project.allowed);
 
@@ -143,7 +150,14 @@ fn authz_audit_in_project_writes_the_file_plaesy_audit_lists() {
     let root = dir.path();
     let store = store_with_shell_grant();
     let mut memory = AuditLog::new();
-    let started = decide_and_take(&store, &mut memory, "project-a", &Action::Start);
+    let started = decide_and_take(
+        &store,
+        &mut memory,
+        "project-a",
+        &Action::Start {
+            run_owner: PrincipalId::new("agent-1"),
+        },
+    );
     assert!(started.allowed);
 
     AuthzAuditLog::in_project(root)

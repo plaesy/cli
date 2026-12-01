@@ -14,3 +14,7 @@ mod audit_test;
 #[cfg(test)]
 #[path = "authz_audit_test.rs"]
 mod authz_audit_test;
+
+#[cfg(test)]
+#[path = "run_owner_test.rs"]
+mod run_owner_test;
