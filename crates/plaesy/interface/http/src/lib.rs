@@ -33,6 +33,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 pub mod auth;
+pub mod bff;
 pub mod tenancy;
 
 /// Maksimum body permintaan yang diterima (64 KiB).

@@ -27,6 +27,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::auth::Verifier;
+use crate::bff::{bearer, session_cookie};
 
 use axum::{
     extract::{Path, State},
@@ -49,6 +50,9 @@ pub struct TenancyApp {
     pub store: SharedTenancy,
     /// Verifikasi access token.
     pub verifier: Arc<Verifier>,
+    /// Sign-in BFF dengan cookie sesi. `None` berarti sign-in belum dikonfigurasi: rute `/auth/*`
+    /// menjawab `503`, dan hanya bearer token yang dikenali.
+    pub bff: Option<Arc<crate::bff::BffState>>,
 }
 
 /// Penyimpanan tenancy yang disuntikkan dari luar (misalnya adapter PostgreSQL).
@@ -105,6 +109,11 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
             put(set_project_role),
         )
         .route("/v1/tenancy/authorize", post(authorize))
+        .merge(crate::bff::routes())
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            crate::bff::csrf_guard,
+        ))
         .with_state(app)
 }
 
@@ -207,18 +216,22 @@ fn denial_response(denial: &Denial) -> Response {
     (status, Json(json!({ "error": denial.as_str() }))).into_response()
 }
 
-/// Membaca identitas dari `Authorization: Bearer <token>`. Token yang hilang atau tidak valid
-/// ditolak dengan `401` dan header `WWW-Authenticate`.
-fn actor(verifier: &Verifier, headers: &HeaderMap) -> Result<UserId, Box<Response>> {
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or("");
-    match verifier.verify(token) {
-        Ok(sub) => Ok(UserId::new(sub)),
-        Err(_) => Err(Box::new(unauthorized())),
+/// Membaca identitas pemanggil. Bearer token diutamakan dan harus valid; token yang ada tetapi
+/// tidak valid ditolak walaupun ada cookie sesi. Tanpa bearer, cookie sesi BFF yang berlaku
+/// menentukan `sub`. Yang tidak terautentikasi ditolak dengan `401` dan `WWW-Authenticate`.
+fn actor(app: &TenancyApp, headers: &HeaderMap) -> Result<UserId, Box<Response>> {
+    if let Some(token) = bearer(headers) {
+        return match app.verifier.verify(token) {
+            Ok(sub) => Ok(UserId::new(sub)),
+            Err(_) => Err(Box::new(unauthorized())),
+        };
     }
+    if let (Some(bff), Some(id)) = (app.bff.as_ref(), session_cookie(headers)) {
+        if let Some((user, _)) = bff.session_for(&id, std::time::Instant::now()) {
+            return Ok(UserId::new(user));
+        }
+    }
+    Err(Box::new(unauthorized()))
 }
 
 fn unauthorized() -> Response {
@@ -287,7 +300,7 @@ fn created(body: Value) -> (StatusCode, Value) {
 }
 
 async fn bootstrap(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -304,7 +317,7 @@ async fn add_super_admin(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -328,7 +341,7 @@ async fn create_org(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -353,7 +366,7 @@ async fn add_org_member(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -382,7 +395,7 @@ async fn set_feature(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -405,7 +418,7 @@ async fn set_feature(
 /// tidak didaftarkan. Pemanggil tanpa akses mendapat daftar kosong, bukan galat. Tidak ada daftar
 /// anggota dalam respons. Fitur yang nonaktif tidak disimpan, jadi tidak muncul di `features`.
 async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -441,7 +454,7 @@ async fn list_org_members(
     Path(org): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -463,7 +476,7 @@ async fn list_org_workspaces(
     Path(org): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -486,7 +499,7 @@ async fn list_workspace_projects(
     Path(ws): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -508,7 +521,7 @@ async fn create_workspace(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -529,7 +542,7 @@ async fn define_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -550,7 +563,7 @@ async fn assign_ws_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -575,7 +588,7 @@ async fn create_project(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -596,7 +609,7 @@ async fn set_project_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -623,7 +636,7 @@ async fn authorize(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
