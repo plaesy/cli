@@ -22,6 +22,7 @@ Still open:
 5. Third-party accounts (chat, Slack, Telegram), audio devices, and UI on real devices: needs owner access.
 6. Multi-instance concurrency for tenancy writes (currently the whole state is rewritten per request).
 7. Rate limiting and request logging for tenancy routes.
+8. Authorization (branch `ao/authz-cli/root`, gap register FTR-AUTHZ on `origin/ao/gap-analysis/root`): decisions persist to `<root>/.plaesy/audit.log` (`AuthzAuditLog::in_project`), tested. Still open, pending owner decisions: (001) no binary entry point calls `authz::check` for tool requests, run start, or run cancel; (003) start and cancel do not check the run owner, and no run-control grant form is defined, so cross-principal control within a project is undecided. Cross-project denial already holds.
 
 ## How to run and test
 
