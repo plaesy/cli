@@ -5389,10 +5389,12 @@ dependencies = [
 name = "plaesy-interface-cli"
 version = "0.0.1"
 dependencies = [
+ "axum",
  "chrono",
  "clap",
  "dialoguer",
  "dirs 5.0.1",
+ "libc",
  "notify",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
@@ -5409,8 +5411,10 @@ dependencies = [
  "plaesy-common",
  "plaesy-designlint",
  "plaesy-domain-api",
+ "plaesy-domain-identity",
  "plaesy-domain-workflow",
  "plaesy-interface-acp",
+ "plaesy-interface-http",
  "plaesy-loop",
  "plaesy-mdlint",
  "plaesy-tasks",
@@ -5433,6 +5437,7 @@ dependencies = [
  "dioxus",
  "dioxus-shadcn",
  "dioxus-signals",
+ "gloo-net",
  "playwright-rs",
  "serde_json",
  "tokio",
@@ -5452,6 +5457,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "uuid",
 ]
 
 [[package]]

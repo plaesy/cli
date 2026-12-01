@@ -1,4 +1,5 @@
 //! Task lifecycle for a spec.
+//! Status folders include archive; moving a task there retains it without deleting it.
 //!
 //! A task is a folder:
 //!
@@ -20,7 +21,6 @@ pub mod check;
 pub mod claim;
 pub mod comments;
 pub mod contracts;
-pub mod history;
 pub mod inflight;
 pub mod issue;
 
@@ -56,7 +56,7 @@ pub const PLAN_FILE: &str = "plan.md";
 /// Errors from task operations.
 #[derive(Debug, Error)]
 pub enum TasksError {
-    #[error("invalid status: {0} (must be: backlog, todo, doing, done, blocked)")]
+    #[error("invalid status: {0} (must be: backlog, todo, doing, review, done, blocked, archive)")]
     InvalidStatus(String),
     #[error("invalid priority: {0} (must be: critical, high, medium, low)")]
     InvalidPriority(String),
@@ -119,16 +119,18 @@ pub enum Status {
     Review,
     Done,
     Blocked,
+    Archive,
 }
 
-/// All statuses, in lifecycle order.
-pub const STATUSES: [Status; 6] = [
+/// All statuses, in lifecycle order, including terminal archive.
+pub const STATUSES: [Status; 7] = [
     Status::Backlog,
     Status::Todo,
     Status::Doing,
     Status::Review,
     Status::Done,
     Status::Blocked,
+    Status::Archive,
 ];
 
 impl Status {
@@ -142,6 +144,7 @@ impl Status {
             Self::Review => "review",
             Self::Done => "done",
             Self::Blocked => "blocked",
+            Self::Archive => "archive",
         }
     }
 }
@@ -295,7 +298,12 @@ pub fn list_tasks(tasks_dir: &Path, status: Status) -> Result<Option<Vec<String>
     for entry in entries {
         let entry = entry.map_err(|e| TasksError::io(format!("reading {}", dir.display()), e))?;
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            names.push(entry.file_name().to_string_lossy().into_owned());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // Legacy version snapshots live under this reserved archive folder, not as tasks.
+            if status == Status::Archive && name == ".legacy-snapshots" {
+                continue;
+            }
+            names.push(name);
         }
     }
     names.sort();

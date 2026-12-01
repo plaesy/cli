@@ -6,10 +6,30 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy security scan [--root PATH] [--json]` performs an offline scan of supported agent/harness instruction files, settings, MCP configuration, hooks, agent definitions, and skills. It reports secret-like values without printing them, ECC private-key material (P-256/secp256r1, Ed25519, Curve25519/X25519) via `SEC002` without printing the key value, `PROMPT001` for selected prompt-injection directives without emitting instruction text, `MCP003` for remote HTTP(S) endpoints in MCP JSON requiring explicit network consent, broad permissions, selected hook/MCP hazards, and malformed JSON/TOML; high and critical findings return nonzero. Marker matching uses constant-time comparison. See `docs/agent-security-scan.md` for scope and limitations.
+
+- `plaesy triage` writes a local diagnostics bundle for a bug report: the plaesy version, OS, git, whether the directory is a repository, and each delegate provider with its status. Every line is redacted, and nothing is sent. `--out <file>` writes it to a file.
+- `plaesy harness ls` lists the 40 agent harnesses of the Orchestrator reference with their TUI, chat, and reviewer support. `plaesy harness check [id]` reports whether each harness's executable is on PATH, with its version from `--version`. Harnesses whose executable name the reference does not state are reported as unverified and never run. Nothing starts an agent session.
+- `plaesy notify` keeps notifications for four events (input needed, ready to merge, merged, closed) in `.plaesy/notifications.jsonl`. `add` records one, `ls [--unread]` lists them, `read --id <id>` or `read --all` marks them as read without deleting them, and `clear --id <id>` or `clear --all` removes them.
+- `plaesy sessions list` shows each session's git branch (the branch checked out at its project root) and its age since first report, as `branch=` and `age=`. Records written before this change show `age=-` until they are reported again. Session status is still self-reported.
+- `plaesy chat-history --page <n> --size <m>` lists the saved chat sessions one page at a time, newest first, with the turn count and first line of each. `--size` takes 1 to 100 (default 20). Nothing is sent anywhere; the files stay local.
+- `plaesy doctor` checks `git` and `tmux` on `PATH`. A missing or broken `git` fails the run; `tmux` is optional, is checked only on Unix, and never fails the run.
+- `plaesy automation` keeps scheduled agent prompts under `.plaesy/automations/`: `create` (a prompt of at most 4,096 bytes, an agent, a role, and one cron or interval schedule), `ls`, `pause`, `resume`, `rm`, and `runs`. `plaesy automation run-due` queues each enabled automation that is due, records the run before queuing so it is not queued twice, and skips when another pass holds the lock. It runs on demand, not as a daemon. Cron is evaluated in UTC, and starting the agent for a queued run is not part of this command yet.
+- `plaesy tasks update-issue` takes `--start`, `--due`, and `--estimate`, each with a `--clear-*` flag. Dates are `YYYY-MM-DD`; estimates are `90m`, `2h`, or `1h30m`. A start date after the due date is refused. `plaesy tasks issues` gains `--due-before`, `--overdue`, and `--search` (ID or title, ignoring case), and shows a DUE column. Issue files without these fields still load.
+- `plaesy tasks time log <task-id> <duration> [--date YYYY-MM-DD] [--note TEXT]` appends a time entry to an issue, and `plaesy tasks time show <task-id>` prints the estimate, the logged total, and the remaining or overrun effort. Entries are stored in the issue's `issue.json`.
+- The memory MCP HTTP server accepts one bearer token per client: `plaesy memory token add|rotate|revoke|list` manages named tokens stored as salted hashes in `~/.config/plaesy/mcp-tokens.toml`. Changes take effect without a restart, a rotated token keeps working for a grace period, and `PLAESY_MCP_TOKEN` still works as before.
+- `plaesy projects get`, `set-config <key> [value]`, and `rm` show a registered project with its settings, set or remove one setting, and unregister a project. `rm` never touches the project's files. Each command picks the project from `--project`, then `PLAESY_PROJECT`, then the project above the working directory. Settings live beside the registry in the per-user data directory.
+- The web client's flow inspector connects an input to another module's output (`mID.path`), and a module with a duplicate id or an unknown source is outlined on the canvas.
+- The web client's flow editor (`plaesy-interface-client`, feature `web`) works on the loaded flow: add, remove, and rename modules through the flow reducer, undo and redo, validate, and save the draft to the in-memory session store. Saving keeps the fields the editor does not show (retry, timeout, branch). Changes are lost when the page reloads, and connecting inputs from the inspector is not built yet.
+- The web client has an async HTTP transport module (`adapter/http/web`) for fetching and posting JSON via browser `fetch`, with server availability detection. The editor shows whether storage falls back to the in-memory session or uses the HTTP server.
+- The web client's messaging feature provides a pure model and in-memory store for conversations and messages (S9 slice): `MessageView` for individual messages, `ConversationView` for threads with participants, and `MessageStore` for session-scoped message persistence. UI pages are planned for future slices once a server messaging API is available.
 - The agent protocol's `POST /message:send` accepts `parts` (text and data kinds) in place of `text`, up to 16 parts, with a text part required. The stored envelope keeps `text`, so existing readers are unaffected, and a `text` send stores the same bytes as before.
 - `plaesy agent serve` publishes an Agent Card at `GET /.well-known/agent.json`, with the name, description, version, capabilities, and skills of the agent protocol. It follows the same bearer-token rule as the other routes, and it carries no token or local path.
+- The agent protocol supports `input-required`. A worker asks the sender a question while it holds its lease; the task waits in `input-required` and its message is not delivered until the sender answers with `POST /tasks/{from}/{id}:input`. `GET` and the SSE events carry the question as `prompt`. The Agent Card advertises `inputRequired: true`.
 - `plaesy chat` `/goal <objective>` sets the goal and sends the objective as the next turn at once, so the provider starts work without another message. The judge after each turn decides whether to continue, as before. `/goal` alone still shows the goal, and `/goal clear` still removes it.
 - The memory MCP server has `memory_fingerprint`, `memory_update`, and `memory_archive`. An agent reads a note's SHA-256 first; an update or archive is refused unless the hash still matches. Updates need a reason of correction, new-evidence, clarification, or other. Archives need completed, obsolete, superseded, consolidated, or other. The change is audited without note content and reindexed at once.
+- `plaesy server` serves the document API (`/v1`) over HTTP from a SQLite store. It binds to `127.0.0.1:8790` by default. Config layers are defaults, then `--config` TOML, then `PLAESY_SERVER_*` variables, then flags. A non-loopback bind is refused until device authentication exists. CORS origins are validated from config (`*` is refused). Ctrl+C or SIGTERM drains connections, and diagnostics go to stderr.
+- Plan and threat model for the backend server (`.plaesy/plan/plaesy-backend-server/`), with nine implementation slices and the network-path decisions in `docs/platform/decisions.md`. The first server slice now provides the loopback-bound document API.
 - Project settings can live in `.plaesy/config.toml`, which allows comments. `plaesy chat`, the delegate providers, the memory engine, and local telemetry read it first and fall back to `.plaesy/settings.json` while it is absent. The first `/model` save copies `settings.json` into `config.toml` and leaves the JSON file unchanged. Home-level settings (`~/.plaesy/settings.json`) are still JSON.
 - `plaesy chat` `/model` lists the configured providers with their models, and `/model <number>`, `/model <provider>`, or `/model <provider>@<model>` switches and saves the choice to `config.toml`.
 - `plaesy chat` can trace each turn to a local file: set `PLAESY_TRACE=1` (writes `.plaesy/trace.jsonl`) or `PLAESY_TRACE=<path>`. Each line records the send, the reply's provider, size, and duration, or the error a provider returned. Message text is not recorded, and the chat screen is not affected.
@@ -70,7 +90,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
   and durations in `.plaesy/telemetry.jsonl`; `plaesy telemetry summary` prints the totals. Nothing is sent over the network.
 - Add `plaesy tasks board`, a text board with one section per status, a count per status, and task titles cut to 60 characters.
 - Add `plaesy export tasks|runs --format md|csv [--out <file>]` to write the task list or the delegate run summary per provider as local Markdown or CSV. CSV fields that start with a formula character are prefixed with `'`.
-- Save a local version of a task's `task.md` and `issue.json` under `.plaesy/history/<task>/` before `plaesy tasks`
   start, complete, block, unblock, move, next, and update-issue change it; list them with `plaesy tasks history <task>`
   and restore one with `plaesy tasks restore <task> <version>`, which saves the current state first.
 - Let a delegate provider list `fallback_models`, tried in order on the same endpoint after a transient or rate-limit error; a terminal error stops at once.
@@ -85,6 +104,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
+- `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
 - `plaesy chat --tui` no longer counts a line as still pending when a command such as `/compact` with an empty transcript skips the end of the turn loop.
 - A model chain (`fallback_models`) passes streaming and message calls to each model. Before, only `complete` was forwarded, so chat fell back to one flattened, non-streamed call per model.
 - `claude-cli` returns the answer text, not the raw `stream-json` lines, for `delegate`, the goal judge, tool turns, `/compact`, and `/advisor`. Before, those callers received the whole JSON stream as the reply.
@@ -100,6 +121,9 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Changed
 
+- `plaesy relay ack` needs `--from <sender>`. Message IDs are now unique per sender instead of globally, so an acknowledgment must name the sender. The local database moves to the new key on open.
+- Canceling or failing a task closes its unfinished relay message as `gagal`, so it leaves the inbox and is no longer claimable. A claim skips messages whose task is canceled, failed, completed, or waiting for input. Acknowledging or releasing a message whose task is not `working` is refused with `TaskTransition`.
+
 - Move first-run setup to `plaesy onboard`; `plaesy memory onboard` now points to the new command.
 - Replace the memory TOML config with `settings.json`: user settings at `~/.plaesy/settings.json` (the same on every OS)
   (written by `plaesy onboard`) and project settings at `.plaesy/settings.json`. Both use the same
@@ -110,5 +134,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Removed
 
+- Remove task-specific snapshot history and the `plaesy tasks history` / `restore` commands; Git tracks task versions. Move a retained task to the `archive` status instead of deleting it.
 - Remove the unused Spec-Kit commands and standalone Hermes Python plugin; Hermes can use the
   built-in JSON service or MCP integration.
