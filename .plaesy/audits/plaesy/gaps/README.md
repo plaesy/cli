@@ -141,7 +141,7 @@ These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for
 
 Findings about Plaesy itself, split by kind.
 
-- [`bugs.md`](bugs.md) (BUG): 12 violations (severity 3, 2, 1, 2, 1, 3, 1, 1, 1, 1, 2, 1), 5 observations.
+- [`bugs.md`](bugs.md) (BUG): 16 violations (severity 3, 2, 1, 2, 1, 3, 1, 1, 1, 1, 2, 1, 3, 2, 2, 2), 9 observations.
 - [`missing-features.md`](missing-features.md) (FTR): 8 violations (severity 2, 1, 1, 1, 2, 2, 2, 2), 3 observations.
 - [`ux.md`](ux.md) (UX): 4 violations (severity 2, 1, 1, 2), 3 observations.
 
