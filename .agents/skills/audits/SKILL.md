@@ -9,13 +9,13 @@ Audits record what an incumbent product does, backed by evidence, and how Plaesy
 
 ## Layout
 
-Follow `references/layouts.md`. Each product gets one folder:
+Follow `references/layouts.md`. Start a new product from the skeletons: `references/ledger-skeleton.md` (for `README.md`) and `references/features-skeleton.md` (for `features/README.md`). Each product gets one folder:
 
 - `<product>/README.md`: the capability ledger.
 - `<product>/features/README.md`: the feature inventory table, an index of the product's features.
 - `<product>/features/<feature>.md`: a detail file for one feature.
 - `cross-product/`: analysis across products.
-- `audits/README.md`: the index. Update it when a product is added or its files change.
+- `.plaesy/audits.md`: the index, beside the `audits/` folder. Update it when a product is added or its files change.
 
 ## Rules
 
@@ -49,4 +49,4 @@ Ranking, scoring, or search across products. State the method (counting rule, sc
 - List the product folder. The expected files exist, and no stray `features.md` remains.
 - Every `sebagian` and `ada` row has evidence.
 - Links resolve from the file's own location. Relative links that point outside the audits folder are noted, not silently changed.
-- `audits/README.md` lists the product and its files.
+- `.plaesy/audits.md` lists the product and its files.
