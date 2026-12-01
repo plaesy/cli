@@ -25,7 +25,7 @@ Read the linked reference before the first use of a command in a session, and al
 
 Consult the command reference for details, side effects, and checks:
 
-- [Memory and knowledge](references/memory.md), [onboard](references/onboard.md), [trim](references/trim.md), [analyze](references/analyze.md)
+- [Memory and knowledge](references/memory.md), [manual learning candidates](references/learn.md), [onboard](references/onboard.md), [trim](references/trim.md), [analyze](references/analyze.md)
 - [Tasks and project state](references/tasks.md), [init](references/init.md), [export](references/export.md), [dashboard](references/dashboard.md), [voice](references/voice.md), [loop](references/loop.md)
 - [Agent coordination](references/relay.md), [gateway](references/gateway.md), [agent](references/agent.md), [files](references/files.md), [sessions](references/sessions.md), [projects](references/projects.md), [workspace](references/workspace.md), [skills](references/skills.md)
 - [Providers](references/delegate.md), [advisor](references/advisor.md), [decisions](references/decisions.md), [chat](references/chat.md), [chat-schedule](references/chat-schedule.md), [acp](references/acp.md), [images](references/images.md), [reach](references/reach.md), [doctor](references/doctor.md)
@@ -39,10 +39,14 @@ Read the relevant reference before first use in a session, especially for writes
 ## Core workflows
 
 - Recall and write memory: [references/memory.md](references/memory.md). Always select the intended vault for CLI writes; use the connected memory MCP tools when available. Treat inferred or stale search hits as leads and verify consequential claims in their source. CLI success does not verify a separately registered Hermes memory integration.
-- Task lifecycle and validation: [references/tasks.md](references/tasks.md). In particular, validation runs task-defined Bash commands; inspect contracts before running unfamiliar tasks, and completion is a reviewer's transition.
+- Task lifecycle and validation: [references/tasks.md](references/tasks.md). In particular, validation runs task-defined Bash commands; inspect contracts before running unfamiliar tasks, and completion is a reviewer's transition. Before validating, compare every acceptance criterion with actual evidence and read each command in the target contract. If a gate is unresolved, do not move the task or edit status/checklists to imply approval. If gates pass, validate only the target task, then verify the resulting folder/status; validation moves a passing task to `review`, never `done`.
 - Agent coordination: [references/relay.md](references/relay.md) and the relevant `files`/`sessions` references. Names are self-declared, not authenticated.
 
 For any command, its linked reference gives details; the CLI's `--help` remains authoritative.
+
+## Source-backed feature and CLI audits
+
+For auditing a Plaesy CLI/interface feature matrix, use the class workflow in [references/feature-audit.md](references/feature-audit.md): establish the exact checkout, inspect parser and dispatch before tests, map test names to assertions, run only focused unexecuted tests, compare docs to registered MCP/source behavior, and record limits of transport evidence. Keep this as evidence mapping, not a coverage claim.
 
 ## Verify
 

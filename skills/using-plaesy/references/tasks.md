@@ -28,7 +28,7 @@ create -> backlog --next--> todo --start--> doing --validate--> review --complet
                                              blocked
 ```
 
-- `validate` moves a task to `review` only when every check passes. It never moves a task to `done`.
+- `validate` moves a task to `review` only when every check passes. It never moves a task to `done`. Before validation, inspect the target task's `contracts.json`: checklist entries execute shell commands with the current user's permissions, so verify each command and its side effects, not just that the JSON parses.
 - `complete` is the reviewer's step: it refuses any task that is not in `review`.
 - `blocked` is for a task waiting on something outside the work; give a reason.
 - `move <TASK> <FROM> <TO>` moves between arbitrary statuses, including `archive`. Use it to retain an unwanted or inactive task without deleting it.
@@ -99,6 +99,7 @@ This example was run through `validate` and `complete` in a disposable project:
 - `run` executes with the `plaesy` found on PATH; `validate` warns when that differs from the binary running the validation.
 - A command must exit 0. For `pass`, `yes`, `true`, or `present` that is enough. Otherwise the last non-empty output line is compared with `expected`, and only these forms are accepted (a literal such as `"[]"` never passes): `zero`/`none` need `0` or `none`; `no`/`false`/`absent` accept `0`, `none`, `no`, `false`, or `absent`; `all`/`every` need `pass` or a non-zero `N of N`; comparisons such as `>= 9` or `<= 2 s` need a matching number (ms, s, min, h convert).
 - **Behaviour evidence.** An item without `"evidence": "build"` or `"doc"` must run `plaesy`, `plaesy.exe`, or `cargo test` in one of its `&&`, `;`, or `|` segments. Otherwise validation fails with "lacks behaviour-level evidence".
+- **Owner-gated design tasks.** A user selecting one direction does not automatically approve subordinate design choices. Separate confirmed decisions from proposed baselines; put concrete defaults and evidence/approval gates in the design artifact, but do not mark owner-approval acceptance complete, fabricate residual-risk assignees, or run lifecycle validation until the actual approver has ratified them. Assign accountable roles where possible and state that named assignment/acceptance remains a gate.
 - Each passing item keeps a receipt; a receipt that does not replay counts as not passed. Done tasks are skipped.
 - `plaesy validate contracts` checks that every `contracts.json` loads, without running anything.
 

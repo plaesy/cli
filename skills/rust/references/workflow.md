@@ -9,7 +9,7 @@
 
 ## Architecture changes
 
-- Trace existing crate ownership, dependency direction, callers and tests before relocating behavior.
+- Trace existing crate ownership, dependency direction, callers and tests before relocating behavior. For UI-facing network features, establish the base-URL/configuration and availability contract before claiming the feature is wired end to end; keep the first adapter slice independently testable and explicitly report when it is not yet connected to UI state.
 - Place reusable domain/application behavior in a shared non-interface layer. Keep CLI/MCP adapters focused on input/protocol translation and dependency wiring.
 - After refactoring, search all call sites and verify each adapter reaches the same shared behavior, with focused tests and a compile check before broader verification.
 - Avoid speculative partial fixes. If the cause is unconfirmed or a complete design cannot be tested, revert only your own incomplete edits and report the verified blocker.
@@ -26,4 +26,4 @@
 - Review the complete diff for scope, accidental generated changes, secrets, API compatibility, feature/platform effects, and tests.
 - Do not commit, push, or change unrelated dirty files unless requested/authorized.
 - Report outcome first, then changed behavior, exact checks and their results. State skipped targets, timeouts, tool unavailability, and real blockers clearly; do not make generic unverified claims.
-- Continue useful independent work while waiting for tests or external actions, but do not duplicate conflicting work or bypass approvals.
+- Continue useful independent work while waiting for tests or external actions, but do not duplicate conflicting work or bypass approvals. After pushing, verify the PR head SHA matches the pushed commit, then monitor every required matrix job to a terminal state; a green platform or test step is not a green workflow. If jobs are legitimately slow, report exact pending and completed jobs, then return control rather than sending repetitive progress updates or claiming overall success.
