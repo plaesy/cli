@@ -160,28 +160,84 @@ async fn seeded() -> Router {
     app
 }
 
-#[tokio::test]
-async fn organization_list_returns_only_memberships_and_does_not_write() {
+/// Seeded tenancy plus a second tenant `org-b` (admin bob), so isolation is actually exercised.
+async fn seeded_with_org_b() -> Router {
     let app = seeded().await;
-    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!([{"id": "org-a"}]));
-
-    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!([{"id": "org-a"}]));
-
-    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("outsider"), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!([]));
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs",
+        Some("root"),
+        Some(json!({"id": "org-b", "admin": "bob"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    app
 }
 
 #[tokio::test]
-async fn organization_list_rejects_missing_token() {
+async fn organization_list_scopes_each_caller_to_their_tenants() {
+    let app = seeded_with_org_b().await;
+
+    // Super admin sees every tenant, with no membership role in either.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([
+            {"id": "org-a", "your_role": null, "features": {"reports": "active", "tasks": "active"}},
+            {"id": "org-b", "your_role": null, "features": {}}
+        ])
+    );
+
+    // Tenant admin sees only their own tenant.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"id": "org-a", "your_role": "admin", "features": {"reports": "active", "tasks": "active"}}])
+    );
+
+    // Plain member sees only their tenant, with the member role.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("carol"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"id": "org-a", "your_role": "member", "features": {"reports": "active", "tasks": "active"}}])
+    );
+
+    // Validly signed user with no membership gets an empty list, not an error.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("outsider"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+
+    // The list never includes member lists or other members' user ids.
+    let (_, alice_body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
+    assert!(!alice_body.to_string().contains("members"));
+    assert!(!alice_body.to_string().contains("carol"));
+    let (_, root_body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
+    assert!(!root_body.to_string().contains("carol"));
+}
+
+#[tokio::test]
+async fn organization_list_rejects_missing_or_forged_token() {
     let app = app();
     let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body, json!({"error": "unauthorized"}));
+
+    let request = Request::builder()
+        .method("GET")
+        .uri("/v1/tenancy/orgs")
+        .header("authorization", "Bearer abc.def.ghi")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.headers().get("www-authenticate").unwrap(),
+        "Bearer"
+    );
 }
 
 #[tokio::test]

@@ -10,6 +10,7 @@
 //! Rute:
 //! - `POST /v1/tenancy/bootstrap` super admin pertama (sekali)
 //! - `POST /v1/tenancy/super-admins` super admin baru
+//! - `GET /v1/tenancy/orgs` daftar tenant yang boleh dilihat pemanggil (hanya baca)
 //! - `POST /v1/tenancy/orgs` buat tenant
 //! - `POST /v1/tenancy/orgs/{org}/members` tambah anggota tenant
 //! - `PUT /v1/tenancy/orgs/{org}/features/{feature}` status fitur
@@ -37,23 +38,6 @@ use plaesy_domain_identity::tenancy::{
     WorkspaceId,
 };
 use serde_json::{json, Value};
-
-async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
-        Ok(actor) => actor,
-        Err(response) => return *response,
-    };
-    read(app.store, move |tenancy| {
-        Value::Array(
-            tenancy
-                .list_orgs(&actor)
-                .into_iter()
-                .map(|org| json!({ "id": org.as_str() }))
-                .collect(),
-        )
-    })
-    .await
-}
 
 /// Status autentikasi: token diverifikasi lewat [`Verifier`], identitas adalah `sub`.
 #[derive(Clone)]
@@ -110,8 +94,7 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
         .with_state(app)
 }
 
-/// Menjalankan `f` atas tenancy yang dimuat, lalu menyimpan hasilnya. Audit dicatat walaupun
-/// keputusan ditolak, sehingga penyimpanan selalu ditulis.
+/// Menjalankan `f` atas tenancy yang dimuat tanpa menyimpan kembali. Dipakai untuk rute baca.
 async fn read<F>(store: SharedTenancy, f: F) -> Response
 where
     F: FnOnce(&Tenancy) -> Value + Send + 'static,
@@ -139,6 +122,8 @@ where
     }
 }
 
+/// Menjalankan `f` atas tenancy yang dimuat, lalu menyimpan hasilnya. Audit dicatat walaupun
+/// keputusan ditolak, sehingga penyimpanan selalu ditulis.
 async fn run<F>(store: SharedTenancy, known: Vec<UserId>, f: F) -> Response
 where
     F: FnOnce(&mut Tenancy) -> Result<(StatusCode, Value), Denial> + Send + 'static,
@@ -393,6 +378,40 @@ async fn set_feature(
     run(app.store.clone(), vec![actor.clone()], move |t| {
         t.set_org_feature_status(&actor, &OrgId::new(&org), FeatureId::new(&feature), status)?;
         Ok(ok(json!({ "feature": feature, "status": status.as_str() })))
+    })
+    .await
+}
+
+/// Daftar tenant yang boleh dilihat pemanggil: super admin melihat semua, pengguna lain hanya
+/// tenant tempat ia menjadi anggota. Hanya membaca: penyimpanan tidak ditulis, dan pengguna
+/// tidak didaftarkan. Pemanggil tanpa akses mendapat daftar kosong, bukan galat. Tidak ada daftar
+/// anggota dalam respons. Fitur yang nonaktif tidak disimpan, jadi tidak muncul di `features`.
+async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
+    let actor = match actor(&app.verifier, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        Value::Array(
+            tenancy
+                .orgs_visible_to(&actor)
+                .into_iter()
+                .map(|view| {
+                    let features: serde_json::Map<String, Value> = view
+                        .features
+                        .iter()
+                        .map(|(feature, status)| {
+                            (feature.as_str().to_owned(), json!(status.as_str()))
+                        })
+                        .collect();
+                    json!({
+                        "id": view.id.as_str(),
+                        "your_role": view.your_role.map(OrgRole::as_str),
+                        "features": features,
+                    })
+                })
+                .collect(),
+        )
     })
     .await
 }

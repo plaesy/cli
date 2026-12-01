@@ -65,14 +65,6 @@ fn join_w1(t: &mut Tenancy, who: &str, role_name: &str) {
 }
 
 #[test]
-fn organization_listing_is_scoped_to_actor_memberships() {
-    let t = setup();
-    assert_eq!(t.list_orgs(&user("alice")), vec![org("org-a")]);
-    assert_eq!(t.list_orgs(&user("root")), vec![org("org-a"), org("org-b")]);
-    assert!(t.list_orgs(&user("carol")).is_empty());
-}
-
-#[test]
 fn only_super_admin_creates_tenants() {
     let mut t = setup();
     assert_eq!(
@@ -653,4 +645,64 @@ fn only_super_admin_sets_feature_status() {
         ),
         Err(Denial::NotSuperAdmin)
     );
+}
+
+#[test]
+fn org_listing_shows_super_admin_all_tenants_without_membership_role() {
+    let t = setup();
+    let views = t.orgs_visible_to(&user("root"));
+    let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
+    assert_eq!(ids, ["org-a", "org-b"]);
+    assert!(views.iter().all(|v| v.your_role.is_none()));
+    assert!(views.iter().all(|v| v.features.len() == 3));
+}
+
+#[test]
+fn org_listing_shows_member_only_their_own_tenant_with_role() {
+    let mut t = setup();
+    let alice = t.orgs_visible_to(&user("alice"));
+    assert_eq!(alice.len(), 1);
+    assert_eq!(alice[0].id, org("org-a"));
+    assert_eq!(alice[0].your_role, Some(OrgRole::Admin));
+    t.add_org_member(
+        &user("alice"),
+        &org("org-a"),
+        user("carol"),
+        OrgRole::Member,
+    )
+    .unwrap();
+    let carol = t.orgs_visible_to(&user("carol"));
+    assert_eq!(carol.len(), 1);
+    assert_eq!(carol[0].id, org("org-a"));
+    assert_eq!(carol[0].your_role, Some(OrgRole::Member));
+}
+
+#[test]
+fn org_listing_is_empty_for_user_without_membership() {
+    let t = setup();
+    assert!(t.orgs_visible_to(&user("erin")).is_empty());
+    assert!(t.orgs_visible_to(&user("unknown")).is_empty());
+}
+
+#[test]
+fn org_listing_omits_disabled_features() {
+    let mut t = setup();
+    t.set_org_feature_status(
+        &user("root"),
+        &org("org-a"),
+        feature("billing"),
+        FeatureStatus::Disabled,
+    )
+    .unwrap();
+    t.set_org_feature_status(
+        &user("root"),
+        &org("org-a"),
+        feature("reports"),
+        FeatureStatus::Maintenance,
+    )
+    .unwrap();
+    let views = t.orgs_visible_to(&user("alice"));
+    let features = &views[0].features;
+    assert!(features.iter().all(|(f, _)| f != &feature("billing")));
+    assert!(features.contains(&(feature("reports"), FeatureStatus::Maintenance)));
 }

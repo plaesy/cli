@@ -107,6 +107,17 @@ pub enum OrgRole {
     Member,
 }
 
+/// One tenant as a single user may see it. See [`Tenancy::orgs_visible_to`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgView {
+    /// Tenant identity.
+    pub id: OrgId,
+    /// The viewer's role in this tenant, or `None` if the viewer is only a super admin here.
+    pub your_role: Option<OrgRole>,
+    /// Stored feature statuses (`Active` or `Maintenance`; disabled features are not stored).
+    pub features: Vec<(FeatureId, FeatureStatus)>,
+}
+
 /// Why a request was denied or a setup step was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denial {
@@ -240,17 +251,6 @@ impl Tenancy {
         Ok(())
     }
 
-    /// Returns organization IDs visible to `actor`, in stable order. Super admins see all
-    /// organizations; other users see only organizations where they are members.
-    #[must_use]
-    pub fn list_orgs(&self, actor: &UserId) -> Vec<OrgId> {
-        self.orgs
-            .iter()
-            .filter(|(_, record)| self.is_super_admin(actor) || record.members.contains_key(actor))
-            .map(|(id, _)| id.clone())
-            .collect()
-    }
-
     /// Creates a tenant (organization) whose first admin is `admin`. Only a super admin may do this.
     ///
     /// # Errors
@@ -316,6 +316,35 @@ impl Tenancy {
             }
         }
         Ok(())
+    }
+
+    /// Tenants that `actor` may see, in id order. A super admin sees every tenant; any other user
+    /// sees only the tenants they belong to. An unregistered user has no membership and sees none.
+    ///
+    /// The view has no member list. `your_role` is `None` for a super admin who is not a member
+    /// of that tenant. Features that are disabled are not stored, so they never appear here.
+    /// Read only: this does not record an audit entry.
+    #[must_use]
+    pub fn orgs_visible_to(&self, actor: &UserId) -> Vec<OrgView> {
+        let super_admin = self.is_super_admin(actor);
+        self.orgs
+            .iter()
+            .filter_map(|(id, record)| {
+                let your_role = record.members.get(actor).copied();
+                if !super_admin && your_role.is_none() {
+                    return None;
+                }
+                Some(OrgView {
+                    id: id.clone(),
+                    your_role,
+                    features: record
+                        .features
+                        .iter()
+                        .map(|(f, s)| (f.clone(), *s))
+                        .collect(),
+                })
+            })
+            .collect()
     }
 
     /// Adds `user` to a tenant with `role`. A super admin or an admin of that tenant may do this.
