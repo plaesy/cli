@@ -39,3 +39,7 @@ Definisikan kontrak domain versioned untuk project/task/run/artifact/event dan t
 
 - [ ] Schema versioning, compatibility, idempotency/correlation, event ordering serta error model tertulis.
 - [ ] Setiap kontrak memiliki contoh valid/invalid dan skenario acceptance; unresolved behavior tetap UNKNOWN.
+
+## Progress (2026-12-01)
+
+Drafted `docs/platform/contracts/project-task-run-artifact-event-v1.md`. It defines v1 project/task/run/artifact/event shapes; project scoping; state and error semantics; idempotency, correlation and event ordering; valid/invalid examples; acceptance scenarios; and explicitly unresolved persistence/API/retry/retention choices. Grounded first-slice workflow and identity scope in `.plaesy/spec/first-replacement-vertical-slice/README.md` and `.plaesy/decisions.md`. Compared draft to `crates/plaesy/domain/workflow/src/task_run/mod.rs`; noted implementation retries increment attempt within same run ID, so contract flags ID choice for engineering confirmation. Re-ran `cargo test --locked -p plaesy-domain-workflow task_run` (6/6) and `cargo test --locked -p plaesy-adapter-runstore runstore` (4/4). At 2026-12-01 cleanup check, filesystem had 2.9 GB free (97% used). Preserved active scratch target; removed 13 inactive tiny `.worktrees/*/target` directories, freeing no measurable space. Recheck disk before large build/link tasks. Draft is not a frozen public API or database schema; engineering owner review and listed open decisions remain. Acceptance stays unchecked pending review and implementation/test alignment.

@@ -56,3 +56,9 @@ Implementasikan eksekusi backend yang supervised, bounded, cancellable dan melap
 ## Progress (2026-11-19)
 
 Implemented: step budget, cancellation, external-call gate (VS-06, VS-07, VS-08), usage reporting (steps and elapsed time), and a bounded native process adapter with allowlist, cleared environment, output cap, timeout, and cancel (external effects off by default). The host-process boundary still needs container or VM isolation before real tools run. Cost is not computed: pricing is an owner decision. Remaining: container or VM isolation and owner approval of the runtime backend. Status stays backlog until every acceptance criterion passes.
+
+## Progress (2026-12-01)
+
+Focused verification on workspace HEAD `e204658e4a4091d2207e9998d414d87fb588ae13`: `cargo test --locked -p plaesy-adapter-runtime bounded_runtime` passed 25/25. This includes deterministic budget/cancel/usage tests, native process allowlist/timeout tests, container configuration and isolation-flag tests, and live container isolation/cancel/timeout tests. The live tests actually ran and passed in this environment.
+
+Acceptance remains incomplete: selected workflow/runtime backend lacks owner approval; full fake conformance for tool availability failures, tool filtering/schema parity, dispatch errors, multi-tool execution/order and interactive serialization is not covered by this filter; approval deny-path outcomes are not established here; provider/tool costs are not reported. Do not infer production isolation or incumbent parity from these package tests; verify deployment/runtime configuration and remaining criteria separately.
