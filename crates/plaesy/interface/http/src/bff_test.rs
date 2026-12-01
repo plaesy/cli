@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::{to_bytes, Body};
-use axum::http::{header, HeaderMap, Request, StatusCode};
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -19,11 +19,11 @@ use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 use super::{
-    authorization_code_form, basic_auth_value, load_settings, parse_discovery,
-    parse_token_response, BffConfig, BffSetup, BffState, Problem, SettingProblem, TokenEndpoint,
-    TokenSet, CSRF_HEADER, DEFAULT_SESSION_TTL, LOGIN_TTL, SESSION_COOKIE, SETTING_AUDIENCE,
-    SETTING_CLIENT_ID, SETTING_CLIENT_SECRET, SETTING_CLIENT_SECRET_FILE, SETTING_ISSUER,
-    SETTING_REDIRECT_URI, SETTING_SESSION_TTL_SECS,
+    authorization_code_form, basic_auth_value, forwarded_headers, load_settings, parse_discovery,
+    parse_token_response, proxied_api_path, BffConfig, BffSetup, BffState, Problem, SettingProblem,
+    TokenEndpoint, TokenSet, CSRF_HEADER, DEFAULT_SESSION_TTL, LOGIN_TTL, SESSION_COOKIE,
+    SETTING_AUDIENCE, SETTING_CLIENT_ID, SETTING_CLIENT_SECRET, SETTING_CLIENT_SECRET_FILE,
+    SETTING_ISSUER, SETTING_REDIRECT_URI, SETTING_SESSION_TTL_SECS,
 };
 use crate::auth::{KeySource, Verifier};
 use crate::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
@@ -47,6 +47,16 @@ struct FakeTokens {
 
 impl FakeTokens {
     /// Menyiapkan jawaban berupa `id_token`. Token akses dan token segar bernilai tetap uji.
+    /// Menyiapkan token dengan `access_token` tertentu, untuk tes yang memeriksa token akses.
+    fn answer_tokens(&self, id_token: String, access_token: &str) {
+        *self.reply.lock().unwrap() = Some(Ok(TokenSet {
+            id_token,
+            access_token: access_token.to_owned(),
+            refresh_token: None,
+            expires_in: Some(300),
+        }));
+    }
+
     fn answer(&self, reply: Result<String, String>) {
         let reply = reply.map(|id_token| TokenSet {
             id_token,
@@ -1082,4 +1092,180 @@ async fn id_token_from_another_issuer_is_refused_even_with_a_valid_signature() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(session_value(&headers).is_none());
+}
+
+// --- Proxy /bff/api -------------------------------------------------------------------------
+
+/// Login penuh dengan token akses tertentu. Mengembalikan router, nilai cookie, dan token CSRF.
+async fn proxy_session(access: &str) -> (Router, String, String) {
+    let (app, _bff, tokens) = jwks_fixture();
+    let (state, nonce, _) = start_login(&app).await;
+    tokens.answer_tokens(
+        id_token(&claims(ISSUER, CLIENT_ID, "alice", &nonce)),
+        access,
+    );
+    let (status, headers, body) = call(
+        &app,
+        "GET",
+        &format!("/auth/callback?code=kode-uji&state={state}"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND, "{body}");
+    let cookie = cookie_header(&session_value(&headers).unwrap());
+    let (_, _, session) = call(&app, "GET", "/auth/session", &[("cookie", cookie.as_str())]).await;
+    let csrf = session["csrf"].as_str().unwrap().to_owned();
+    (app, cookie, csrf)
+}
+
+#[tokio::test]
+async fn proxy_forwards_the_session_bearer_to_the_api() {
+    let (app, cookie, _) = proxy_session(&access_token("alice")).await;
+    // Permintaan yang diizinkan sampai ke API: jawaban API sendiri yang kembali.
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs/org-a/members",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Jawaban dari API (`unknown_scope`), bukan dari proxy (`not_found`).
+    assert_eq!(body, json!({"error": "unknown_scope"}));
+}
+
+#[tokio::test]
+async fn proxy_uses_the_session_token_and_never_the_client_authorization() {
+    // Token akses sesi tidak valid di API. Bearer yang valid dari klien tidak boleh menggantikannya.
+    let (app, cookie, _) = proxy_session("access-uji").await;
+    let client_bearer = format!("Bearer {}", access_token("alice"));
+    let (status, headers, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[
+            ("cookie", cookie.as_str()),
+            ("authorization", client_bearer.as_str()),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+    // `WWW-Authenticate` hanya dikirim oleh API, jadi 401 ini berasal dari API.
+    assert!(headers.get(header::WWW_AUTHENTICATE).is_some());
+}
+
+#[tokio::test]
+async fn proxy_refuses_paths_and_methods_outside_the_allowlist() {
+    let (app, cookie, csrf) = proxy_session(&access_token("alice")).await;
+    for (method, path) in [
+        ("GET", "/bff/api/v1/tenancy/bootstrap"),
+        ("GET", "/bff/api/v1/tenancy/orgs/org-a/members/extra"),
+        ("DELETE", "/bff/api/v1/tenancy/orgs"),
+        ("GET", "/bff/api/v1/tenancy/../orgs"),
+        ("GET", "/bff/api/v1/tenancy/orgs/"),
+        ("POST", "/bff/api/v1/tenancy/orgs/org-a/workspaces"),
+    ] {
+        let (status, _, body) = call(
+            &app,
+            method,
+            path,
+            &[("cookie", cookie.as_str()), (CSRF_HEADER, csrf.as_str())],
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        assert_eq!(body, json!({"error": "not_found"}), "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn proxy_requires_a_session_and_a_bearer_alone_is_not_enough() {
+    let (app, _bff, _tokens) = jwks_fixture();
+    let bearer = format!("Bearer {}", access_token("alice"));
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[("authorization", bearer.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+}
+
+#[tokio::test]
+async fn proxy_writes_need_the_csrf_token_even_when_a_bearer_is_sent() {
+    let token = access_token("alice");
+    let (app, cookie, csrf) = proxy_session(&token).await;
+    let bearer = format!("Bearer {token}");
+    let (status, _, body) = call_json(
+        &app,
+        "POST",
+        "/bff/api/v1/tenancy/orgs",
+        &[
+            ("cookie", cookie.as_str()),
+            ("authorization", bearer.as_str()),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "csrf_failed"}));
+
+    // Dengan token CSRF yang benar, permintaan diteruskan. API menolak body kosong dengan 400.
+    let (status, _, body) = call_json(
+        &app,
+        "POST",
+        "/bff/api/v1/tenancy/orgs",
+        &[("cookie", cookie.as_str()), (CSRF_HEADER, csrf.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_ne!(body, json!({"error": "csrf_failed"}));
+}
+
+#[test]
+fn proxy_allowlist_matches_only_the_declared_method_and_shape() {
+    assert_eq!(
+        proxied_api_path(&Method::GET, "v1/tenancy/orgs"),
+        Some("/v1/tenancy/orgs".to_owned())
+    );
+    assert_eq!(
+        proxied_api_path(&Method::GET, "v1/tenancy/orgs/org-a/members"),
+        Some("/v1/tenancy/orgs/org-a/members".to_owned())
+    );
+    assert_eq!(
+        proxied_api_path(&Method::POST, "v1/tenancy/orgs/org-a/members"),
+        Some("/v1/tenancy/orgs/org-a/members".to_owned())
+    );
+    assert!(proxied_api_path(&Method::DELETE, "v1/tenancy/orgs").is_none());
+    assert!(proxied_api_path(&Method::POST, "v1/tenancy/orgs/org-a/workspaces").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/bootstrap").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/../members").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs//members").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/a b/members").is_none());
+}
+
+#[test]
+fn forwarded_headers_keep_only_the_content_type_and_the_session_token() {
+    let mut client = HeaderMap::new();
+    client.insert(header::COOKIE, "__Host-plaesy_session=abc".parse().unwrap());
+    client.insert(header::AUTHORIZATION, "Bearer dari-klien".parse().unwrap());
+    client.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+    client.insert(CSRF_HEADER, "csrf".parse().unwrap());
+    let out = forwarded_headers(&client, "token-sesi");
+    assert_eq!(out.get(header::AUTHORIZATION).unwrap(), "Bearer token-sesi");
+    assert_eq!(out.get(header::CONTENT_TYPE).unwrap(), "application/json");
+    assert!(out.get(header::COOKIE).is_none());
+    assert!(out.get(CSRF_HEADER).is_none());
+    assert_eq!(out.len(), 2);
 }

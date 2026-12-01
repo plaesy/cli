@@ -77,7 +77,7 @@ pub type SharedTenancy = Arc<Mutex<dyn TenancyStorage>>;
 
 /// Router tenancy. Gabungkan ke router utama dengan `Router::merge`.
 pub fn tenancy_router(app: TenancyApp) -> Router {
-    Router::new()
+    let api = Router::new()
         .route("/v1/tenancy/bootstrap", post(bootstrap))
         .route("/v1/tenancy/super-admins", post(add_super_admin))
         .route("/v1/tenancy/orgs", get(list_orgs).post(create_org))
@@ -117,7 +117,10 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
                 crate::bff::csrf_guard,
             )),
         )
-        .with_state(app)
+        .with_state(app.clone());
+    // Proxy `/bff/api/*` memanggil router API ini di proses yang sama, dengan bearer dari sesi.
+    let proxy = crate::bff::proxy_routes(app, api.clone());
+    api.merge(proxy)
 }
 
 /// Menjalankan `f` atas tenancy yang dimuat tanpa menyimpan kembali. Dipakai untuk rute baca.

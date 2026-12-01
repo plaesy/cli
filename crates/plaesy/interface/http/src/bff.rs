@@ -25,11 +25,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{Query, Request, State},
+    body::{to_bytes, Body},
+    extract::{Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{any, get, post},
     Json, Router,
 };
 use base64::{
@@ -40,6 +41,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tower::ServiceExt;
 
 use crate::auth::Verifier;
 use crate::tenancy::TenancyApp;
@@ -699,6 +701,13 @@ impl BffState {
         (session.expires > now).then(|| session.tokens.access_token.clone())
     }
 
+    /// Token CSRF dan token akses sebuah sesi yang masih berlaku, untuk proxy.
+    fn session_proxy_material(&self, id: &str, now: Instant) -> Option<(String, String)> {
+        let sessions = self.sessions.lock().ok()?;
+        let session = sessions.get(id)?;
+        (session.expires > now).then(|| (session.csrf.clone(), session.tokens.access_token.clone()))
+    }
+
     /// Mencabut sesi di server. Mengembalikan `true` bila sesi ada dan berhasil dicabut.
     #[must_use]
     pub fn revoke(&self, id: &str) -> bool {
@@ -954,6 +963,142 @@ pub async fn csrf_guard(State(app): State<TenancyApp>, request: Request, next: N
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Batas ukuran body permintaan dan tanggapan yang diteruskan lewat proxy.
+const PROXY_BODY_LIMIT: usize = 64 * 1024;
+
+/// Permintaan API yang boleh diteruskan lewat `/bff/api`. Segmen `*` cocok dengan satu segmen tidak
+/// kosong. Permintaan lain ditolak `404`.
+const PROXY_ALLOWLIST: &[(&str, &[&str])] = &[
+    ("GET", &["v1", "tenancy", "orgs"]),
+    ("GET", &["v1", "tenancy", "orgs", "*", "members"]),
+    ("GET", &["v1", "tenancy", "orgs", "*", "workspaces"]),
+    ("GET", &["v1", "tenancy", "workspaces", "*", "projects"]),
+    ("POST", &["v1", "tenancy", "orgs"]),
+    ("POST", &["v1", "tenancy", "orgs", "*", "members"]),
+    ("POST", &["v1", "tenancy", "workspaces"]),
+    ("POST", &["v1", "tenancy", "projects"]),
+];
+
+/// Path API tujuan bila `method` dan `rest` (sisa path setelah `/bff/api/`) diizinkan. Segmen
+/// hanya boleh berisi huruf, angka, `-`, `_`, `.`, dan `~`, dan tidak boleh `.` atau `..`.
+#[must_use]
+pub fn proxied_api_path(method: &Method, rest: &str) -> Option<String> {
+    let segments: Vec<&str> = rest.split('/').collect();
+    let well_formed = segments.iter().all(|segment| {
+        !segment.is_empty()
+            && *segment != "."
+            && *segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
+    });
+    if !well_formed {
+        return None;
+    }
+    PROXY_ALLOWLIST
+        .iter()
+        .any(|(allowed_method, pattern)| {
+            method.as_str() == *allowed_method
+                && pattern.len() == segments.len()
+                && pattern
+                    .iter()
+                    .zip(&segments)
+                    .all(|(part, segment)| *part == "*" || part == segment)
+        })
+        .then(|| format!("/{rest}"))
+}
+
+/// Header yang diteruskan ke API: `Content-Type` dari klien, dan `Authorization` dari token akses
+/// sesi. Cookie dan `Authorization` milik klien tidak pernah ikut.
+#[must_use]
+pub fn forwarded_headers(client: &HeaderMap, access_token: &str) -> HeaderMap {
+    let mut out = HeaderMap::new();
+    if let Some(content_type) = client.get(header::CONTENT_TYPE) {
+        out.insert(header::CONTENT_TYPE, content_type.clone());
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("Bearer {access_token}")) {
+        out.insert(header::AUTHORIZATION, value);
+    }
+    out
+}
+
+#[derive(Clone)]
+struct ProxyState {
+    app: TenancyApp,
+    api: Router,
+}
+
+/// Rute proxy `/bff/api/*`. Meneruskan permintaan yang diizinkan ke router API di proses ini, dengan
+/// bearer dari sesi. Pemanggil harus punya cookie sesi; cookie dan `Authorization` dari klien tidak
+/// diteruskan. Permintaan tak-aman wajib membawa token CSRF.
+pub fn proxy_routes(app: TenancyApp, api: Router) -> Router {
+    Router::new()
+        .route("/bff/api/{*rest}", any(proxy))
+        .with_state(ProxyState { app, api })
+}
+
+async fn proxy(
+    State(state): State<ProxyState>,
+    Path(rest): Path<String>,
+    request: Request,
+) -> Response {
+    let (parts, body) = request.into_parts();
+    let Some(api_path) = proxied_api_path(&parts.method, &rest) else {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    };
+    let Some(bff) = state.app.bff.enabled() else {
+        return state.app.bff.unavailable_response();
+    };
+    let Some((csrf, token)) = session_cookie(&parts.headers)
+        .and_then(|id| bff.session_proxy_material(&id, Instant::now()))
+    else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+    if !safe {
+        let presented = parts
+            .headers
+            .get(CSRF_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !constant_time_eq(presented.as_bytes(), csrf.as_bytes()) {
+            return error(StatusCode::FORBIDDEN, "csrf_failed");
+        }
+    }
+    let bytes = match to_bytes(body, PROXY_BODY_LIMIT).await {
+        Ok(bytes) => bytes,
+        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+    };
+    let Ok(mut inner) = Request::builder()
+        .method(parts.method.clone())
+        .uri(api_path)
+        .body(Body::from(bytes))
+    else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "proxy_failed");
+    };
+    *inner.headers_mut() = forwarded_headers(&parts.headers, &token);
+    let response = state
+        .api
+        .clone()
+        .oneshot(inner)
+        .await
+        .unwrap_or_else(|never| match never {});
+    let (response_parts, response_body) = response.into_parts();
+    let bytes = match to_bytes(response_body, PROXY_BODY_LIMIT).await {
+        Ok(bytes) => bytes,
+        Err(_) => return error(StatusCode::BAD_GATEWAY, "proxy_failed"),
+    };
+    let mut out = Response::new(Body::from(bytes));
+    *out.status_mut() = response_parts.status;
+    // Hanya `Content-Type` dan tantangan `WWW-Authenticate` dari API yang diteruskan.
+    for name in [header::CONTENT_TYPE, header::WWW_AUTHENTICATE] {
+        if let Some(value) = response_parts.headers.get(&name) {
+            out.headers_mut().insert(name, value.clone());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
