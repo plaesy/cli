@@ -12,7 +12,7 @@ Done and verified:
 - OIDC authentication: RS256/ES256 JWT verification, JWKS from discovery, automatic refresh (periodic and on a new `kid`). Code: `crates/plaesy/interface/http/src/auth.rs`. Tested with a local static issuer, including key rotation.
 - HTTPS (rustls) with `PLAESY_TLS_CERT` and `PLAESY_TLS_KEY`. Non-loopback bind without TLS is rejected.
 - Operator document: `docs/platform/server-tenancy-auth.md`.
-- Tasks root from config: `PLAESY_PLAESY_ROOT` or `[tasks] plaesy_root` in `~/.plaesy/config.toml` (env wins; default is the repo's `.plaesy/`). Code: `crates/plaesy/support/tasks/src/tasks/location.rs`; the CLI wiring is in `crates/plaesy/interface/cli/src/cli/common.rs::tasks_location`. Documented in `docs/commands/tasks.md`. Branch `ao/plaesy-root-vault/root`, not yet a PR.
+- Tasks in a vault: `PLAESY_VAULT_ROOT` (env, or top-level key in `~/.plaesy/config.toml`; env wins) plus `PLAESY_PROJECT_KEY` (top-level key in `<repo>/.plaesy/config.toml`) select `<vault>/projects/<key>` as the `.plaesy` folder. Without both keys the repo's `.plaesy/` is used. Code: `crates/plaesy/support/tasks/src/tasks/location.rs`; CLI wiring in `crates/plaesy/interface/cli/src/cli/common.rs::tasks_location`. Documented in `docs/commands/tasks.md`. Branch `ao/plaesy-root-vault/root`, not yet a PR.
 
 Still open:
 
@@ -23,7 +23,7 @@ Still open:
 5. Third-party accounts (chat, Slack, Telegram), audio devices, and UI on real devices: needs owner access.
 6. Multi-instance concurrency for tenancy writes (currently the whole state is rewritten per request).
 7. Rate limiting and request logging for tenancy routes.
-8. Tasks root: `plaesy validate` (project checks), `plaesy notify`, `plaesy sessions`, and the other commands that call `find_root()` still read the repository's `.plaesy/`. Validation receipts stay in the repository by design. Decide whether receipts should follow the configured root.
+8. Vault keys: `plaesy validate`, `plaesy chat` (its own task scan in `chat_tasks.rs`), `notify`, `sessions`, and other commands that call `find_root()` still read the repository's `.plaesy/`. Validation receipts stay in the repository. Decide whether these should follow `PLAESY_VAULT_ROOT`.
 
 ## How to run and test
 

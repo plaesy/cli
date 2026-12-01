@@ -47,21 +47,26 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 
 Dates and time are stored in `issue.json` and are optional. Older files without these keys load unchanged and are written back without them. A start date after the due date is refused, and so is a zero estimate or a zero-length time entry. `--overdue` lists issues past their due date that are not `done`; it uses the local date when the command runs. `tasks time log` and `update-issue` take the same collection lock as the other metadata writes. Estimates and logged time are not rolled up to parents, and no Gantt or scheduling is computed.
 
-### Tasks outside the repository
+### Tasks in a vault
 
-By default the tasks are read from `<repo>/.plaesy/tasks/`. To keep them in another folder, such as a vault, set a root: the folder that contains `.plaesy`, not the `.plaesy` folder itself. Either source works:
+By default the tasks are read from the repository's `<repo>/.plaesy/`. To keep them in a vault, set two keys:
 
-- environment variable `PLAESY_PLAESY_ROOT=/path/to/vault`, or
-- `plaesy_root` in the `[tasks]` table of `~/.plaesy/config.toml`:
+- `PLAESY_VAULT_ROOT`, once per machine: the environment variable, or a top-level key in `~/.plaesy/config.toml`. The environment variable wins when both are set.
+- `PLAESY_PROJECT_KEY`, once per repository: a top-level key in `<repo>/.plaesy/config.toml`.
 
 ```toml
-[tasks]
-plaesy_root = "/path/to/vault"
+# ~/.plaesy/config.toml
+PLAESY_VAULT_ROOT = "C:/Users/User/_"
 ```
 
-The environment variable wins when both are set. An empty value counts as unset. The path must be absolute and must contain a `.plaesy` folder, otherwise the command stops with an error that names the path and the setting. The setting is read only from the user file, not from a project's `.plaesy/config.toml`, because that file sits inside the folder being moved.
+```toml
+# <repo>/.plaesy/config.toml
+PLAESY_PROJECT_KEY = "plaesy-cli"
+```
 
-When a root is set, `tasks` (list, board, create, validate, run, and the others), `dashboard`, `export`, `remote`, and `advisor triage` read the tasks under `<root>/.plaesy/tasks/`. The git repository is still the project for contract commands, which run there, and for the delegate config. The spec, plan, and context files and the analysis data follow the root as well. Validation receipts (`.plaesy/receipts/`) stay in the repository, because they record the output of commands run there. The repository does not need a `.plaesy` folder when a root is set. Other commands keep using the repository.
+With both keys set, the project's `.plaesy` folder is `<PLAESY_VAULT_ROOT>/projects/<PLAESY_PROJECT_KEY>`. Its `tasks/`, `spec/`, `plan/`, `context.md`, and `analysis/` are read from there. Both values must be absolute and the key must be one folder name. If the folder does not exist, the command stops with an error that names the path it looked for. If either key is missing, the repository's `.plaesy/` is used, as before.
+
+The `tasks` commands, `dashboard`, `export`, `remote`, and `advisor triage` follow these keys. Contract commands (`tasks validate`) and the delegate config (`tasks run`) still run in the repository. Validation receipts (`.plaesy/receipts/`) stay in the repository, because they record the output of commands run there. The repository keeps its `.plaesy/config.toml`, so the project key can be read. Other commands, such as `validate`, `chat`, and the memory engine, keep using the repository's `.plaesy/`.
 
 ### Concurrent claims
 
