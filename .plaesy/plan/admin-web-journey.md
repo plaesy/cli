@@ -136,6 +136,7 @@ Contract + first runnable admin status slice and route builders implemented; aut
 - Read-only `GET /v1/tenancy/orgs` (per-caller scope, no member lists) and its client decoder and org list on the admin page.
 - Fail-closed OIDC settings check (`PLAESY_ADMIN_OIDC_*`): missing, partial, or malformed settings show a specific state. A valid set still offers no sign-in; the code-flow, callback, and session are not implemented.
 - Read-only member, workspace, and project lists (`GET /v1/tenancy/orgs/{org}/members`, `.../orgs/{org}/workspaces`, `/v1/tenancy/workspaces/{ws}/projects`) are implemented. Member visibility follows the owner decision below. Workspaces and projects are visible to any member of the tenant; that part is still the proposal above, pending domain-owner confirmation. Detail routes are not implemented.
+- Client: the admin page has a "Show members" action per organization, backed by a strict decoder and the member-list route. It stays disabled without a session, so it shows no data yet.
 
 ## Owner decisions (revocable)
 
