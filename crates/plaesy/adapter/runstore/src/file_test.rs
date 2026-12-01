@@ -36,6 +36,13 @@ fn runstore_corruption_before_tail_is_an_error() {
     assert_eq!(log.recover(), Err(RunLogError::Corrupt { line: 2 }));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn runstore_append_reports_full_device_write_failure() {
+    let log = RunLog::open("/dev/full");
+    assert!(matches!(log.append("record"), Err(RunLogError::Io(_))));
+}
+
 #[test]
 fn runstore_rejects_payload_with_newline() {
     let dir = tempfile::tempdir().unwrap();

@@ -59,3 +59,9 @@ Implementasikan approval, secret references dan audit hanya untuk workflow dan m
 ## Progress (2026-11-19)
 
 Implemented: secret store with redaction, external-effect approval gate (VS-15), JSON-lines audit export with redaction. Remaining: persisted approval records and an owner-approved approval flow. Status stays backlog until every acceptance criterion passes.
+
+## Progress (2026-12-01)
+
+Focused tests on workspace HEAD `e204658e4a4091d2207e9998d414d87fb588ae13`: `cargo test --locked -p plaesy-domain-identity approval_secret` passed 4/4 (secret redaction/debug output and audit export); `cargo test --locked -p plaesy-domain-workflow approval_secret` passed 6/6 (approval persistence/revocation and external-action gate).
+
+Acceptance remains unverified for zero-side-effect denial across terminal/shortcut paths; timeout/unanswerable contexts and session-vs-permanent approval distinctions; hardline/user-deny precedence; requester/configured approver/platform-admin authorization and unauthorized responder rejection; audit immutability/access controls; and owner-approved flow. These focused tests do not establish those behaviors. Keep in review until each criterion has evidence.
