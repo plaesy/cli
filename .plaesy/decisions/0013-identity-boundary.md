@@ -1,0 +1,132 @@
+# ADR 0013: Batas modul identitas (kode yang dipakai ulang vs IdP yang dikonfigurasi)
+
+- Status: **diusulkan** (belum disetujui; keputusan akhir ada di pemilik)
+- Tanggal: 2026-12-02
+- Pengambil keputusan: owner (belum ada persetujuan)
+- Berlaku untuk: `crates/plaesy/domain/identity`, `crates/plaesy/interface/http` (auth dan tenancy), `crates/plaesy/adapter/tenancy-postgres`, dan modul reusable yang belum dibuat
+- Menggantikan: -
+- Digantikan oleh: -
+- Terkait: ADR 0003 (aturan dependensi crate), ADR 0011 (struktur klien), ADR 0012 (model tenant dan otorisasi); `.plaesy/decisions.md` (bagian "Autentikasi dan TLS server", 2026-12-01, dan "Backend server: jalur jaringan", D2, 2026-11-27); `.plaesy/plan/plaesy-backend-server/threat-model.md` (asumsi soal cookie)
+
+## Ringkasan
+
+- Plaesy memisahkan dua hal: kode yang dipakai ulang lintas proyek (verifikasi token OIDC, BFF, middleware autentikasi dan izin, serta modul tenancy di database Plaesy), dan IdP (Keycloak, Zitadel, Google, Entra) yang cukup dipasang dan dikonfigurasi.
+- Alasannya: satu implementasi untuk semua proyek (DRY), tanpa membangun IdP atau kriptografi OAuth sendiri, dan supaya ganti IdP cukup lewat konfigurasi.
+- Status: usulan. Pemilihan IdP dan tiga konflik dengan dokumen yang sudah ada belum diputuskan (lihat Open items).
+
+## Konteks
+
+Plaesy ingin modul yang bisa dipakai ulang lintas proyek: menggabungkan modul, mengatur alur, generate kode, dan deploy. Prinsip DRY berlaku, sehingga autentikasi tidak ditulis ulang di tiap proyek.
+
+Kendala yang sudah tercatat:
+
+- Server memverifikasi access token JWT dari identity provider (RS256 atau ES256; `iss`, `aud`, `exp`, `sub`; JWKS dengan pembaruan otomatis). Ini keputusan pemilik tanggal 2026-12-01 di `.plaesy/decisions.md`. IdP belum dipilih; Keycloak direkomendasikan, dan issuer URL, client ID, serta audience masih ditunggu dari pemilik.
+- Model tenant tiga tingkat dan default-deny ada di ADR 0012. Setiap entitas punya tepat satu `owner_id` yang berupa prinsipal manusia.
+- Aturan dependensi (ADR 0003): `plaesy-domain-*` tidak boleh menyentuh I/O. Mengambil JWKS, discovery, dan alur login adalah I/O.
+- Plan `plaesy-backend-server` menyatakan klien tidak menyimpan token di cookie, dan bearer dikirim di header. Keputusan D2 (2026-11-27, didelegasikan dan bisa dicabut) memakai token per perangkat yang disimpan sebagai hash SHA-256 dan menunda OIDC. Keputusan 2026-12-01 memuat OIDC. Belum jelas apakah keduanya berlaku bersama.
+- Jalur `POST /v1/messages` di relay memakai envelope HMAC dan hanya bind ke loopback. Jalur ini belum punya batas identitas yang jelas.
+
+## Dorongan keputusan
+
+- Keamanan: default-deny, fail closed, dan tidak ada kriptografi buatan sendiri.
+- Portabilitas: mengganti atau mengekspor IdP tidak boleh memerlukan perubahan kode di domain.
+- Pemakaian ulang: satu implementasi untuk semua proyek, dengan versi yang jelas.
+- Batas dependensi: `domain/*` tetap bebas I/O (ADR 0003).
+- Kepemilikan data: tabel tenancy, keanggotaan, dan audit tetap di database Plaesy.
+
+## Opsi yang dipertimbangkan
+
+| Opsi | Keuntungan | Kerugian | Keputusan |
+|---|---|---|---|
+| A. Bangun IdP sendiri di Plaesy | Kontrol penuh; tanpa dependensi luar | Beban keamanan besar (kata sandi, MFA, reset, rotasi kunci); di luar fokus produk | Ditolak |
+| B. Modul reusable generik per issuer, IdP dikonfigurasi | Satu implementasi; ganti IdP lewat konfigurasi; tidak ada kriptografi buatan sendiri | Bergantung pada versi modul; konfigurasi harus benar; ekspor pengguna perlu rancangan | Diusulkan |
+| C. SDK satu vendor langsung di kode | Integrasi cepat untuk satu IdP | Terkunci ke vendor; cabang kode per IdP | Ditolak |
+| D. Menerima bearer yang ditempel pengguna sebagai jalur login | Sederhana untuk CLI | Token bisa bocor lewat riwayat terminal dan clipboard; tidak ada masa berlaku yang dikelola IdP | Ditolak |
+| E. Menulis ulang alur OAuth 2.0 dan PKCE sendiri | Tanpa dependensi | Rawan salah di kriptografi dan validasi; melanggar batas "tanpa kriptografi sendiri" | Ditolak |
+
+## Keputusan
+
+Usulan ini berlaku setelah disetujui pemilik.
+
+1. **Dua kelas komponen.**
+   - **Kode yang dipakai ulang** (dimiliki Plaesy, di dalam repo):
+     a. Verifikasi access token JWT per issuer: baca metadata discovery, cache JWKS, validasi `iss`, `aud`, `exp`, dan `sub`, serta allowlist algoritma (RS256, ES256). `alg: none` ditolak.
+     b. Klien OIDC relying party untuk BFF: authorization code flow dengan PKCE, memakai library yang sudah ada. Alur OAuth tidak ditulis ulang.
+     c. BFF: sesi disimpan di server dan token tidak dikirim ke browser; API dipanggil lewat proxy dengan token dari sesi. Ini bertentangan dengan asumsi cookie di threat model; lihat Open items nomor 3.
+     d. Middleware autentikasi dan izin untuk API: mengubah token menjadi `Principal`, lalu memeriksa aksi per proyek lewat `authz`, dengan default-deny (ADR 0012).
+     e. Modul tenancy dan keanggotaan di database Plaesy: organisasi, workspace, proyek, peran, dan pemetaan identitas eksternal (ADR 0012).
+   - **Komponen IdP** (dipasang, tidak ditulis di Plaesy): Keycloak, Zitadel, Google, atau Entra. Plaesy hanya menyimpan konfigurasi: `issuer`, `client_id`, `client_secret` (hanya untuk klien konfidensial BFF), dan `audience`. Tidak ada cabang kode per vendor. Jika sebuah IdP butuh perlakuan khusus, misalnya nama claim untuk peran, perlakuan itu dinyatakan sebagai pemetaan claim dalam konfigurasi. Jika pemetaan tidak cukup, itu tanda batas ini perlu diubah lewat ADR baru.
+
+2. **Plaesy bukan IdP.** Plaesy tidak menyimpan kata sandi untuk login manusia dan tidak menerbitkan access token untuk pengguna manusia. MFA, reset kata sandi, dan SCIM tidak dikerjakan di Plaesy. Token per perangkat dari pairing (D2) bukan token pengguna manusia dan berada di luar ADR ini; lihat Open items nomor 4.
+
+3. **Identitas internal adalah pasangan `(issuer, subject)`.** Email tidak dipakai sebagai kunci identitas dan tidak boleh menjadi kunci tabel tenancy. Pemetaan `(issuer, subject)` ke prinsipal internal disimpan di satu tabel, sehingga mengganti issuer hanya mengubah pemetaan itu.
+
+4. **Batas dependensi.** Discovery, pengambilan JWKS, dan alur login berada di `adapter/` atau `interface/`. `domain/identity` hanya berisi aturan prinsipal, peran, dan izin, tanpa I/O.
+
+5. **Port OIDC yang stabil.** Plaesy memakai satu port dengan dua kelompok operasi:
+   - `verify_access_token(token) -> Result<Principal, AuthError>`, dipakai middleware API.
+   - Operasi login, callback, dan logout untuk BFF, di belakang port penyimpanan sesi.
+
+   `Principal` memuat `issuer`, `subject`, dan klaim yang sudah dipetakan. `AuthError` bertipe dengan `thiserror`, sesuai konvensi repo. Bentuk pasti port ditentukan saat implementasi, bukan di ADR ini.
+
+6. **Konfigurasi per instance (usulan).** Satu instance Plaesy memakai satu issuer. Konfigurasi memuat issuer, audience, client ID, referensi ke secret (nilainya tidak pernah ditulis di repo), dan pemetaan claim. Konfigurasi per proyek tidak menambah issuer; proyek hanya mengatur grant di dalam tenant (ADR 0012). Dukungan banyak issuer ditunda sampai ada kebutuhan nyata.
+
+## Yang tidak dibangun
+
+- IdP sendiri: akun, kata sandi, MFA, reset, dan manajemen sesi di sisi IdP.
+- Kriptografi OAuth sendiri: penandatanganan token untuk pengguna manusia, alur OAuth atau PKCE tulisan sendiri, dan validasi JWT buatan sendiri di luar library yang sudah teruji.
+- Menerima bearer yang ditempel pengguna sebagai jalur autentikasi, baik di CLI maupun di web.
+- SCIM dan SSO lintas organisasi. Keduanya tetap di luar ADR ini (lihat ADR 0012, bagian "Yang belum diputuskan").
+
+## Konsekuensi
+
+- Positif:
+  - Mengganti atau menambah IdP cukup dengan konfigurasi dan tes issuer.
+  - Satu implementasi verifikasi dan izin dipakai semua proyek.
+  - Tidak ada kriptografi buatan sendiri yang harus diaudit.
+- Negatif:
+  - Login manusia tetap bergantung pada IdP. Jika IdP mati, login ikut mati.
+  - Saat issuer berganti, setiap pengguna harus dipetakan ulang. Tidak semua IdP mengekspor hash kata sandi, sehingga pengguna mungkin harus login ulang atau reset kata sandi.
+  - Risiko versi modul reusable: proyek yang memakai versi lama tertinggal patch keamanan, dan perubahan perilaku verifikasi bisa berdampak luas. Mitigasi usulan: versi semver, CHANGELOG, dan `Cargo.lock` yang dikunci per proyek.
+  - Konfigurasi yang salah (issuer atau audience) menjadi sumber galat utama. Mitigasi: cek konfigurasi saat startup dan tes dengan fixture.
+- Netral:
+  - Pilihan IdP tidak mengubah kode.
+  - Pemisahan ini menambah satu lapisan port.
+
+## Jalur keluar
+
+- **Ekspor pengguna.** Pemetaan `(issuer, subject)` dan tabel tenancy bisa diekspor sebagai berkas terstruktur berisi `(issuer, subject, organisasi, workspace, peran)`. Email hanya ikut sebagai data tambahan, bukan kunci.
+- **Pindah issuer.** Tabel pemetaan diisi dari ekspor IdP lama dalam bentuk `(issuer lama, subject lama) -> (issuer baru, subject baru)`. Pencocokan lewat email hanya boleh dipakai sebagai langkah migrasi yang diverifikasi, tidak sebagai kunci saat runtime.
+- **Kata sandi.** Anggap hash kata sandi tidak tersedia sampai diverifikasi per IdP. Rencana cadangannya: login ulang atau reset kata sandi per pengguna.
+
+## Kriteria penerimaan
+
+1. Token dengan `alg: none`, `iss` salah, `aud` salah, `exp` sudah lewat, atau `sub` kosong ditolak dengan 401. Tes untuk setiap kasus ada.
+2. Pindah dari satu issuer uji ke issuer uji lain hanya mengubah konfigurasi dan pemetaan, tanpa perubahan di `domain/` dan `adapter/`.
+3. Tidak ada nama vendor IdP (Keycloak, Zitadel, Google, Entra) di `crates/plaesy/domain/`. Tes arsitektur di `plaesy/tests/architecture_test.rs` tetap lulus.
+4. Tidak ada tabel tenancy yang memakai email sebagai kunci identitas.
+5. Ekspor pengguna menghasilkan `(issuer, subject, organisasi, workspace, peran)` untuk semua pengguna. Diuji dengan fixture.
+6. Modul reusable punya versi dan CHANGELOG sebelum dipakai proyek kedua.
+
+## Konfirmasi
+
+Belum diperiksa, karena belum ada kode OIDC di repo. Pemeriksaan yang bisa dijalankan saat implementasi:
+
+- `grep -rniE "keycloak|zitadel|entra|google" crates/plaesy/domain` harus kosong.
+- `cargo test -p plaesy-domain-identity --locked` dan tes arsitektur di `plaesy` harus lulus.
+- Tes token untuk setiap kasus pada Kriteria penerimaan nomor 1 harus lulus.
+
+Yang sudah diperiksa pada 2026-12-02: keputusan OIDC (2026-12-01) dan D2 (2026-11-27) dibaca langsung dari `.plaesy/decisions.md`. Path implementasi yang dirujuk ADR 0012 ada di `origin/main`: `crates/plaesy/domain/identity/src/tenancy/`, `crates/plaesy/adapter/tenancy-postgres/`, dan `crates/plaesy/interface/http/src/auth.rs`.
+
+## Open items
+
+| # | Pertanyaan | Pemilik | Status |
+|---|---|---|---|
+| 1 | IdP server kita: Keycloak (direkomendasikan di `.plaesy/decisions.md`), Zitadel, Google, atau Entra? Dibutuhkan issuer URL, client ID, dan audience. | owner | terbuka |
+| 2 | Posisi `POST /v1/messages` di relay: tetap envelope HMAC machine-to-machine di loopback, atau masuk middleware token? Jika suatu saat dibuka ke jaringan, perlu keputusan autentikasi tersendiri. | owner | terbuka |
+| 3 | BFF memakai sesi cookie, sedangkan threat model menyatakan klien tidak menyimpan token di cookie dan bearer dikirim di header. Pilih salah satu, atau catat BFF sebagai pengecualian dengan kontrol CSRF dan SameSite. | owner, lalu cli-125 (sesuai threat model) | terbuka |
+| 4 | Hubungan D2 (token per perangkat, hash SHA-256, OIDC ditunda, 2026-11-27) dengan keputusan OIDC (2026-12-01). Apakah D2 tetap dipakai untuk pairing CLI dan OIDC untuk pengguna manusia? | owner | terbuka |
+| 5 | Kapan abstraksi dibuat. Usulan: mulai dari dua proyek nyata, bukan spekulasi. Saat ini hanya ada satu konsumen (Plaesy sendiri). Modul tetap di `crates/plaesy/` sampai proyek kedua memakainya. Proyek kedua belum disebut. | owner | terbuka |
+| 6 | Lokasi modul reusable: crate di dalam `crates/plaesy/`, atau repo terpisah dengan versi sendiri? | owner | terbuka |
+| 7 | Library OIDC/JWT Rust dan library relying party untuk BFF belum dipilih, dan versinya belum diperiksa. | engineering | terbuka |
+| 8 | ADR 0012 dan `.plaesy/decisions.md` merujuk `docs/platform/` (`decisions.md`, `server-tenancy-auth.md`, `quality.md`), tetapi folder itu tidak ada di `origin/main`. | owner | terbuka |
