@@ -29,6 +29,10 @@ gloo-net = { version = "0.6", optional = true }
 name = "web"
 required-features = ["web"]
 
+[[example]]
+name = "admin"
+required-features = ["web"]
+
 [lints]
 workspace = true
 

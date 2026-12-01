@@ -32,7 +32,7 @@
     {
       "id": "spec-index-lists-task",
       "check": "Spec task index lists this task",
-      "run": "grep -q 'critical_feature-implement-durable-task-run-lifecycle-and-recovery' .plaesy/spec/plaesy-agent-platform/spec.md",
+      "run": "grep -q 'critical_feature-implement-durable-task-run-lifecycle-and-recovery' .plaesy/spec/plaesy-agent-platform/README.md",
       "expected": "pass",
       "status": "passed",
       "histories": [],

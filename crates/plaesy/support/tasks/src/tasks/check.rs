@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::{
-    find_task, plan_doc, project_root_of, spec_doc, topic_of, TasksError, PLAN_FILE, SPEC_FILE,
+    find_task, plan_in, project_root_of, spec_in, topic_of, TasksError, PLAN_FILE, SPEC_FILE,
 };
 
 const PLACEHOLDER_CHARS: &[char] = &[
@@ -60,14 +60,31 @@ pub fn check_task(
     task: &str,
     out: &mut impl Write,
 ) -> Result<Vec<(String, FileReport)>, TasksError> {
+    check_task_with_repo(tasks_dir, &project_root_of(tasks_dir), task, out)
+}
+
+/// [`check_task`] with the repository root given. The spec and plan are read from the `.plaesy`
+/// folder that contains `tasks_dir`, which may be a vault folder. References are resolved and
+/// contained by `repo_root`.
+///
+/// # Errors
+///
+/// As [`check_task`].
+pub fn check_task_with_repo(
+    tasks_dir: &Path,
+    repo_root: &Path,
+    task: &str,
+    out: &mut impl Write,
+) -> Result<Vec<(String, FileReport)>, TasksError> {
     let (status, _) =
         find_task(tasks_dir, task).ok_or_else(|| TasksError::NotFound(task.to_owned()))?;
-    let root = project_root_of(tasks_dir);
+    let root = repo_root.to_path_buf();
+    let plaesy_dir = tasks_dir.parent().unwrap_or(tasks_dir);
     let topic =
         topic_of(tasks_dir, status, task).ok_or_else(|| TasksError::NoTopic(task.to_owned()))?;
     let docs = [
-        (SPEC_FILE, spec_doc(&root, &topic)),
-        (PLAN_FILE, plan_doc(&root, &topic)),
+        (SPEC_FILE, spec_in(plaesy_dir, &topic)),
+        (PLAN_FILE, plan_in(plaesy_dir, &topic)),
     ];
 
     let mut reports = Vec::new();
@@ -75,14 +92,14 @@ pub fn check_task(
     let mut skipped = 0;
     for (name, path) in docs {
         let doc_dir = path.parent().unwrap_or(&root).to_path_buf();
-        let relative = path.strip_prefix(&root).map_err(|error| {
+        let relative = path.strip_prefix(plaesy_dir).map_err(|error| {
             TasksError::io(
                 format!("invalid task document path {}", path.display()),
                 io::Error::new(io::ErrorKind::InvalidInput, error),
             )
         })?;
-        let root_handle = crate::memory::fs_safety::DirHandle::open_nofollow(&root)
-            .map_err(|error| TasksError::io("opening project root safely", error))?;
+        let root_handle = crate::memory::fs_safety::DirHandle::open_nofollow(plaesy_dir)
+            .map_err(|error| TasksError::io("opening the .plaesy folder safely", error))?;
         let text = match root_handle
             .open_file_read_relative_nofollow(relative)
             .and_then(|mut file| {

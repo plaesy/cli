@@ -391,6 +391,64 @@ fn web_fetch_is_refused_unless_web_is_on_and_the_url_is_allowed() {
 }
 
 #[test]
+fn web_fetch_does_not_follow_a_redirect() {
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    // The target stands for any host a redirect could point to. It answers if it is contacted.
+    let target = TcpListener::bind("127.0.0.1:0").expect("bind target");
+    let target_addr = target.local_addr().expect("target address");
+    target.set_nonblocking(true).expect("nonblocking target");
+    let watch = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            match target.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret",
+                    );
+                    return true;
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return false,
+            }
+        }
+        false
+    });
+
+    let redirector = TcpListener::bind("127.0.0.1:0").expect("bind redirector");
+    let redirector_addr = redirector.local_addr().expect("redirector address");
+    let serve = std::thread::spawn(move || {
+        let (mut stream, _) = redirector.accept().expect("accept redirector");
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut chunk).expect("read request");
+            if n == 0 {
+                break;
+            }
+            request.extend_from_slice(&chunk[..n]);
+        }
+        let response = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream
+            .write_all(response.as_bytes())
+            .expect("write redirect");
+    });
+
+    let out = web_fetch(&format!("http://{redirector_addr}/start")).expect("fetch");
+    serve.join().expect("redirector thread");
+    let contacted = watch.join().expect("target thread");
+    assert!(!contacted, "redirect target was contacted");
+    assert!(out.starts_with("status=302\n"), "{out}");
+    assert!(!out.contains("secret"), "{out}");
+}
+
+#[test]
 fn web_search_and_image_generation_are_refused_when_off() {
     let temp = repo();
     let read_only = tools(temp.path(), false);

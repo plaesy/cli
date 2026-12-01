@@ -330,6 +330,8 @@ pub fn open_tenancy() -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> 
     Ok(Some(TenancyApp {
         store: shared,
         verifier: Arc::new(verifier),
+        // Sign-in BFF belum diaktifkan: butuh endpoint token dan nilai konfigurasi pemilik.
+        bff: None,
     }))
 }
 

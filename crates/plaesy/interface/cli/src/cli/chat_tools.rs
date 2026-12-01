@@ -453,11 +453,13 @@ fn run_plaesy(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 /// Fetches a URL for `web_fetch`. `https` for any host, `http` only for loopback, the same rule as
-/// webhook URLs. The body is read as text and cut like other tool output.
+/// webhook URLs. Redirects are not followed: a 3xx reply is returned as is, so no host is contacted
+/// without passing `validate_url` first. The body is read as text and cut like other tool output.
 fn web_fetch(url: &str) -> Result<String, String> {
     plaesy_common::chat_webhook::validate_url(url).map_err(|e| e.to_string())?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .max_redirects(0)
         .timeout_global(Some(COMMAND_TIMEOUT))
         .build()
         .into();

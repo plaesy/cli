@@ -1,0 +1,11 @@
+{
+  "id": "high_chore-measure-control-plane-availability-over-28-days",
+  "type": "task",
+  "labels": [
+    "replacement",
+    "owner-decision-dependent"
+  ],
+  "depends_on": [
+    "high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds"
+  ]
+}

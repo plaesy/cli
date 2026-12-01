@@ -236,6 +236,7 @@ impl Run {
         event: &Event,
     ) -> Result<(), TransitionError> {
         transition(&self.state, event)?;
+        check_ids(&self.task_id, &self.run_id)?;
         log.append(&self.record(event))?;
         self.apply(event)
     }
@@ -249,6 +250,19 @@ impl Run {
             event.encode()
         )
     }
+}
+
+/// Refuses ids that the `|`-separated record format cannot hold: a `|` would shift the
+/// fields on recovery, and a newline would split the record.
+///
+/// # Errors
+///
+/// Returns [`RunLogError::InvalidPayload`] when either id contains `|` or a newline.
+fn check_ids(task_id: &str, run_id: &str) -> Result<(), RunLogError> {
+    if [task_id, run_id].iter().any(|id| id.contains(['|', '\n'])) {
+        return Err(RunLogError::InvalidPayload);
+    }
+    Ok(())
 }
 
 /// Rebuilds a run from the log after a restart.
@@ -266,6 +280,7 @@ pub fn recover(
     run_id: &str,
     max_attempts: u32,
 ) -> Result<Run, TransitionError> {
+    check_ids(task_id, run_id)?;
     let mut run = replay(log, task_id, run_id, max_attempts)?;
     if run.state == RunState::Running {
         run.apply_logged(log, &Event::Restart)?;

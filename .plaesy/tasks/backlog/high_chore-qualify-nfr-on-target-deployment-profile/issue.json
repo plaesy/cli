@@ -1,0 +1,13 @@
+{
+  "id": "high_chore-qualify-nfr-on-target-deployment-profile",
+  "type": "task",
+  "labels": [
+    "replacement",
+    "owner-decision-dependent"
+  ],
+  "depends_on": [
+    "high_chore-define-measurable-workflow-nfrs-and-benchmark-thresholds",
+    "high_chore-establish-local-hardware-capacity-baseline",
+    "high_chore-verify-install-backup-restore-and-rollback-lifecycle"
+  ]
+}

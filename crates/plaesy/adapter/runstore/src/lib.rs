@@ -18,3 +18,7 @@ mod authz_audit_test;
 #[cfg(test)]
 #[path = "run_owner_test.rs"]
 mod run_owner_test;
+
+#[cfg(test)]
+#[path = "restore_drill_test.rs"]
+mod restore_drill_test;
