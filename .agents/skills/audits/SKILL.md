@@ -35,11 +35,7 @@ Sections, in order: identity and revision; evidence boundary (what was inspected
 
 ## Feature inventory (`<product>/features/README.md`)
 
-- Header: product, pinned commit, inventory date, scope, method, and the meaning of each status.
-- Table columns: `ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di plaesy`.
-- The ID prefix is a short product code (for example `CRA`, `FGC`, `DCK`, `ORC`, `AOR`, `HLD`), zero-padded to three digits. Never reuse an ID.
-- Every `sebagian` row needs its evidence (module path and test) in a note below the table.
-- The Source column uses an immutable permalink, not a bare file name.
+Follow `references/features.md`. It covers the header fields, the table columns, ID rules, permalinks in the Sumber column, status meanings, evidence notes, and when to create a detail file.
 
 ## Cross-product (`cross-product/`)
 
@@ -53,6 +49,7 @@ Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and 
 
 - `references/layouts.md`: the folder tree and status values.
 - `references/ledger-skeleton.md`: starting copy for a product `README.md`.
+- `references/features.md`: rules for `features/README.md` and detail files.
 - `references/features-skeleton.md`: starting copy for a product `features/README.md`.
 - `references/gaps.md`: rules for gap findings under `plaesy/gaps/`.
 
