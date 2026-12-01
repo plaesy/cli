@@ -67,6 +67,68 @@ pub trait Transport {
     fn recv(&mut self) -> io::Result<Option<Incoming>>;
 }
 
+/// Batas ukuran satu baris masukan dalam byte, tanpa karakter baris baru (4 MiB).
+pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Hasil membaca satu baris dengan batas ukuran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoundedLine {
+    Line(String),
+    /// Baris melebihi batas. Sisanya sudah dibuang sampai baris baru berikutnya.
+    TooLong,
+    /// Akhir berkas, tanpa baris lagi.
+    Eof,
+}
+
+/// Membaca satu baris dari `input` tanpa menyimpan lebih dari `max` byte. Baris yang lebih
+/// panjang dibuang sampai `\n` atau akhir berkas, tanpa dibuffer seluruhnya.
+///
+/// # Errors
+///
+/// Galat I/O, atau baris yang bukan UTF-8 (`InvalidData`).
+pub fn read_bounded_line<R: BufRead>(input: &mut R, max: usize) -> io::Result<BoundedLine> {
+    let mut line: Vec<u8> = Vec::new();
+    let mut too_long = false;
+    let mut read_any = false;
+    loop {
+        let available = input.fill_buf()?;
+        if available.is_empty() {
+            if !read_any {
+                return Ok(BoundedLine::Eof);
+            }
+            break;
+        }
+        read_any = true;
+        let newline = available.iter().position(|&byte| byte == b'\n');
+        let content_len = newline.unwrap_or(available.len());
+        let consumed = newline.map_or(available.len(), |pos| pos + 1);
+        if !too_long {
+            if line.len() + content_len > max {
+                too_long = true;
+                line = Vec::new();
+            } else {
+                line.extend_from_slice(&available[..content_len]);
+            }
+        }
+        let done = newline.is_some();
+        input.consume(consumed);
+        if done {
+            break;
+        }
+    }
+    if too_long {
+        return Ok(BoundedLine::TooLong);
+    }
+    String::from_utf8(line)
+        .map(BoundedLine::Line)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Pesan galat untuk baris yang melebihi [`MAX_LINE_BYTES`].
+fn line_too_long_message() -> String {
+    format!("baris melebihi batas {MAX_LINE_BYTES} byte")
+}
+
 /// Transport di atas stdio: satu pesan JSON per baris.
 #[derive(Debug)]
 pub struct Stdio<R, W> {
@@ -90,10 +152,13 @@ impl<R: BufRead, W: Write> Transport for Stdio<R, W> {
 
     fn recv(&mut self) -> io::Result<Option<Incoming>> {
         loop {
-            let mut line = String::new();
-            if self.input.read_line(&mut line)? == 0 {
-                return Ok(None);
-            }
+            let line = match read_bounded_line(&mut self.input, MAX_LINE_BYTES)? {
+                BoundedLine::Eof => return Ok(None),
+                BoundedLine::TooLong => {
+                    return Ok(Some(Incoming::Invalid(line_too_long_message())));
+                }
+                BoundedLine::Line(line) => line,
+            };
             if line.trim().is_empty() {
                 continue;
             }

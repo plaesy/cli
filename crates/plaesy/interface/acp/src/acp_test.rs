@@ -678,3 +678,102 @@ fn acp_serve_writes_only_json_lines_and_reports_parse_errors() {
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[1]["error"]["code"], PARSE_ERROR);
 }
+
+/// Baris yang tepat di batas diterima; sisa baris berikutnya tetap terbaca.
+#[test]
+fn acp_bounded_line_accepts_line_exactly_at_limit() {
+    let mut input = std::io::Cursor::new(b"abcde\nxy".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("abcde".to_owned())
+    );
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("xy".to_owned())
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+/// Baris yang melebihi batas dibuang, lalu pembacaan lanjut ke baris berikutnya.
+#[test]
+fn acp_bounded_line_over_limit_is_dropped_and_reading_resumes() {
+    let mut input = std::io::Cursor::new(b"abcdef\nxy\n".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::TooLong
+    );
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::Line("xy".to_owned())
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+#[test]
+fn acp_bounded_line_over_limit_without_newline_at_eof() {
+    let mut input = std::io::Cursor::new(b"abcdefgh".to_vec());
+    assert_eq!(
+        read_bounded_line(&mut input, 5).unwrap(),
+        BoundedLine::TooLong
+    );
+    assert_eq!(read_bounded_line(&mut input, 5).unwrap(), BoundedLine::Eof);
+}
+
+#[test]
+fn acp_bounded_line_rejects_invalid_utf8() {
+    let mut input = std::io::Cursor::new(vec![0xff, b'\n']);
+    let error = read_bounded_line(&mut input, 5).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+}
+
+/// BUG-ACP-001: baris tepat `MAX_LINE_BYTES` byte (termasuk tanda kutip) masih diterima.
+#[test]
+fn acp_stdio_line_exactly_at_real_limit_is_parsed() {
+    let body = "x".repeat(MAX_LINE_BYTES - 2);
+    let line = format!("\"{body}\"\n");
+    let mut transport = Stdio::new(std::io::Cursor::new(line.into_bytes()), Vec::new());
+    assert_eq!(
+        transport.recv().unwrap(),
+        Some(Incoming::Message(json!(body)))
+    );
+}
+
+/// BUG-ACP-001: baris satu byte di atas batas ditolak sebagai Invalid, tanpa menghentikan
+/// transport, dan pesan berikutnya tetap terbaca.
+#[test]
+fn acp_stdio_line_over_real_limit_is_refused_and_transport_continues() {
+    let oversized = format!("\"{}\"\n", "x".repeat(MAX_LINE_BYTES - 1));
+    let input = format!("{oversized}{{\"jsonrpc\":\"2.0\",\"id\":2}}\n");
+    let mut transport = Stdio::new(std::io::Cursor::new(input.into_bytes()), Vec::new());
+    assert_eq!(
+        transport.recv().unwrap(),
+        Some(Incoming::Invalid(line_too_long_message()))
+    );
+    assert_eq!(
+        transport.recv().unwrap(),
+        Some(Incoming::Message(json!({ "jsonrpc": "2.0", "id": 2 })))
+    );
+    assert_eq!(transport.recv().unwrap(), None);
+}
+
+#[test]
+fn acp_serve_over_limit_line_gets_parse_error_and_keeps_serving() {
+    let (_store_dir, store) = store();
+    let agent = Agent::new(&store);
+    let oversized = format!("\"{}\"", "x".repeat(MAX_LINE_BYTES));
+    let input = format!(
+        "{oversized}\n{}\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}"#
+    );
+    let mut output = Vec::new();
+    serve(&agent, input.as_bytes(), &mut output).unwrap();
+    let lines: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("setiap baris stdout harus JSON"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]["id"].is_null());
+    assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
+    assert_eq!(lines[1]["id"], 1);
+}
