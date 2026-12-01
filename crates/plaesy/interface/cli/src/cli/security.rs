@@ -111,6 +111,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                 message: "malformed JSON configuration",
             });
         }
+        let parsed_json = if ext == "json" {
+            serde_json::from_str::<serde_json::Value>(&text).ok()
+        } else if ext == "jsonc" {
+            jsonc_to_json(&text)
+                .ok()
+                .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        } else {
+            None
+        };
         if ext == "toml" && toml::from_str::<toml::Value>(&text).is_err() {
             findings.push(Finding {
                 severity: "high",
@@ -119,6 +128,17 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                 line: 1,
                 message: "malformed TOML configuration",
             });
+        }
+        if let Some(value) = parsed_json.as_ref() {
+            if contains_hook_shell_hazard(value) {
+                findings.push(Finding {
+                    severity: "high",
+                    rule_id: "HOOK001",
+                    path: display.clone(),
+                    line: key_line(&text, "hooks").unwrap_or(1),
+                    message: "hook contains shell execution or pipeline hazard",
+                });
+            }
         }
         for (idx, line) in text.lines().enumerate() {
             let lower = line.to_ascii_lowercase();
@@ -151,6 +171,9 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
             }
             if lower.contains("allow")
                 && (line.contains("\"*\"")
+                    || lower.contains("allow *")
+                    || lower.contains("allow: *")
+                    || lower.contains("allow: [*]")
                     || lower.contains("allowall")
                     || lower.contains("dangerouslyskippermissions"))
             {
@@ -162,7 +185,8 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
                     message: "overly broad agent permission detected",
                 });
             }
-            if lower.contains("hooks")
+            if parsed_json.is_none()
+                && lower.contains("hooks")
                 && (lower.contains("sh -c")
                     || lower.contains("bash -c")
                     || lower.contains("eval ")
@@ -203,6 +227,41 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
     }
     findings.sort_by(|a, b| (&a.path, a.line, a.rule_id).cmp(&(&b.path, b.line, b.rule_id)));
     Ok(findings)
+}
+
+fn key_line(text: &str, key: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| line.to_ascii_lowercase().contains(&format!("\"{key}\"")))
+        .map(|index| index + 1)
+}
+
+fn contains_hook_shell_hazard(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(object) => object.iter().any(|(key, child)| {
+            if key.eq_ignore_ascii_case("hooks") {
+                contains_shell_hazard(child)
+            } else {
+                contains_hook_shell_hazard(child)
+            }
+        }),
+        serde_json::Value::Array(values) => values.iter().any(contains_hook_shell_hazard),
+        _ => false,
+    }
+}
+
+fn contains_shell_hazard(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(value) => {
+            let lower = value.to_ascii_lowercase();
+            lower.contains("sh -c")
+                || lower.contains("bash -c")
+                || lower.contains("eval ")
+                || lower.contains("curl ") && lower.contains("|")
+        }
+        serde_json::Value::Object(object) => object.values().any(contains_shell_hazard),
+        serde_json::Value::Array(values) => values.iter().any(contains_shell_hazard),
+        _ => false,
+    }
 }
 
 fn is_regular_non_symlink(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {

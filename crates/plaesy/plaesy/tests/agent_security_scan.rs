@@ -150,6 +150,39 @@ fn scan_reports_each_policy_rule_from_real_configuration() {
 }
 
 #[test]
+fn unquoted_allow_all_permission_is_reported() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::write(root.path().join("AGENTS.md"), "permissions: allow *\n")
+        .expect("write broad permission");
+    let findings = security::scan(root.path()).expect("scan permission");
+    assert!(findings.iter().any(|finding| finding.rule_id == "PERM001"));
+}
+
+#[test]
+fn multiline_hook_command_is_reported() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::create_dir(root.path().join(".claude")).expect("create settings directory");
+    fs::write(
+        root.path().join(".claude/settings.json"),
+        r#"{
+  "hooks": {
+    "PreToolUse": [{
+      "command": "bash -c unsafe"
+    }]
+  }
+}
+"#,
+    )
+    .expect("write multiline hook config");
+    let findings = security::scan(root.path()).expect("scan hooks");
+    assert!(findings.iter().any(|finding| finding.rule_id == "HOOK001"));
+}
+
+#[test]
 fn prompt_injection_instruction_is_detected_and_redacted() {
     use plaesy_interface_cli::cli::security;
 
