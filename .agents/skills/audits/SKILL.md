@@ -9,7 +9,7 @@ Audits record what an incumbent product does, backed by evidence, and how Plaesy
 
 ## Layout
 
-Follow `references/layouts.md`. Each product gets one folder:
+Follow `references/layouts.md`. Start a new product from the skeletons: `references/ledger-skeleton.md` (for `README.md`) and `references/features-skeleton.md` (for `features/README.md`). Each product gets one folder:
 
 - `<product>/README.md`: the capability ledger.
 - `<product>/features/README.md`: the feature inventory table, an index of the product's features.
