@@ -107,6 +107,17 @@ pub enum OrgRole {
     Member,
 }
 
+/// One tenant as a single user may see it. See [`Tenancy::orgs_visible_to`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgView {
+    /// Tenant identity.
+    pub id: OrgId,
+    /// The viewer's role in this tenant, or `None` if the viewer is only a super admin here.
+    pub your_role: Option<OrgRole>,
+    /// Stored feature statuses (`Active` or `Maintenance`; disabled features are not stored).
+    pub features: Vec<(FeatureId, FeatureStatus)>,
+}
+
 /// Why a request was denied or a setup step was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denial {
@@ -305,6 +316,112 @@ impl Tenancy {
             }
         }
         Ok(())
+    }
+
+    /// Tenants that `actor` may see, in id order. A super admin sees every tenant; any other user
+    /// sees only the tenants they belong to. An unregistered user has no membership and sees none.
+    ///
+    /// The view has no member list. `your_role` is `None` for a super admin who is not a member
+    /// of that tenant. Features that are disabled are not stored, so they never appear here.
+    /// Read only: this does not record an audit entry.
+    #[must_use]
+    pub fn orgs_visible_to(&self, actor: &UserId) -> Vec<OrgView> {
+        let super_admin = self.is_super_admin(actor);
+        self.orgs
+            .iter()
+            .filter_map(|(id, record)| {
+                let your_role = record.members.get(actor).copied();
+                if !super_admin && your_role.is_none() {
+                    return None;
+                }
+                Some(OrgView {
+                    id: id.clone(),
+                    your_role,
+                    features: record
+                        .features
+                        .iter()
+                        .map(|(f, s)| (f.clone(), *s))
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+
+    /// Whether `actor` may see tenant `org` at all: a super admin, or a member of it.
+    fn sees_org(&self, actor: &UserId, org: &OrgId) -> bool {
+        self.is_super_admin(actor)
+            || self
+                .orgs
+                .get(org)
+                .is_some_and(|record| record.members.contains_key(actor))
+    }
+
+    /// Members of `org`. Owner decision (2026-12-01, revocable): every member of an organization
+    /// may see the full member list of that organization, and so may a super admin. Anyone else
+    /// gets `UnknownScope`, the same answer as for a tenant that does not exist, so a guessed ID
+    /// reveals nothing.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownScope` when the tenant does not exist or the caller cannot see it.
+    pub fn org_members_visible_to(
+        &self,
+        actor: &UserId,
+        org: &OrgId,
+    ) -> Result<Vec<(UserId, OrgRole)>, Denial> {
+        let record = self.orgs.get(org).ok_or(Denial::UnknownScope)?;
+        if !self.sees_org(actor, org) {
+            return Err(Denial::UnknownScope);
+        }
+        Ok(record
+            .members
+            .iter()
+            .map(|(user, role)| (user.clone(), *role))
+            .collect())
+    }
+
+    /// Workspaces of `org` the caller may see: all of them for a member or a super admin.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownScope` when the tenant does not exist or the caller cannot see it.
+    pub fn org_workspaces_visible_to(
+        &self,
+        actor: &UserId,
+        org: &OrgId,
+    ) -> Result<Vec<WorkspaceId>, Denial> {
+        if !self.orgs.contains_key(org) || !self.sees_org(actor, org) {
+            return Err(Denial::UnknownScope);
+        }
+        Ok(self
+            .workspaces
+            .iter()
+            .filter(|(_, workspace)| &workspace.org == org)
+            .map(|(id, _)| id.clone())
+            .collect())
+    }
+
+    /// Projects of workspace `ws` the caller may see. The tenant comes from the stored workspace,
+    /// never from the caller. Visibility follows tenant membership, as for workspaces.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownScope` when the workspace does not exist or the caller cannot see its tenant.
+    pub fn workspace_projects_visible_to(
+        &self,
+        actor: &UserId,
+        ws: &WorkspaceId,
+    ) -> Result<Vec<ProjectId>, Denial> {
+        let workspace = self.workspaces.get(ws).ok_or(Denial::UnknownScope)?;
+        if !self.sees_org(actor, &workspace.org) {
+            return Err(Denial::UnknownScope);
+        }
+        Ok(self
+            .projects
+            .iter()
+            .filter(|(_, project)| &project.workspace == ws)
+            .map(|(id, _)| id.clone())
+            .collect())
     }
 
     /// Adds `user` to a tenant with `role`. A super admin or an admin of that tenant may do this.

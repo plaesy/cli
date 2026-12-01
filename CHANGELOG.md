@@ -7,9 +7,28 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 ### Fixed
 
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
+- Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
+- `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
+- `plaesy chat --tui` no longer counts a line as still pending when a command such as `/compact` with an empty transcript skips the end of the turn loop.
+- A model chain (`fallback_models`) passes streaming and message calls to each model. Before, only `complete` was forwarded, so chat fell back to one flattened, non-streamed call per model.
+- `claude-cli` returns the answer text, not the raw `stream-json` lines, for `delegate`, the goal judge, tool turns, `/compact`, and `/advisor`. Before, those callers received the whole JSON stream as the reply.
+- `plaesy chat --tui` counts one turn mark per user line. A `/goal` run that continues automatically no longer closes the line early, so the status stays busy until the goal ends.
+- `plaesy memory serve` now reclaims a daemon lock left behind by a killed process. Before, it waited 30 seconds on that lock and then failed, so MCP clients timed out.
+- `plaesy mcp memory start|stop|status|uninstall` now fail with a clear message instead of a build error; the background memory service is not available in this build, so use `plaesy mcp memory serve` in the foreground.
+
+- `plaesy tasks complete` now prints that a manual completion has no checklist verification when the task has no checklist items.
+
+- Allow `memory curate` and scheduled curation to read the daemon-maintained index without attempting
+  a conflicting vault sync.
+- Detect additional provider-formatted credentials during memory hygiene without exposing matched values.
 
 ### Added
 
+- A server-side OIDC sign-in framework (backend-for-frontend, same origin) has `GET /auth/login` (authorization code with PKCE S256, `state` and `nonce`), `GET /auth/callback` (one-time state, ID token checked for issuer, audience = client ID, expiry, signature, and `nonce`), `GET /auth/session`, and `POST /auth/logout`. The browser gets only an `__Host-plaesy_session` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`). The `/auth/logout` request needs the `X-Plaesy-Csrf` header. Logout revokes the session on the server. The API routes accept only bearer tokens, so a cookie alone gets `401`. It is not enabled: until the owner sets the issuer, client ID, client secret, redirect URI, and authorization endpoint, and a token-endpoint adapter exists, every `/auth/*` route answers `503 sign_in_not_configured`. Sessions live in process memory. Forwarding the BFF's requests to the API is not implemented yet.
+- Authenticated, read-only routes list tenant members, workspaces, and projects, each limited to what the caller may see. `GET /v1/tenancy/orgs/{org}/members` returns the full member list of the organization to every member of it and to a super admin. `GET /v1/tenancy/orgs/{org}/workspaces` and `GET /v1/tenancy/workspaces/{ws}/projects` return the items of a tenant the caller belongs to. A caller outside the tenant, and a missing tenant or workspace, both get the same `404 unknown_scope`, so a guessed ID reveals nothing. The projects route takes the tenant from the stored workspace, never from the request.
+- The web admin page lists each organization's members through a "Show members" action. The list comes from `GET /v1/tenancy/orgs/{org}/members` and is shown only after a successful, validated response. Without a signed-in session the action stays disabled, so no member data is shown.
+- The web admin page checks the OIDC settings `PLAESY_ADMIN_OIDC_ISSUER`, `PLAESY_ADMIN_OIDC_CLIENT_ID`, and `PLAESY_ADMIN_OIDC_REDIRECT_URI`, which are read at build time. Missing, partial, or malformed settings show a specific state that names the setting. A complete, valid set still offers no sign-in, because the browser callback and session are not implemented yet.
+- `GET /v1/tenancy/orgs` (authenticated, read only) lists the organizations the caller may see: every tenant for a super admin, otherwise only the tenants where the caller is a member. Each item has `id`, `your_role` (`admin`, `member`, or `null` for a super admin who is not a member), and `features` (status `active` or `maintenance`). Disabled features are not stored, so they do not appear. The list has no member lists, and a caller with no access gets `[]`, not an error. The web admin page has an "Organizations" section that loads this list only with a signed-in session; without one, nothing is loaded and no placeholder rows are shown.
 - `plaesy security scan [--root PATH] [--json]` performs an offline scan of supported agent/harness instruction files, settings, MCP configuration, hooks, agent definitions, and skills. It reports secret-like values without printing them, ECC private-key material (P-256/secp256r1, Ed25519, Curve25519/X25519) via `SEC002` without printing the key value, `PROMPT001` for selected prompt-injection directives without emitting instruction text, `MCP003` for remote HTTP(S) endpoints in MCP JSON requiring explicit network consent, broad permissions, selected hook/MCP hazards, and malformed JSON/TOML; high and critical findings return nonzero. Marker matching uses constant-time comparison. See `docs/agent-security-scan.md` for scope and limitations.
 
 - `plaesy triage` writes a local diagnostics bundle for a bug report: the plaesy version, OS, git, whether the directory is a repository, and each delegate provider with its status. Every line is redacted, and nothing is sent. `--out <file>` writes it to a file.
@@ -105,23 +124,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 - Add a global `--plain` flag (place it before the subcommand) and honor `NO_COLOR`: log lines then
   carry no ANSI color. `--plain` also turns off decorative glyphs for the call sites that use them.
 - Agent protocol tasks move through `submitted`, `working`, `completed`, `failed`, and `canceled` as the recipient claims, acknowledges, or fails a message. `plaesy agent serve` reports the state over HTTP and SSE. Repeating a send with the same id returns the task's current state; a different body for the same id is refused with 409. An ack means the message was handled, not that the work succeeded. See the limits in `docs/platform/agent-protocol-design.md`.
-
-### Fixed
-
-- Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
-- `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
-- `plaesy chat --tui` no longer counts a line as still pending when a command such as `/compact` with an empty transcript skips the end of the turn loop.
-- A model chain (`fallback_models`) passes streaming and message calls to each model. Before, only `complete` was forwarded, so chat fell back to one flattened, non-streamed call per model.
-- `claude-cli` returns the answer text, not the raw `stream-json` lines, for `delegate`, the goal judge, tool turns, `/compact`, and `/advisor`. Before, those callers received the whole JSON stream as the reply.
-- `plaesy chat --tui` counts one turn mark per user line. A `/goal` run that continues automatically no longer closes the line early, so the status stays busy until the goal ends.
-- `plaesy memory serve` now reclaims a daemon lock left behind by a killed process. Before, it waited 30 seconds on that lock and then failed, so MCP clients timed out.
-- `plaesy mcp memory start|stop|status|uninstall` now fail with a clear message instead of a build error; the background memory service is not available in this build, so use `plaesy mcp memory serve` in the foreground.
-
-- `plaesy tasks complete` now prints that a manual completion has no checklist verification when the task has no checklist items.
-
-- Allow `memory curate` and scheduled curation to read the daemon-maintained index without attempting
-  a conflicting vault sync.
-- Detect additional provider-formatted credentials during memory hygiene without exposing matched values.
 
 ### Changed
 
