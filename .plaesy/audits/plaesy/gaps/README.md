@@ -121,42 +121,61 @@ Jumlah keseluruhan: 697 (per baris) + 1.775 + 2.259 = 4.731 baris `belum`.
 
 **Pemetaan permukaan Plaesy.** Inventaris kemampuan Plaesy ada di [`plaesy-inventaris.md`](plaesy-inventaris.md): 62 perintah CLI tingkat atas, 201 varian subcommand, 16 tool MCP memori, 4 tool dokumen, 14 rute HTTP, 7 metode ACP, dan 49 crate dengan 2.247 fungsi tes. Bagian G di sana memuat padanan yang buktinya sudah dibaca. Bagian A sampai F hanya kandidat kata kunci.
 
-## Temuan di Plaesy sendiri
+## Temuan di Plaesy
 
-Bagian ini mencari gap di Plaesy, bukan memetakan produk pesaing. Dibagi tiga jenis dengan ID tetap: `PLB` (bug atau perilaku salah), `PLF` (fitur yang seharusnya ada untuk kemampuan yang sudah ada), dan `PLX` (gap UX). Severitas: `high` (keamanan atau data), `medium` (perilaku salah yang terlihat atau fitur yang memblokir alur), `low` (kerapian atau kemudahan), `info` (catatan tanpa bukti reproduksi).
+Temuan tentang Plaesy sendiri, bukan pemetaan pesaing. Dipisah tiga jenis, masing-masing punya berkas sendiri:
 
-Label bukti: `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-executed` (tes dijalankan dengan `cargo test -p plaesy-tasks --locked`), atau `test-read` (assertion dibaca). Tidak ada temuan yang diklaim tereproduksi kecuali ditulis demikian.
+- [`bugs.md`](bugs.md): pelanggaran kontrak, invarian, atau konvensi (ID `BUG-`).
+- [`missing-features.md`](missing-features.md): kemampuan yang seharusnya ada untuk fitur yang sudah ada (ID `FTR-`).
+- [`ux.md`](ux.md): alur CLI atau MCP yang membingungkan, pesan error, dan keadaan yang tidak tertangani (ID `UX-`).
 
-Hasil negatif yang diperiksa dan bukan temuan: `unwrap`/`expect` di kode library (81 pemakaian) hampir semuanya regex statis atau invariant bertanda, dan `designlint` tidak punya panic dari masukan; `claim_one` menangani sumber yang hilang sebagai `Ok(false)`; lease relay kedaluwarsa dengan benar; `run_due` mengembalikan `last_run` saat run gagal dicatat.
+**ID.** Format `BUG-<AREA>-NNN`, `FTR-<AREA>-NNN`, `UX-<AREA>-NNN`. AREA adalah area modul Plaesy (`CHAT`, `AUTO`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN tiga digit, mulai dari 001 per area. ID tidak pernah dipakai ulang.
 
-### Jenis 1: bug atau perilaku salah
+**Pelanggaran dan observasi.** Pelanggaran punya prinsip, kontrak, atau aturan yang dilanggar, dan masuk tabel. Observasi tidak melanggar prinsip, hanya dicatat, dan tidak masuk tabel.
 
-| ID | Sev | Temuan | Bukti | Label | Pemicu |
-|---|---|---|---|---|---|
-| PLB-001 | high | `web_fetch` memvalidasi URL hanya sekali di awal. Agent HTTP `ureq` mengikuti redirect secara default, jadi URL tujuan redirect tidak divalidasi lagi. Dari `https` publik, redirect ke `http://127.0.0.1` atau host privat tidak tertahan. Aturan webhook justru mewajibkan tidak mengikuti redirect. | `interface/cli/src/cli/chat_tools.rs:457-460` (validasi lalu `agent.get`, tanpa pengaturan redirect); `support/common/src/chat_webhook.rs:76` (aturan tidak mengikuti redirect) | `source-reviewed` (perilaku default `ureq` 3 belum diuji) | Flag `--tools --web` aktif dan model mengambil URL yang redirect ke alamat internal |
-| PLB-002 | medium | Satu jadwal cron yang tidak bisa di-parse menghentikan seluruh pass `run-due`. Automation yang namanya lebih besar tidak pernah diantrekan selama berkas rusak itu ada. | `interface/cli/src/cli/automation.rs:349` (`CronSpec::parse(expr)?` di `is_job_due`), dipanggil dari loop `run_due` pada `:413-437`. Pesan error tidak menyebut nama automation. | `source-reviewed` | Berkas automation diedit tangan. `create` memvalidasi cron (`:187`), jadi cron rusak hanya masuk lewat edit atau perubahan parser |
-| PLB-003 | low | Error di tengah pass `run-due` membuang daftar run yang sudah diantrekan. Run dan `last_run` sudah tersimpan, tetapi pemanggil hanya menerima error. | `automation.rs:406-439` (`Err` tanpa hasil parsial); pemanggil `automation.rs:513` (`run_due(...)?`) | `source-reviewed` | `save` atau `append_run` gagal pada automation kedua |
-| PLB-004 | medium | Kunci `.run-due.lock` yang tertinggal setelah proses mati memblokir penjadwalan sampai 24 jam. `Drop` tidak berjalan saat proses dibunuh paksa. | `automation.rs:31` (`LOCK_MAX_AGE` 24 jam), `:372-393` (`PassLock::acquire`), `:515` (pesan "skipped") | `source-reviewed` | Proses `run-due` dihentikan paksa (SIGKILL atau terminasi) saat berjalan |
-| PLB-005 | info | Tes flaky `concurrent_workers_claim_a_task_only_once` tidak tereproduksi. Dua tes lulus di build pertama, dan 40 dari 40 pengulangan lulus. Akar masalah yang dicatat di `.plaesy/context.md` belum ditemukan. | `support/tasks/src/tasks/claim_test.rs:30-39`; `claim.rs:26-110`; `movement.rs:36` (graph lock yang blocking) | `test-executed` (tanpa perubahan kode) | Belum diketahui. Mungkin hanya terjadi di bawah beban CI |
+**Kolom tabel.** ID, Lokasi (file:line atau nama tes), Kondisi pemicu, Prinsip atau aturan yang dilanggar, Severitas, Bukti, Status (`open`, `fixed`, atau `won't-fix`), dan Rekomendasi.
 
-### Jenis 2: fitur yang seharusnya ada untuk kemampuan yang sudah ada
+**Skala severitas, 0 sampai 4.** Dihitung dari dampak dan frekuensi. 0 berarti tidak ada masalah, dan tidak masuk tabel. 4 berarti katastrof.
 
-| ID | Sev | Temuan | Bukti | Label | Kaitan modul |
-|---|---|---|---|---|---|
-| PLF-001 | low | `release_claim` ada di domain relay dan dipakai lewat HTTP agen, tetapi `plaesy relay` tidak punya perintah release. Klaim yang ditahan consumer yang mati hanya bisa dilepas lewat HTTP atau menunggu lease habis (default 300 detik). | `adapter/relay/src/relay.rs:650`; `interface/cli/src/cli/agent_http.rs:129,568-580`; `interface/cli/src/cli/relay.rs:21-56` (Send, Inbox, Wait, Claim, Ack) | `source-reviewed` | `adapter/relay`, `interface/cli/relay` |
-| PLF-002 | medium | Automation tidak bisa diedit. Mengubah jadwal atau prompt berarti `rm` lalu `create`, dan `rm` menghapus riwayat run. | `interface/cli/src/cli/automation.rs:45-97` (varian Create, Ls, Pause, Resume, Rm, Runs, RunDue); `:316-327` (`remove` menghapus `.runs.jsonl`) | `source-reviewed` | `interface/cli/automation` |
-| PLF-003 | low | `run-due` tidak punya mode pratinjau. Tidak ada cara melihat automation yang jatuh tempo tanpa mengantrekan dan menandai `last_run`. | `automation.rs:97-100` (`RunDue { path }`) | `source-reviewed` | `interface/cli/automation` |
-| PLF-004 | low | `purge_completed` ada di relay tetapi tidak punya pemanggil di mana pun. Tidak ada jalur retensi untuk pesan relay yang sudah selesai. | `adapter/relay/src/relay.rs:737`; pencarian pemanggil di `crates/plaesy` kosong di luar `relay.rs` | `source-reviewed` | `adapter/relay` |
+| Nilai | Arti |
+|---|---|
+| 1 | Kecil. Ketidaknyamanan atau kasus jarang, dan ada jalan keluar. |
+| 2 | Sedang. Alur salah atau terblokir, atau dampak pada data yang bisa dipulihkan, dengan jalan keluar yang tidak jelas. |
+| 3 | Serius. Hasil salah atau paparan keamanan pada kondisi yang wajar, atau kehilangan data pada alur normal. |
+| 4 | Katastrof. Kehilangan data atau kompromi keamanan pada konfigurasi default tanpa tindakan pengguna. |
 
-### Jenis 3: gap UX
+Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat. Penilaian saat ini dibuat oleh satu penilai dan belum ditinjau ulang.
 
-| ID | Sev | Temuan | Bukti | Label | Dampak |
-|---|---|---|---|---|---|
-| PLX-001 | medium | Pesan "run-due skipped: another pass is active" tidak menyebut umur kunci, lokasi `.run-due.lock`, atau cara membersihkannya. Pengguna harus menebak, dan sampai 24 jam penjadwalan diam. | `automation.rs:515-516`; `:372-393` | `source-reviewed` | Terkait PLB-004 |
-| PLX-002 | low | Tiga modul penjadwalan dengan nama mirip. `plaesy automation`, `plaesy chat-schedule`, dan jadwal memori di `adapter/memory/src/schedule` berdiri sendiri. Pengguna tidak tahu mana yang dipakai untuk jadwal agen. | `interface/cli/src/cli/mod.rs:157,159,185`; `adapter/memory/src/schedule/mod.rs` | `source-reviewed` (teks `--help` belum dibandingkan) | Keputusan pengguna dan dokumentasi |
-| PLX-003 | low | Keluar paksa dengan `std::process::exit` dari kode adapter dan library. Destruktor tidak berjalan dan fungsi tidak bisa mengembalikan error ke pemanggil. | `adapter/memory/src/cli/dispatch.rs:73,271`; `adapter/memory/src/config/mcp.rs:36`; `interface/cli/src/cli/approvals.rs:102`; `interface/cli/src/cli/doctor.rs:523` | `source-reviewed` | Pemanggilan dari kode lain tidak bisa diuji atau ditangani |
+**Label bukti.** `documented` (dokumen atau komentar `///`), `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-read` (assertion tes dibaca), `test-executed` (tes dijalankan dengan perintah scoped).
 
-Ringkasan: 5 temuan `PLB` (satu `info`), 4 `PLF`, dan 3 `PLX`. Empat dari lima `PLB` dan semua `PLF` dan `PLX` berlabel `source-reviewed`; hanya `PLB-005` yang dijalankan.
+**Hasil.**
+
+| Jenis | Pelanggaran | Observasi | Severitas |
+|---|---:|---:|---|
+| BUG | 5 | 3 | 3, 2, 2, 1, 1 |
+| FTR | 4 | 2 | 2, 1, 1, 1 |
+| UX | 2 | 2 | 2, 1 |
+
+Semua pelanggaran berlabel `source-reviewed`. Tidak ada yang sudah direproduksi dengan tes. Status semua `open`.
+
+**Pemetaan dari ID sementara.** Temuan dari commit sebelumnya memakai skema `PLB`, `PLF`, dan `PLX`. ID itu dipensiunkan dan tidak dipakai lagi.
+
+| ID lama | ID sekarang |
+|---|---|
+| PLB-001 | BUG-CHAT-001 |
+| PLB-002 | BUG-AUTO-001 |
+| PLB-003 | BUG-AUTO-002 |
+| PLB-004 | BUG-AUTO-003 |
+| PLB-005 | observasi di `bugs.md` (tes flaky, tidak reproduksi) |
+| PLF-001 | FTR-RELAY-001 |
+| PLF-002 | FTR-AUTO-001 |
+| PLF-003 | FTR-AUTO-002 |
+| PLF-004 | FTR-RELAY-002 |
+| PLX-001 | UX-AUTO-001 |
+| PLX-002 | UX-CLI-001 |
+| PLX-003 | BUG-MEM-001 (diklasifikasi ulang: pelanggaran konvensi library, bukan UX) |
+
+**Pemeriksaan tanpa temuan.** `unwrap` dan `expect` di kode library (81 pemakaian) hampir semuanya regex statis atau invariant bertanda. Pesan stdout di jalur protokol tidak melanggar. `claim_one` menangani sumber yang hilang sebagai `Ok(false)`. Lease relay kedaluwarsa dengan benar.
 
 ## Keputusan untuk pemilik
 
