@@ -16,7 +16,7 @@
 //! menambahkan header `X-Request-ID` ke setiap respons.
 
 use axum::{
-    extract::{Path, Request, State},
+    extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -57,6 +57,9 @@ pub fn router(store: SharedStore) -> Router {
         .route("/v1/openapi", post(openapi))
         .route("/v1/codegen/flow/{lang}", post(codegen_flow))
         .with_state(store)
+        // Batas yang membaca body sebenarnya (termasuk chunked, tanpa Content-Length).
+        // Extractor `Json` menolaknya dengan 413 saat batas terlampaui.
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES as usize))
         // Middleware dipasang dari dalam ke luar: request_id paling luar
         // (keluar pertama, kembali terakhir), lalu timeout, lalu body limit.
         .layer(middleware::from_fn(request_id_middleware))
