@@ -432,37 +432,75 @@ fn queue_if_due(
     Ok(Some((name, run)))
 }
 
+/// A `run-due` lock held by another pass, or left behind by one that was stopped before it
+/// could remove the lock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LockHeld {
+    /// The lock file. Delete it by hand when no `run-due` is running.
+    pub path: PathBuf,
+    /// Time since the lock file was written. `None` when the file time cannot be read.
+    pub age: Option<StdDuration>,
+}
+
+/// Result of one `run-due` pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pass {
+    /// The pass held the lock and ran; the report lists what it queued and failed.
+    Ran(PassReport),
+    /// Another pass holds the lock, so nothing was queued.
+    Busy(LockHeld),
+}
+
+fn lock_age(path: &Path) -> Option<StdDuration> {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+}
+
 /// Lock held for one `run-due` pass. It is removed on drop.
 struct PassLock {
     path: PathBuf,
 }
 
 impl PassLock {
-    /// `Ok(None)` when another live pass holds the lock.
-    fn acquire(dir: &Path) -> Result<Option<Self>, String> {
+    /// `Ok(Err(held))` when another pass holds the lock and it has not expired.
+    ///
+    /// # Errors
+    ///
+    /// - a message when the lock cannot be created, or when an expired lock cannot be removed
+    fn acquire(dir: &Path) -> Result<Result<Self, LockHeld>, String> {
         let path = dir.join(LOCK_FILE);
-        for _ in 0..2 {
+        let mut removed_expired = false;
+        loop {
             match fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&path)
             {
-                Ok(_) => return Ok(Some(Self { path })),
+                Ok(_) => return Ok(Ok(Self { path })),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let stale = fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| SystemTime::now().duration_since(t).ok())
-                        .is_some_and(|age| age > LOCK_MAX_AGE);
-                    if !stale {
-                        return Ok(None);
+                    let age = lock_age(&path);
+                    let expired = age.is_some_and(|age| age > LOCK_MAX_AGE);
+                    if removed_expired || !expired {
+                        return Ok(Err(LockHeld { path, age }));
                     }
-                    let _ = fs::remove_file(&path);
+                    match fs::remove_file(&path) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        Err(e) => {
+                            return Err(format!(
+                                "{}: run-due lock is older than {} hours and could not be removed ({e}); delete it by hand to run automations",
+                                path.display(),
+                                LOCK_MAX_AGE.as_secs() / 3600
+                            ));
+                        }
+                    }
+                    removed_expired = true;
                 }
                 Err(e) => return Err(io_err(&path, e)),
             }
         }
-        Ok(None)
     }
 }
 
@@ -480,12 +518,13 @@ impl Drop for PassLock {
 /// # Errors
 ///
 /// - a message when the store directory cannot be read or the lock file cannot be created
-pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<PassReport>, String> {
+pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Pass, String> {
     if !dir.is_dir() {
-        return Ok(Some(PassReport::default()));
+        return Ok(Pass::Ran(PassReport::default()));
     }
-    let Some(_lock) = PassLock::acquire(dir)? else {
-        return Ok(None);
+    let _lock = match PassLock::acquire(dir)? {
+        Ok(lock) => lock,
+        Err(held) => return Ok(Pass::Busy(held)),
     };
     let (automations, broken) = load_each(dir)?;
     let mut report = PassReport {
@@ -499,7 +538,7 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<PassReport>, Str
             Err(failure) => report.failed.push(failure),
         }
     }
-    Ok(Some(report))
+    Ok(Pass::Ran(report))
 }
 
 fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
@@ -575,8 +614,11 @@ pub fn run(args: &Args) -> CliResult {
             }
         }
         Action::RunDue { path } => match run_due(&store_dir(path), Utc::now())? {
-            None => println!("run-due skipped: another pass is active"),
-            Some(report) => {
+            Pass::Busy(held) => println!(
+                "run-due skipped: another pass holds {}",
+                held.path.display()
+            ),
+            Pass::Ran(report) => {
                 if report.queued.is_empty() && report.failed.is_empty() {
                     println!("no automation is due");
                 }

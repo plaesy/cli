@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 ### Fixed
 
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
+- `plaesy automation run-due` no longer waits forever on a `.run-due.lock` left by a killed process. A skipped pass names the lock file, and a lock older than 24 hours is removed by the next pass. If that lock cannot be removed, the command fails with its path and asks for it to be deleted by hand.
 - `plaesy automation run-due` no longer stops at the first broken automation. A cron that does not parse, or a definition file that cannot be read, is reported by name, and the other due automations are still queued. The command then exits with an error that lists each failed automation.
 - Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
 - `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
