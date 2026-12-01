@@ -12,6 +12,7 @@ Done and verified:
 - OIDC authentication: RS256/ES256 JWT verification, JWKS from discovery, automatic refresh (periodic and on a new `kid`). Code: `crates/plaesy/interface/http/src/auth.rs`. Tested with a local static issuer, including key rotation.
 - HTTPS (rustls) with `PLAESY_TLS_CERT` and `PLAESY_TLS_KEY`. Non-loopback bind without TLS is rejected.
 - Operator document: `docs/platform/server-tenancy-auth.md`.
+- Gap analysis Plaesy terhadap 14 produk audit: `.plaesy/audits/plaesy/gaps/` (revisi `aa54a183`). Status `sebagian` diverifikasi ke `crates/`, `belum` diklasifikasi per kategori. Keputusan untuk pemilik ada di `gaps/README.md`.
 
 Still open:
 

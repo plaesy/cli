@@ -130,8 +130,9 @@ impl ExecutionAdapter for NativeProcessAdapter {
 
 /// Spawns a prepared `command` and runs it under the bounded policy: stdin is null,
 /// stdout and stderr are capped at `cap` bytes each, and the child is killed when
-/// `timeout` passes or `cancel` is set. Shared with the containerized adapter so both
-/// kill and collect the same way.
+/// `timeout` passes or `cancel` is set. A kill returns without waiting for output, so a
+/// grandchild that holds the pipes cannot delay it. Shared with the containerized adapter
+/// so both kill and collect the same way.
 pub(super) fn run_bounded(
     mut command: Command,
     timeout: Duration,
@@ -167,8 +168,9 @@ pub(super) fn run_bounded(
         if cancelled || Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = stdout_thread.join();
-            let _ = stderr_thread.join();
+            // Do not join the readers here. A grandchild that inherited the pipes keeps them
+            // open, so a join would block past the timeout. The reader threads end on their own
+            // once the pipes close, and their output is discarded.
             return if cancelled {
                 Outcome::Cancelled
             } else {

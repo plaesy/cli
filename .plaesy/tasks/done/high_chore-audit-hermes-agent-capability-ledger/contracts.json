@@ -32,7 +32,7 @@
     {
       "id": "spec-index-lists-task",
       "check": "Spec task index lists this task",
-      "run": "grep -q 'high_chore-audit-hermes-agent-capability-ledger' .plaesy/spec/plaesy-agent-platform/spec.md",
+      "run": "grep -q 'high_chore-audit-hermes-agent-capability-ledger' .plaesy/spec/plaesy-agent-platform/README.md",
       "expected": "pass",
       "status": "passed",
       "histories": [],

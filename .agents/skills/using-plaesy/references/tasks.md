@@ -61,7 +61,7 @@ plaesy tasks --spec plaesy-agent-platform board
 plaesy tasks create high feature "Add relay lease renewal" --label relay --depends-on medium_chore-relay-schema
 plaesy tasks next
 plaesy tasks start high_feature-add-relay-lease-renewal
-plaesy tasks validate high_feature-add-relay-lease-renewal
+plaesy tasks validate high_feature-add-relay-lease-renewal --run
 plaesy tasks complete high_feature-add-relay-lease-renewal    # reviewer only
 plaesy tasks issues --label relay --dependencies
 ```
@@ -101,7 +101,7 @@ This example was run through `validate` and `complete` in a disposable project:
 - **Behaviour evidence.** An item without `"evidence": "build"` or `"doc"` must run `plaesy`, `plaesy.exe`, or `cargo test` in one of its `&&`, `;`, or `|` segments. Otherwise validation fails with "lacks behaviour-level evidence".
 - **Owner-gated design tasks.** A user selecting one direction does not automatically approve subordinate design choices. Separate confirmed decisions from proposed baselines; put concrete defaults and evidence/approval gates in the design artifact, but do not mark owner-approval acceptance complete, fabricate residual-risk assignees, or run lifecycle validation until the actual approver has ratified them. Assign accountable roles where possible and state that named assignment/acceptance remains a gate.
 - Each passing item keeps a receipt; a receipt that does not replay counts as not passed. Done tasks are skipped.
-- `plaesy validate contracts` checks that every `contracts.json` loads, without running anything.
+- `plaesy tasks validate` checks each task's `contracts.json` (structure, required fields, checklist). Running checks and moving to `review` need `--run`.
 
 ## Delegated runs and claims
 

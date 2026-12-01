@@ -66,5 +66,6 @@ Status: draft tahap 1. Dasar: kode di `origin/main` `9db81a5`. Yang belum ada da
 
 - Caddy di host menghentikan TLS dan mengirim `X-Forwarded-For` dari peer loopback.
 - Layanan hanya bind ke `127.0.0.1` dan dijangkau lewat Caddy atau WireGuard.
-- Klien tidak menyimpan token di cookie. Bearer di header memakai JS memory, sehingga CSRF tidak berlaku. Bila cli-125 memilih cookie, berlaku SameSite dan token CSRF (perlu keputusan baru).
+- Klien browser (cli-125) memakai BFF dengan sesi cookie (keputusan pemilik B, 2026-12-02; lihat ADR 0013). Cookie `HttpOnly`, `Secure`, `SameSite=Strict`, dan berisi id sesi opaque, bukan token. Token OAuth tidak dikirim ke browser. Permintaan yang mengubah data (POST, PUT, PATCH, DELETE) wajib membawa token CSRF dan lolos pemeriksaan header `Origin`.
+- Klien non-browser (CLI, perangkat) memakai token per perangkat di header `Authorization: Bearer` (D2 di `.plaesy/decisions.md`). Token tidak pernah di query.
 - Host dapat berjalan dengan `DynamicUser` dan `StateDirectory` (systemd).

@@ -166,6 +166,27 @@ impl Verifier {
     ///
     /// [`AuthError::Missing`] bila `token` kosong, [`AuthError::Invalid`] untuk semua penolakan lain.
     pub fn verify(&self, token: &str) -> Result<String, AuthError> {
+        self.verify_with::<Claims>(token).map(|claims| claims.sub)
+    }
+
+    /// Memeriksa token dan mengembalikan seluruh klaim, termasuk `nonce`. Dipakai untuk ID token.
+    /// Pemeriksaan yang sama dengan [`Verifier::verify`] berlaku, dan `sub` harus berupa teks.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::Missing`] bila `token` kosong, [`AuthError::Invalid`] untuk semua penolakan lain.
+    pub fn verify_claims(
+        &self,
+        token: &str,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, AuthError> {
+        let claims: serde_json::Map<String, serde_json::Value> = self.verify_with(token)?;
+        match claims.get("sub") {
+            Some(serde_json::Value::String(_)) => Ok(claims),
+            _ => Err(AuthError::Invalid),
+        }
+    }
+
+    fn verify_with<T: serde::de::DeserializeOwned>(&self, token: &str) -> Result<T, AuthError> {
         if token.is_empty() {
             return Err(AuthError::Missing);
         }
@@ -193,8 +214,8 @@ impl Verifier {
         validation.leeway = LEEWAY_SECS;
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
 
-        decode::<Claims>(token, &key, &validation)
-            .map(|data| data.claims.sub)
+        decode::<T>(token, &key, &validation)
+            .map(|data| data.claims)
             .map_err(|_| AuthError::Invalid)
     }
 
