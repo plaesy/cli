@@ -27,7 +27,7 @@ Follow `references/layouts.md`. Start a new product from the skeletons: `referen
 5. Keep one row per testable behavior. Keep a command list together only when the source presents it as one item, and say so.
 6. Do not create tasks from an audit. Map each leaf to an existing RP or backlog row. Any new implementation need goes to the owner as a question.
 7. Build and test only when the user authorizes it. Audits read source; they do not run upstream builds or tests otherwise.
-8. Keep each file in its existing language. This skill is in English. `features/README.md` files are in Indonesian, and most ledgers are in English. Do not translate existing audit files unless asked.
+8. Language. This skill and every file in `references/` are in English. New audit documents (ledgers, feature inventories, gap files) are written in English. Existing audit files keep their current language, including the Indonesian `features/README.md` files, until the owner asks for a translation. Column names, status values, and ID formats stay exactly as the reference files define them, even when they are Indonesian words.
 
 ## Ledger (`<product>/README.md`)
 
@@ -43,7 +43,7 @@ Ranking, scoring, or search across products. State the method (counting rule, sc
 
 ## Gap findings (`plaesy/gaps/`)
 
-Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and `ux.md` (UX), indexed by `plaesy/gaps/README.md`. The rules for IDs, columns, severity, evidence labels, status, and observations are in `references/gaps.md`. Those rules are in Indonesian wording where the files use it.
+Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and `ux.md` (UX), indexed by `plaesy/gaps/README.md`. The rules for IDs, columns, severity, evidence labels, status, and observations are in `references/gaps.md`. Column names and severity wording stay as the existing files use them.
 
 ## References
 
@@ -55,7 +55,6 @@ Findings about Plaesy itself: `bugs.md` (BUG), `missing-features.md` (FTR), and 
 - `references/gaps-skeleton.md`: starting copies for the gap README and the three finding files.
 - `references/plaesy.md`: how to check what Plaesy has, including identifier search, verdicts, and the TSV.
 - `references/coverage.md`: how to count and report coverage, per line and per category.
-
 - `references/revalidation.md`: when to recheck claims after a Plaesy revision changes, and how to record it.
 
 ## Checks before finishing
