@@ -209,7 +209,7 @@ fn print_board(tasks_dir: &Path) -> CliResult {
 fn sync_in_flight() -> CliResult {
     let loc = super::common::tasks_location()?;
     let refs = tasks::list_all_tasks(&loc.tasks_dir)?;
-    if tasks::inflight::sync_in_flight(&loc.data_root, &refs)? {
+    if tasks::inflight::sync_in_flight(&loc.plaesy_dir, &refs)? {
         println!(
             "{} In-Flight Tasks written to .plaesy/context.md",
             ok_mark()
@@ -376,7 +376,13 @@ pub fn run(args: &Args) -> CliResult {
             Ok(())
         }
         TasksCommand::Check { task } => {
-            tasks::check::check_task(&tasks_dir()?, task, &mut stdout.lock())?;
+            let loc = super::common::tasks_location()?;
+            tasks::check::check_task_with_repo(
+                &loc.tasks_dir,
+                &loc.repo_root,
+                task,
+                &mut stdout.lock(),
+            )?;
             Ok(())
         }
         TasksCommand::Run(run_args) => super::tasks_run::run(run_args, &spec),

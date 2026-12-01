@@ -21,8 +21,8 @@ pub fn find_root() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
 }
 
 /// The folders the tasks commands use for the project above the working directory. They follow
-/// `PLAESY_PLAESY_ROOT` and `[tasks] plaesy_root` in `~/.plaesy/config.toml` when set, and the
-/// repository otherwise (see `tasks::location`).
+/// `PLAESY_VAULT_ROOT` and `PLAESY_PROJECT_KEY` when both are set, and the repository's `.plaesy`
+/// otherwise (see `tasks::location`).
 ///
 /// # Errors
 ///

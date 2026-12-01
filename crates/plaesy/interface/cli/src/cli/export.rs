@@ -35,7 +35,7 @@ pub fn run(args: &Args) -> CliResult {
             export::render_tasks(&rows, format)
         }
         "runs" => {
-            let rows = run_rows(&loc.data_root.join(".plaesy").join("analysis"))?;
+            let rows = run_rows(&loc.plaesy_dir.join("analysis"))?;
             export::render_runs(&rows, format)
         }
         other => return Err(format!("unknown export {other:?} (use tasks or runs)").into()),

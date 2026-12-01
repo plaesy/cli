@@ -79,7 +79,7 @@ pub fn run(args: &Args) -> CliResult {
     let root = loc.repo_root;
     let refs = tasks::list_all_tasks(&loc.tasks_dir).map_err(DashboardError::from)?;
 
-    let analysis = loc.data_root.join(".plaesy").join("analysis");
+    let analysis = loc.plaesy_dir.join("analysis");
     let usage_path = usage::usage_path(&analysis);
     let records = usage::read(&usage_path).map_err(|source| DashboardError::Usage {
         path: usage_path.clone(),
