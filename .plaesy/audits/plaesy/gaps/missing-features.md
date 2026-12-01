@@ -4,7 +4,7 @@ This file records capabilities that should exist because Plaesy already has a re
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`.
 
 Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
@@ -28,8 +28,12 @@ Status. `open`, `fixed`, or `won't-fix`.
 | FTR-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:45-97` (`Action` variants), `:316-327` (`remove` deletes `.runs.jsonl`) | The user wants to change an automation's schedule or prompt. | Capability: `pause` and `resume` exist, but the definition cannot be changed. The user has to run `rm` and then `create`, and `rm` deletes the run history. | 2 | source-reviewed | open | Add `automation edit` that keeps the run history and validates the schedule the same way `create` does. |
 | FTR-AUTOMATION-002 | `crates/plaesy/interface/cli/src/cli/automation.rs:97-100` (`RunDue { path }`) | The user wants to see which automations are due without queueing them. | Capability: `run-due` queues immediately and sets `last_run`. There is no preview. | 1 | source-reviewed | open | Add `--dry-run`, which computes the list without writing anything. |
 | FTR-RELAY-002 | `crates/plaesy/adapter/relay/src/relay.rs:737` (`purge_completed`) | Completed relay messages pile up in `relay.sqlite`. | Capability: `purge_completed` exists in the domain, but no caller in `crates/plaesy` outside `relay.rs` (searched by function name). | 1 | source-reviewed | open | Expose it as `plaesy relay purge --older-than <duration>`, or schedule the cleanup in `run-due`. |
+| FTR-AUTHZ-001 | `crates/plaesy/domain/identity/src/authz/mod.rs:86-118` (`check`, `decide`). No caller in `crates/plaesy` outside the tests (searched by function name). | A tool request, run start, or cancel in the binary. | Capability: grants and denials exist in the domain, but nothing in the binary calls `check`, so they are not enforced anywhere. | 2 | source-reviewed | open | Call `authz::check` at the tool and run entry points, or state in the docs that authz is library-only until it is wired. |
+| FTR-AUTHZ-002 | `crates/plaesy/domain/identity/src/authz/mod.rs:57-70` (`AuditLog` is a `Vec` in memory), `crates/plaesy/domain/identity/src/authz/export.rs:8` (export only). | The process restarts. All decisions recorded in the log are gone. | Capability: the module doc says every decision is recorded in an append-only audit log. Nothing persists the log. | 2 | source-reviewed | open | Append each decision to a durable run log (the `RunLog` in `adapter/runstore` already provides this). |
+| FTR-AUTHZ-003 | `crates/plaesy/domain/identity/src/authz/mod.rs:112-118` (`Submit`, `Start`, `MessageSend`, `Cancel` return `Ok` for any registered principal in the project). | A principal in the project cancels or starts a run that another principal owns. | Capability: cancel and start should be limited to the run owner or a role. The decision does not receive the run owner, so it cannot check one. | 2 | source-reviewed | open | Pass the run owner into `decide` and deny `Cancel` and `Start` for principals who are neither the owner nor a role that allows it. |
 
 ## Observations (not gaps, not in the table)
 
 - Relay uses expiring leases. A claim whose lease has expired returns to `menunggu`. This is correct behaviour. The only thing missing is a way to release a claim earlier (FTR-RELAY-001).
 - Deleting a notification by ID already exists. `notify clear --id` (`interface/cli/src/cli/notify.rs:37-42`) covers the need that was suspected to be missing.
+- **Relay HTTP open mode is limited to loopback.** `interface/cli/src/cli/remote.rs` refuses a non-loopback bind without a token (`validate_config`). In open mode, any local process can act as any sender, which matches the local trust model.

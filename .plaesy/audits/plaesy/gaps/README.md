@@ -130,7 +130,7 @@ Mapping of the Plaesy surface. The Plaesy capability inventory is in [`plaesy-in
 
 These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for authors are in the audits skill, `references/gaps.md`.
 
-- ID. `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN is three digits starting at 001 per area. IDs are never reused.
+- ID. `<KIND>-<AREA>-<NNN>`. KIND: `BUG`, `FTR`, or `UX`. AREA: a Plaesy module area (`CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`). NNN is three digits starting at 001 per area. IDs are never reused.
 - Table columns. `ID | Location | Trigger condition | Principle or rule violated | Severity | Evidence | Status | Recommendation`. Location is `file:line` or a test name.
 - Violations and observations. Every table row breaks a principle, a contract, or a rule named in the Principle column. Anything that breaks no rule is recorded in the Observations section, not in the table.
 - Severity scale 0 to 4. Derived from impact and frequency. If two assessors differ, use the higher value unless there is a strong reason, written in the row. The definition of each level is in the header of each file.
@@ -141,9 +141,9 @@ These apply to `bugs.md`, `missing-features.md`, and `ux.md`. The full rules for
 
 Findings about Plaesy itself, split by kind.
 
-- [`bugs.md`](bugs.md) (BUG): 5 violations (severity 3, 2, 1, 2, 1), 3 observations.
-- [`missing-features.md`](missing-features.md) (FTR): 4 violations (severity 2, 1, 1, 1), 2 observations.
-- [`ux.md`](ux.md) (UX): 2 violations (severity 2, 1), 2 observations.
+- [`bugs.md`](bugs.md) (BUG): 10 violations (severity 3, 2, 1, 2, 1, 3, 1, 1, 1, 1), 4 observations.
+- [`missing-features.md`](missing-features.md) (FTR): 7 violations (severity 2, 1, 1, 1, 2, 2, 2), 3 observations.
+- [`ux.md`](ux.md) (UX): 3 violations (severity 2, 1, 1), 2 observations.
 
 ## Retired IDs
 

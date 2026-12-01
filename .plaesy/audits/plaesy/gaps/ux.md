@@ -4,7 +4,7 @@ This file records gaps in CLI and MCP flows, error messages, and unhandled state
 
 Code revision reviewed: `aa54a183d063c0fe8dcaedb91e1410ab0bc3d007`. Date: 2026-12-01.
 
-ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`.
+ID. `<KIND>-<AREA>-NNN`, where NNN is three digits starting at 001 per area. IDs are never reused. AREA is the Plaesy module area: `CHAT`, `AUTOMATION`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `HTTP`, `IDENT`, `AUTHZ`, `RUN`.
 
 Violations and observations. Every table row is a violation: a principle, contract, or rule is broken. An observation does not break a principle. It is recorded at the end and is not in the table.
 
@@ -26,6 +26,7 @@ Status. `open`, `fixed`, or `won't-fix`.
 |---|---|---|---|---|---|---|---|
 | UX-AUTOMATION-001 | `crates/plaesy/interface/cli/src/cli/automation.rs:514-515` (the message "run-due skipped: another pass is active"), `:360-395` (`PassLock`) | A `.run-due.lock` is left behind after a crash. Scheduling is silent for up to 24 hours. | Principle: a message must explain the state and the next step. The message does not say how old the lock is, where the file is, or how to remove it. | 2 | source-reviewed | open | Show the lock's age, the file path, and a command or steps to clear it when the age is more than a few minutes. |
 | UX-CLI-001 | `crates/plaesy/interface/cli/src/cli/mod.rs:157,159,185` (Automation, ChatSchedule), `crates/plaesy/adapter/memory/src/schedule/mod.rs` | The user wants to schedule an agent. Three modules with similar names are available. | Principle: one concept, one name. Three schedulers (`automation`, `chat-schedule`, and the memory schedule) with no explanation of how they differ. | 1 | source-reviewed (the `///` comments in `automation.rs:45-97` and `chat_schedule.rs` were also read) | open | Write the differences between the three in `--help` and `docs/commands/`. Consider merging them if their functions overlap. |
+| UX-TASK-001 | `crates/plaesy/support/tasks/src/tasks/mod.rs:419-425` (`validate` reports a frontmatter and folder status mismatch). No repair subcommand in `crates/plaesy/interface/cli/src/cli/tasks*.rs` (searched for `repair`, `fix`, `heal`). | After BUG-TASK-001, or a manual edit, `tasks validate` reports the mismatch. | Principle: a reported inconsistency should come with a way to fix it. The message names the problem but gives no next step. | 1 | source-reviewed | open | Add `tasks repair` that sets the frontmatter from the folder (or the reverse, with an explicit flag), and name it in the validate output. |
 
 ## Observations (not violations, not in the table)
 
