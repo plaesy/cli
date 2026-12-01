@@ -98,7 +98,7 @@ Nested folders such as `crates/<product>/<layer>/<name>` are workable when the p
 When one workspace holds domain logic, adapters, and interfaces, make the direction of dependencies explicit:
 
 | Layer | Holds | May depend on | Must not depend on |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | domain | rules, types, state machines | other domain crates, kernel | I/O crates (async runtimes, databases, HTTP, file watchers) |
 | service | use cases that combine domain crates | domain | interface crates |
 | adapter | I/O: storage, network, processes, external APIs | domain, kernel | interface crates |
@@ -195,10 +195,11 @@ How this repository applies the rules above:
 - **Vendored code.** `vendor/laya-decision` is a path dependency. `vendor/esaxx-rs` is patched through `[patch.crates-io]` to avoid an MSVC CRT conflict. Change vendored code only when necessary, and say so in the commit.
 - **Toolchain.** `rust-toolchain.toml` pins `1.99.1` with `rustfmt` and `clippy`. There is no `.cargo/config.toml`, `clippy.toml`, `rustfmt.toml`, or `deny.toml` at the root.
 
-Known gaps between `AGENTS.md` and the tree:
+Where the design records live:
 
-- `AGENTS.md` cites `docs/adr/0003-crate-structure.md` and `docs/adr/0011-client-structure.md`, but `docs/adr/` does not exist in this checkout. Treat the module-to-crate map as unverified until the ADRs are found.
-- `AGENTS.md` cites `docs/memory/` and `docs/platform/`. Neither exists in this checkout. `docs/` contains `commands/`, `features/`, `README.md`, and `Plaesy.figcraft`.
+- Crate structure and dependency rules: `.plaesy/decisions/0003-crate-structure.md`. Client structure: `.plaesy/decisions/0011-client-structure.md`.
+- Decision log: `.plaesy/decisions.md`. Platform specs and plans: `.plaesy/spec/` and `.plaesy/plan/`.
+- Memory engine docs: `docs/features/memory/`. User-facing command docs: `docs/commands/`.
 
 ## Anti-patterns
 
