@@ -23,6 +23,47 @@ fn bounded_runtime_native_allowed_program_reports_evidence() {
     }
 }
 
+/// A shell that runs `sleep` in the background. The sleep inherits stdout and stderr, so
+/// killing the shell leaves a grandchild holding the pipes open.
+#[cfg(unix)]
+fn grandchild_holding_pipes() -> (PathBuf, Vec<String>) {
+    (
+        PathBuf::from("sh"),
+        vec!["-c".into(), "sleep 30 & wait".into()],
+    )
+}
+
+#[cfg(windows)]
+fn grandchild_holding_pipes() -> (PathBuf, Vec<String>) {
+    let system_root = std::env::var("SYSTEMROOT").unwrap_or_else(|_| "C:\\Windows".into());
+    (
+        PathBuf::from(system_root).join("System32").join("cmd.exe"),
+        vec!["/C".into(), "ping -n 30 127.0.0.1".into()],
+    )
+}
+
+#[test]
+fn bounded_runtime_native_timeout_returns_when_grandchild_holds_stdout() {
+    let (program, args) = grandchild_holding_pipes();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut command = Command::new(program);
+        command.args(args);
+        let outcome = run_bounded(
+            command,
+            Duration::from_millis(300),
+            &CancelFlag::new(),
+            64 * 1024,
+        );
+        let _ = done_tx.send(outcome);
+    });
+    // The guard turns a hang into a failure. Without it the test would never finish.
+    let outcome = done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("run_bounded must return near its timeout, not wait for the grandchild");
+    assert_eq!(outcome, Outcome::TimedOut);
+}
+
 #[test]
 fn bounded_runtime_native_program_outside_allowlist_is_refused() {
     let dir = tempfile::tempdir().unwrap();
