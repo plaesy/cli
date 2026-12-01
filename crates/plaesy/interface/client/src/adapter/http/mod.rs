@@ -9,6 +9,10 @@ use std::fmt;
 #[cfg(feature = "web")]
 pub mod web;
 
+#[cfg(all(test, feature = "web"))]
+#[path = "web_test.rs"]
+mod web_test;
+
 /// Satu permintaan HTTP yang akan dikirim.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
