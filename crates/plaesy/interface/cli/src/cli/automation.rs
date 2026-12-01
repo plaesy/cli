@@ -356,6 +356,82 @@ fn is_job_due(automation: &Automation, now: DateTime<Utc>) -> Result<bool, Strin
     Ok(false)
 }
 
+/// An automation name with the reason it could not be queued.
+pub type Failure = (String, String);
+
+/// What one `run-due` pass that held the lock did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PassReport {
+    /// Runs queued in this pass, in name order.
+    pub queued: Vec<(String, Run)>,
+    /// Automations that were due or unreadable but not queued.
+    /// A failure does not stop the pass; the others are still queued.
+    pub failed: Vec<Failure>,
+}
+
+/// Load every definition for a pass. A file that cannot be read or parsed is reported
+/// by its file stem and does not stop the other automations from loading.
+fn load_each(dir: &Path) -> Result<(Vec<Automation>, Vec<Failure>), String> {
+    let entries = fs::read_dir(dir).map_err(|e| io_err(dir, e))?;
+    let mut loaded = Vec::new();
+    let mut broken = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|e| io_err(dir, e))?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        match load(dir, stem) {
+            Ok(automation) => loaded.push(automation),
+            Err(error) => broken.push((stem.to_owned(), error)),
+        }
+    }
+    loaded.sort_by(|a, b| a.name.cmp(&b.name));
+    broken.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok((loaded, broken))
+}
+
+/// Queue one automation if it is enabled and due. `Ok(None)` means it was not due.
+fn queue_if_due(
+    dir: &Path,
+    mut automation: Automation,
+    now: DateTime<Utc>,
+) -> Result<Option<(String, Run)>, Failure> {
+    let name = automation.name.clone();
+    if !automation.enabled {
+        return Ok(None);
+    }
+    let due = is_job_due(&automation, now).map_err(|e| (name.clone(), e))?;
+    if !due {
+        return Ok(None);
+    }
+    // Claim before anything else, so a later pass does not queue the same run again.
+    let previous_last_run = automation.last_run;
+    automation.last_run = Some(now);
+    save(dir, &automation).map_err(|e| (name.clone(), e))?;
+    let run = Run {
+        at: now,
+        agent: automation.agent.clone(),
+        role: automation.role.clone(),
+        status: "queued".into(),
+    };
+    if let Err(error) = append_run(dir, &name, &run) {
+        automation.last_run = previous_last_run;
+        if let Err(rollback_error) = save(dir, &automation) {
+            return Err((
+                name,
+                format!(
+                    "{error}; additionally failed to restore automation schedule: {rollback_error}"
+                ),
+            ));
+        }
+        return Err((name, error));
+    }
+    Ok(Some((name, run)))
+}
+
 /// Lock held for one `run-due` pass. It is removed on drop.
 struct PassLock {
     path: PathBuf,
@@ -398,45 +474,32 @@ impl Drop for PassLock {
 
 /// Queue every enabled automation that is due at `now`, in name order.
 ///
-/// Returns `Ok(None)` when another pass is running, so nothing is queued twice.
+/// Returns `Ok(None)` when another pass is running, so nothing is queued twice. A broken
+/// automation is reported in [`PassReport::failed`] and the pass goes on with the others.
 ///
 /// # Errors
 ///
-/// - a message when the store, a definition, or a schedule cannot be read or written
-pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<Vec<(String, Run)>>, String> {
+/// - a message when the store directory cannot be read or the lock file cannot be created
+pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Option<PassReport>, String> {
     if !dir.is_dir() {
-        return Ok(Some(Vec::new()));
+        return Ok(Some(PassReport::default()));
     }
     let Some(_lock) = PassLock::acquire(dir)? else {
         return Ok(None);
     };
-    let mut queued = Vec::new();
-    for mut automation in list(dir)? {
-        if !automation.enabled || !is_job_due(&automation, now)? {
-            continue;
+    let (automations, broken) = load_each(dir)?;
+    let mut report = PassReport {
+        queued: Vec::new(),
+        failed: broken,
+    };
+    for automation in automations {
+        match queue_if_due(dir, automation, now) {
+            Ok(Some(entry)) => report.queued.push(entry),
+            Ok(None) => {}
+            Err(failure) => report.failed.push(failure),
         }
-        // Claim before anything else, so a later pass does not queue the same run again.
-        let previous_last_run = automation.last_run;
-        automation.last_run = Some(now);
-        save(dir, &automation)?;
-        let run = Run {
-            at: now,
-            agent: automation.agent.clone(),
-            role: automation.role.clone(),
-            status: "queued".into(),
-        };
-        if let Err(error) = append_run(dir, &automation.name, &run) {
-            automation.last_run = previous_last_run;
-            if let Err(rollback_error) = save(dir, &automation) {
-                return Err(format!(
-                    "{error}; additionally failed to restore automation schedule: {rollback_error}"
-                ));
-            }
-            return Err(error);
-        }
-        queued.push((automation.name.clone(), run));
     }
-    Ok(Some(queued))
+    Ok(Some(report))
 }
 
 fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
@@ -513,10 +576,25 @@ pub fn run(args: &Args) -> CliResult {
         }
         Action::RunDue { path } => match run_due(&store_dir(path), Utc::now())? {
             None => println!("run-due skipped: another pass is active"),
-            Some(queued) if queued.is_empty() => println!("no automation is due"),
-            Some(queued) => {
-                for (name, run) in queued {
+            Some(report) => {
+                if report.queued.is_empty() && report.failed.is_empty() {
+                    println!("no automation is due");
+                }
+                for (name, run) in &report.queued {
                     println!("queued {} at {}", name, run.at.to_rfc3339());
+                }
+                if !report.failed.is_empty() {
+                    let lines: Vec<String> = report
+                        .failed
+                        .iter()
+                        .map(|(name, error)| format!("automation '{name}' not queued: {error}"))
+                        .collect();
+                    return Err(format!(
+                        "{} automation(s) failed; the others were still processed:\n{}",
+                        lines.len(),
+                        lines.join("\n")
+                    )
+                    .into());
                 }
             }
         },

@@ -83,17 +83,23 @@ fn an_interval_is_queued_once_per_period() {
     make_interval(&dir, "inbox-check");
 
     let first = run_due(&dir, at(10, 0)).expect("pass").expect("lock free");
-    assert_eq!(first.len(), 1, "a never-run automation is due at once");
+    assert_eq!(
+        first.queued.len(),
+        1,
+        "a never-run automation is due at once"
+    );
     assert!(run_due(&dir, at(10, 0))
         .expect("pass")
         .expect("lock free")
+        .queued
         .is_empty());
     assert!(run_due(&dir, at(10, 29))
         .expect("pass")
         .expect("lock free")
+        .queued
         .is_empty());
     let later = run_due(&dir, at(10, 30)).expect("pass").expect("lock free");
-    assert_eq!(later.len(), 1);
+    assert_eq!(later.queued.len(), 1);
 }
 
 #[test]
@@ -103,14 +109,60 @@ fn a_failed_history_append_restores_the_due_schedule() {
     make_interval(&dir, "inbox-check");
     fs::create_dir(runs_for(&dir, "inbox-check")).expect("block history file");
 
-    assert!(run_due(&dir, at(10, 0)).is_err());
+    let failed = run_due(&dir, at(10, 0)).expect("pass").expect("lock free");
+    assert!(failed.queued.is_empty());
+    assert_eq!(failed.failed.len(), 1, "the append failure is reported");
+    assert_eq!(failed.failed[0].0, "inbox-check");
     assert_eq!(load(&dir, "inbox-check").expect("load").last_run, None);
 
     fs::remove_dir(runs_for(&dir, "inbox-check")).expect("remove history blocker");
     let retried = run_due(&dir, at(10, 0))
         .expect("retry pass")
         .expect("lock free");
-    assert_eq!(retried.len(), 1, "the failed run remains due");
+    assert_eq!(retried.queued.len(), 1, "the failed run remains due");
+}
+
+#[test]
+fn a_broken_automation_does_not_stop_the_others() {
+    // Regression for BUG-AUTOMATION-001: one bad cron used to abort the whole pass.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "good");
+    let broken = Automation {
+        name: "broken".into(),
+        prompt: "x".into(),
+        agent: "a".into(),
+        role: "r".into(),
+        cron: Some("not a cron".into()),
+        every: None,
+        enabled: true,
+        created_at: at(10, 0),
+        last_run: None,
+    };
+    save(&dir, &broken).expect("write broken definition");
+
+    let report = run_due(&dir, at(10, 0)).expect("pass").expect("lock free");
+    assert_eq!(report.queued.len(), 1);
+    assert_eq!(report.queued[0].0, "good");
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "broken");
+    assert!(
+        !dir.join(LOCK_FILE).exists(),
+        "the lock is released after a pass with failures"
+    );
+}
+
+#[test]
+fn an_unparseable_definition_is_reported_by_name() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "good");
+    fs::write(dir.join("corrupt.json"), "{not json").expect("write corrupt file");
+
+    let report = run_due(&dir, at(10, 0)).expect("pass").expect("lock free");
+    assert_eq!(report.queued.len(), 1);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "corrupt");
 }
 
 #[test]
@@ -128,17 +180,23 @@ fn a_cron_job_is_queued_only_at_its_occurrence() {
     create(&dir, spec, at(10, 0)).expect("create cron automation");
 
     assert_eq!(
-        run_due(&dir, at(10, 0)).expect("pass").expect("lock").len(),
+        run_due(&dir, at(10, 0))
+            .expect("pass")
+            .expect("lock")
+            .queued
+            .len(),
         1
     );
     assert!(run_due(&dir, at(10, 7))
         .expect("pass")
         .expect("lock")
+        .queued
         .is_empty());
     assert_eq!(
         run_due(&dir, at(10, 15))
             .expect("pass")
             .expect("lock")
+            .queued
             .len(),
         1
     );
@@ -153,10 +211,15 @@ fn a_paused_automation_is_not_queued_until_resumed() {
     assert!(run_due(&dir, at(10, 0))
         .expect("pass")
         .expect("lock")
+        .queued
         .is_empty());
     set_enabled(&dir, "inbox-check", true).expect("resume");
     assert_eq!(
-        run_due(&dir, at(10, 0)).expect("pass").expect("lock").len(),
+        run_due(&dir, at(10, 0))
+            .expect("pass")
+            .expect("lock")
+            .queued
+            .len(),
         1
     );
 }
@@ -195,7 +258,10 @@ fn a_held_lock_makes_the_pass_skip_without_queuing() {
 fn a_missing_store_has_nothing_due() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
-    assert_eq!(run_due(&dir, at(10, 0)).expect("pass"), Some(Vec::new()));
+    assert_eq!(
+        run_due(&dir, at(10, 0)).expect("pass"),
+        Some(PassReport::default())
+    );
     assert!(list(&dir).expect("list").is_empty());
 }
 
