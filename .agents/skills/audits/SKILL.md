@@ -11,7 +11,8 @@ Audits record what an incumbent product does, backed by evidence, and how the su
 
 - **Subject**: the project the audit compares against, and whose gaps it finds. Its folder name is `<subject>`. Its source tree is `<source>`, for example `crates/` or `src/`.
 - **Product**: an incumbent product that is audited. Its folder name is `<product>`.
-- **Audit root**: the folder that holds all audits. It is `<audit-root>`, for example `.plaesy/audits/` or `docs/audits/`, and it sits beside the audits index `<audit-root>.md` or inside the repository as the project chooses.
+- **Audit root**: the folder that holds all audits. It is `<audit-root>`, for example `C:/Users/User/_/projects/plaesy-cli/audits/` (vault path; relative to the vault root, `projects/plaesy-cli/audits/`) or `docs/audits/`, and it sits beside the audits index `<audit-root>.md` or inside the repository as the project chooses.
+- **Location**: for this repository the audit root is in the Plaesy vault at `projects/plaesy-cli/audits/`, and the index is `projects/plaesy-cli/audits.md`. Audits are not stored in the git tree. Do not copy them into `.plaesy/` or any other repository folder.
 
 ## Layout
 
