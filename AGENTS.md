@@ -5,7 +5,15 @@ This file gives coding agents guidance for working in this repository.
 > Do not ask follow-up questions. Make the best decision yourself (read decisions, knowledge from memory, or research on the internet, in journals, or with context7 for valid information) and report the underlying assumptions once you are done. If you have a question or decision for me, always use "AskUserQuestion" or similar.
 > Never wait; always do what you can do.
 
-See also "~/_/AGENTS.md", "skills/using-plaesy", "skills/learning", and "skills/rust".
+See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learning", and ".agents/skills/rust".
+
+## Repository state
+
+- The default branch is `main`. Check the active branch with `git branch --show-current` before committing; integration work for agent features lives on `integrate/agent-features`.
+- Agent worktrees live under `~/.plaesy/worktrees/cli/*`. Committed work there is merged or lives on its branch, but a worktree can also hold uncommitted changes that exist nowhere else. Before removing one, run `git -C <worktree> status --porcelain`; remove it only when that prints nothing, or after the owner decides to discard or commit its changes. Read `main` or the active branch for source of truth.
+- Disk: a full workspace build needs many GB under `target/`. `cargo clean` can fail while MCP servers hold `plaesy.exe`; stop those processes first.
+- Session state: at the start of a session, read `.plaesy/context.md` and search Plaesy memory with the `memory_search` MCP tool for this project's notes. Verify consequential claims against the repo files before relying on them. At closeout, update it when status, decisions, or open items change, following the `learning` skill. The file is tracked, so commit the update with the change it records.
+- Commit policy: `AGENTS.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
 
 ## Commands
 
@@ -78,25 +86,6 @@ The facade package `plaesy` (`crates/plaesy/plaesy`) is the only exception to th
 
 **Per-vault local state.** `.plaesy/` in a repository holds task, relay and session state (`tasks/`, `relay.sqlite`, `receipts/`, `presence/`, `analysis/`). Machine-local parts must stay untracked; `make check-artifacts` lists tracked ones.
 
-## Conventions that are easy to miss
-
-- Library code returns typed errors (`thiserror`). No `unwrap()`/`expect()` outside tests, except static regex literals and provable invariants, each with an `expect` message stating the invariant.
-- Network access at runtime is allowed only when a feature needs it, is enabled explicitly through configuration, and is recorded in `docs/platform/decisions.md` (owner decision 2026-11-23). Local features (memory, tasks, board, export) stay local by default. Model downloads are approved.
-- stdout is a protocol in JSON and MCP service modes. Send diagnostics to stderr.
-- Retrieval results must keep source citations and exact line ranges.
-- Persisted schema changes migrate on open; add a test that opens an older database.
-- User-visible changes update the relevant doc under `docs/commands/` or `docs/memory/` and `CHANGELOG.md`.
-- `docs/platform/` describes a proposed target design, not shipped behavior. When a doc and `plaesy --help` disagree, the executable's help is authoritative.
-
 ## Known discrepancies
 
 - `CONTRIBUTING.md` says "Rust 1.92 or newer" and "This project does not run CI", but `rust-toolchain.toml` pins 1.99.1 and `.github/workflows/ci.yml` exists. The workflow runs fmt, clippy, tests, a release build, and an installer end-to-end test on Linux, macOS and Windows. Treat the pinned toolchain and the workflow as current unless the user says otherwise, and check the workflow before assuming it is inactive.
-
-## Repository state
-
-- The default branch is `main`. Check the active branch with `git branch --show-current` before committing; integration work for agent features lives on `integrate/agent-features`.
-- Agent worktrees live under `~/.plaesy/worktrees/agent-*`, outside the repo; older sessions may still have them in `.claude/worktrees/agent-*`. Committed work there is merged or lives on its branch, but a worktree can also hold uncommitted changes that exist nowhere else. Before removing one, run `git -C <worktree> status --porcelain`; remove it only when that prints nothing, or after the owner decides to discard or commit its changes. Read `main` or the active branch for source of truth.
-- Disk: a full workspace build needs many GB under `target/`. `cargo clean` can fail while MCP servers hold `plaesy.exe`; stop those processes first.
-- Session state: at the start of a session, read `.plaesy/context.md` and search Plaesy memory with the `memory_search` MCP tool for this project's notes. Verify consequential claims against the repo files before relying on them. At closeout, update it when status, decisions, or open items change, following the `learning` skill. The file is tracked, so commit the update with the change it records.
-- Commit policy: `AGENTS.md` is tracked. After a change passes the scoped checks for the crates it touches and the Markdown lint, commit it without asking. Use the commit proposal flow and report the commit hash.
-- `docs/platform/` describes target designs. Do not present a planned capability as implemented; check the code and tests first.
