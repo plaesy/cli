@@ -23,6 +23,7 @@ pub mod comments;
 pub mod contracts;
 pub mod inflight;
 pub mod issue;
+pub mod location;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -93,6 +94,22 @@ pub enum TasksError {
     MissingReferences(usize),
     #[error("project root not found (.plaesy directory not found)")]
     ProjectRootNotFound,
+    #[error("{origin} points to {path}, which has no .plaesy folder")]
+    PlaesyRootMissing {
+        path: PathBuf,
+        origin: location::RootSource,
+    },
+    #[error("{origin} must be an absolute path, got {value:?}")]
+    PlaesyRootNotAbsolute {
+        value: String,
+        origin: location::RootSource,
+    },
+    #[error("{0}")]
+    UserConfig(String),
+    #[error("[tasks] plaesy_root in ~/.plaesy/config.toml must be a string")]
+    UserConfigNotString,
+    #[error("PLAESY_PLAESY_ROOT is not valid UTF-8")]
+    EnvNotUnicode,
     #[error("{context}: {source}")]
     Io {
         context: String,
