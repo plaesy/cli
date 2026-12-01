@@ -141,7 +141,24 @@ Contract + first runnable admin status slice and route builders implemented; aut
 ## Owner decisions (revocable)
 
 - **2026-12-01, members visibility:** every member of an organization may see the full member list of that organization, and a super admin may see it too. Callers outside the organization get `404 unknown_scope`, the same as for a missing organization. This decision is revocable: the owner may narrow or revoke it. A change must update `Tenancy::org_members_visible_to`, the HTTP route, and its tests together.
-- Token source for browser sign-in is not decided (options and a recommendation are in the report).
+- **2026-12-01, browser token source: option A, backend-for-frontend, same origin (revocable).** The server runs the OIDC authorization code flow with PKCE as a confidential client and keeps the tokens. The browser holds only a session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` with https) and a CSRF token sent in `X-Plaesy-Csrf`. Logout revokes the session on the server. Option B (memory-only public-client PKCE in the browser) is not chosen. Option C (manual token entry) stays rejected.
+
+## BFF framework status (not enabled)
+
+- Implemented in `interface/http/src/bff.rs`, with tests against a fake issuer and test keys (`bff_test.rs`). These tests do not show that a real login works.
+- Not implemented: the token-endpoint HTTP adapter (`TokenEndpoint`), OIDC discovery, and the production wiring in `interface/cli/src/cli/server.rs` (which sets `bff: None`).
+- Sessions are in process memory. A restart or a second instance logs everyone out or fails to recognize sessions.
+
+### Values the owner must fill (all UNKNOWN today)
+
+1. Issuer URL. `PLAESY_OIDC_ISSUER` is already used for API token checks. Confirm it is the same issuer.
+2. Client ID for the admin client (proposed name `PLAESY_OIDC_CLIENT_ID`). The ID token `aud` must equal it.
+3. Client secret for the confidential client (proposed `PLAESY_OIDC_CLIENT_SECRET`). Never logged or sent to the browser.
+4. Redirect URI, for example `https://<host>/auth/callback`. It must be registered at the identity provider.
+5. Authorization endpoint (proposed `PLAESY_OIDC_AUTHORIZATION_ENDPOINT`) and token endpoint, taken from the provider's discovery document.
+6. Audience. `PLAESY_OIDC_AUDIENCE` is used for API access tokens. The BFF checks the ID token against the client ID, as OIDC requires. The owner should confirm this split.
+7. Session lifetime (`session_ttl`, at most 24 hours). No value is chosen yet.
+8. Same-origin hosting, for example a reverse proxy in front of the server, so the cookie is same-site.
 
 ## Validation rerun reminder
 
