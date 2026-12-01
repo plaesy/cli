@@ -123,59 +123,11 @@ Jumlah keseluruhan: 697 (per baris) + 1.775 + 2.259 = 4.731 baris `belum`.
 
 ## Temuan di Plaesy
 
-Temuan tentang Plaesy sendiri, bukan pemetaan pesaing. Dipisah tiga jenis, masing-masing punya berkas sendiri:
+Temuan tentang Plaesy sendiri, dipisah per jenis. Aturan ID, skala severitas, dan label bukti ada di header tiap berkas.
 
-- [`bugs.md`](bugs.md): pelanggaran kontrak, invarian, atau konvensi (ID `BUG-`).
-- [`missing-features.md`](missing-features.md): kemampuan yang seharusnya ada untuk fitur yang sudah ada (ID `FTR-`).
-- [`ux.md`](ux.md): alur CLI atau MCP yang membingungkan, pesan error, dan keadaan yang tidak tertangani (ID `UX-`).
-
-**ID.** Format `BUG-<AREA>-NNN`, `FTR-<AREA>-NNN`, `UX-<AREA>-NNN`. AREA adalah area modul Plaesy (`CHAT`, `AUTO`, `RELAY`, `MEM`, `TASK`, `CLI`, `MCP`, `ACP`, `IDENT`, `AUTHZ`, `RUN`). NNN tiga digit, mulai dari 001 per area. ID tidak pernah dipakai ulang.
-
-**Pelanggaran dan observasi.** Pelanggaran punya prinsip, kontrak, atau aturan yang dilanggar, dan masuk tabel. Observasi tidak melanggar prinsip, hanya dicatat, dan tidak masuk tabel.
-
-**Kolom tabel.** ID, Lokasi (file:line atau nama tes), Kondisi pemicu, Prinsip atau aturan yang dilanggar, Severitas, Bukti, Status (`open`, `fixed`, atau `won't-fix`), dan Rekomendasi.
-
-**Skala severitas, 0 sampai 4.** Dihitung dari dampak dan frekuensi. 0 berarti tidak ada masalah, dan tidak masuk tabel. 4 berarti katastrof.
-
-| Nilai | Arti |
-|---|---|
-| 1 | Kecil. Ketidaknyamanan atau kasus jarang, dan ada jalan keluar. |
-| 2 | Sedang. Alur salah atau terblokir, atau dampak pada data yang bisa dipulihkan, dengan jalan keluar yang tidak jelas. |
-| 3 | Serius. Hasil salah atau paparan keamanan pada kondisi yang wajar, atau kehilangan data pada alur normal. |
-| 4 | Katastrof. Kehilangan data atau kompromi keamanan pada konfigurasi default tanpa tindakan pengguna. |
-
-Jika dua penilai berbeda, pakai nilai yang lebih tinggi kecuali ada alasan kuat. Penilaian saat ini dibuat oleh satu penilai dan belum ditinjau ulang.
-
-**Label bukti.** `documented` (dokumen atau komentar `///`), `source-reviewed` (kode dibaca, perilaku tidak dijalankan), `test-read` (assertion tes dibaca), `test-executed` (tes dijalankan dengan perintah scoped).
-
-**Hasil.**
-
-| Jenis | Pelanggaran | Observasi | Severitas |
-|---|---:|---:|---|
-| BUG | 5 | 3 | 3, 2, 2, 1, 1 |
-| FTR | 4 | 2 | 2, 1, 1, 1 |
-| UX | 2 | 2 | 2, 1 |
-
-Semua pelanggaran berlabel `source-reviewed`. Tidak ada yang sudah direproduksi dengan tes. Status semua `open`.
-
-**Pemetaan dari ID sementara.** Temuan dari commit sebelumnya memakai skema `PLB`, `PLF`, dan `PLX`. ID itu dipensiunkan dan tidak dipakai lagi.
-
-| ID lama | ID sekarang |
-|---|---|
-| PLB-001 | BUG-CHAT-001 |
-| PLB-002 | BUG-AUTO-001 |
-| PLB-003 | BUG-AUTO-002 |
-| PLB-004 | BUG-AUTO-003 |
-| PLB-005 | observasi di `bugs.md` (tes flaky, tidak reproduksi) |
-| PLF-001 | FTR-RELAY-001 |
-| PLF-002 | FTR-AUTO-001 |
-| PLF-003 | FTR-AUTO-002 |
-| PLF-004 | FTR-RELAY-002 |
-| PLX-001 | UX-AUTO-001 |
-| PLX-002 | UX-CLI-001 |
-| PLX-003 | BUG-MEM-001 (diklasifikasi ulang: pelanggaran konvensi library, bukan UX) |
-
-**Pemeriksaan tanpa temuan.** `unwrap` dan `expect` di kode library (81 pemakaian) hampir semuanya regex statis atau invariant bertanda. Pesan stdout di jalur protokol tidak melanggar. `claim_one` menangani sumber yang hilang sebagai `Ok(false)`. Lease relay kedaluwarsa dengan benar.
+- [`bugs.md`](bugs.md) (BUG): 5 pelanggaran (severitas 3, 2, 1, 2, 1), 3 observasi.
+- [`missing-features.md`](missing-features.md) (FTR): 4 pelanggaran (severitas 2, 1, 1, 1), 2 observasi.
+- [`ux.md`](ux.md) (UX): 2 pelanggaran (severitas 2, 1), 2 observasi.
 
 ## Keputusan untuk pemilik
 

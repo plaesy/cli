@@ -6,7 +6,7 @@ Audit ini membandingkan kemampuan Plaesy dengan 14 produk yang sudah diaudit (`.
 
 - [`gaps/README.md`](gaps/README.md): metode, hitungan per produk, koreksi selama verifikasi, cakupan per baris dan per kategori, tema lintas produk, dan keputusan untuk pemilik.
 - [`gaps/plaesy-inventaris.md`](gaps/plaesy-inventaris.md): permukaan Plaesy (CLI, subcommand, MCP, HTTP, ACP, crate) dengan bukti `file:line`, dan padanannya ke baris audit.
-- Temuan di Plaesy: [`gaps/bugs.md`](gaps/bugs.md) (BUG), [`gaps/missing-features.md`](gaps/missing-features.md) (FTR), dan [`gaps/ux.md`](gaps/ux.md) (UX). Aturan ID dan severitas ada di [README gaps](gaps/README.md#temuan-di-plaesy).
+- Temuan di Plaesy: [`gaps/bugs.md`](gaps/bugs.md) (BUG), [`gaps/missing-features.md`](gaps/missing-features.md) (FTR), dan [`gaps/ux.md`](gaps/ux.md) (UX).
 - [`gaps/cek-belum-per-baris.tsv`](gaps/cek-belum-per-baris.tsv): hasil pemeriksaan per baris untuk 699 baris `belum`.
 - `gaps/<produk>.md`: satu file per produk (14 file). Isinya: hitungan, tabel `sebagian` yang sudah diverifikasi (ID, fitur, bukti Plaesy, celah), tabel `belum` per kategori dengan disposisi dan kandidat `file:line`, serta diskrepansi.
 - Tidak ada `features/`. Plaesy bukan produk yang diaudit, jadi tidak punya inventori fitur sendiri. Gap per produk ada di `gaps/`.
