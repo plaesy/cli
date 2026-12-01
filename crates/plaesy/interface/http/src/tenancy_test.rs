@@ -376,7 +376,7 @@ async fn unknown_role_and_bad_level_are_bad_requests() {
 }
 
 #[tokio::test]
-async fn member_roster_is_full_for_admins_and_own_entry_for_members() {
+async fn member_roster_is_full_for_every_org_member_and_super_admin() {
     let app = seeded_with_org_b().await;
     let (status, body) = send(
         &app,
@@ -403,7 +403,7 @@ async fn member_roster_is_full_for_admins_and_own_entry_for_members() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body.as_array().map(Vec::len), Some(2));
 
-    // An ordinary member sees only their own entry; alice does not appear.
+    // Owner decision: an ordinary member of the organization also sees the full list.
     let (status, body) = send(
         &app,
         "GET",
@@ -413,8 +413,10 @@ async fn member_roster_is_full_for_admins_and_own_entry_for_members() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!([{"user": "carol", "role": "member"}]));
-    assert!(!body.to_string().contains("alice"));
+    assert_eq!(
+        body,
+        json!([{"user": "alice", "role": "admin"}, {"user": "carol", "role": "member"}])
+    );
 }
 
 #[tokio::test]

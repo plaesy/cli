@@ -356,9 +356,10 @@ impl Tenancy {
                 .is_some_and(|record| record.members.contains_key(actor))
     }
 
-    /// Members of `org` the caller may see. A super admin or a tenant admin sees all of them. An
-    /// ordinary member sees only their own entry. Anyone else gets `UnknownScope`, the same answer
-    /// as for a tenant that does not exist, so a guessed ID reveals nothing.
+    /// Members of `org`. Owner decision (2026-12-01, revocable): every member of an organization
+    /// may see the full member list of that organization, and so may a super admin. Anyone else
+    /// gets `UnknownScope`, the same answer as for a tenant that does not exist, so a guessed ID
+    /// reveals nothing.
     ///
     /// # Errors
     ///
@@ -369,17 +370,14 @@ impl Tenancy {
         org: &OrgId,
     ) -> Result<Vec<(UserId, OrgRole)>, Denial> {
         let record = self.orgs.get(org).ok_or(Denial::UnknownScope)?;
-        if self.is_super_admin(actor) || record.members.get(actor) == Some(&OrgRole::Admin) {
-            return Ok(record
-                .members
-                .iter()
-                .map(|(user, role)| (user.clone(), *role))
-                .collect());
+        if !self.sees_org(actor, org) {
+            return Err(Denial::UnknownScope);
         }
-        match record.members.get(actor) {
-            Some(role) => Ok(vec![(actor.clone(), *role)]),
-            None => Err(Denial::UnknownScope),
-        }
+        Ok(record
+            .members
+            .iter()
+            .map(|(user, role)| (user.clone(), *role))
+            .collect())
     }
 
     /// Workspaces of `org` the caller may see: all of them for a member or a super admin.

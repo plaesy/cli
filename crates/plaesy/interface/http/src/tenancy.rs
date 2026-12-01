@@ -434,8 +434,8 @@ async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Respons
     .await
 }
 
-/// Anggota tenant yang boleh dilihat pemanggil. Super admin dan admin tenant melihat semua;
-/// anggota biasa hanya melihat entrinya sendiri; yang lain mendapat `404`.
+/// Anggota tenant yang boleh dilihat pemanggil: semua anggota tenant dan super admin melihat
+/// daftar lengkap (keputusan pemilik, dapat dicabut); pihak lain mendapat `404`.
 async fn list_org_members(
     State(app): State<TenancyApp>,
     Path(org): Path<String>,

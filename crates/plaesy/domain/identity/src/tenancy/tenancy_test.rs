@@ -720,8 +720,10 @@ fn setup_with_carol_member() -> Tenancy {
     t
 }
 
+/// Owner decision (2026-12-01, revocable): every member of an organization sees the full member
+/// list, and so does a super admin.
 #[test]
-fn org_members_are_full_for_super_and_tenant_admin_only() {
+fn every_org_member_and_super_admin_sees_the_full_member_list() {
     let t = setup_with_carol_member();
     let full = vec![
         (user("alice"), OrgRole::Admin),
@@ -733,16 +735,11 @@ fn org_members_are_full_for_super_and_tenant_admin_only() {
     );
     assert_eq!(
         t.org_members_visible_to(&user("alice"), &org("org-a")),
-        Ok(full)
+        Ok(full.clone())
     );
-}
-
-#[test]
-fn ordinary_member_sees_only_their_own_membership() {
-    let t = setup_with_carol_member();
     assert_eq!(
         t.org_members_visible_to(&user("carol"), &org("org-a")),
-        Ok(vec![(user("carol"), OrgRole::Member)])
+        Ok(full)
     );
 }
 
