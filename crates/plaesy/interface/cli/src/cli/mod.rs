@@ -281,11 +281,30 @@ pub fn print_group_help(name: &str) -> CliResult {
     Ok(())
 }
 
+/// Runs the parsed command and turns the result into the process exit status. A memory error
+/// that carries its own status (`MemoryError::Exit`) prints only its message; any other error
+/// prints `Error: ...` and exits with 1.
+pub fn run_exit(cli: Cli) -> std::process::ExitCode {
+    match run(cli) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => match error.downcast_ref::<crate::memory::MemoryError>() {
+            Some(crate::memory::MemoryError::Exit { code, message }) => {
+                eprintln!("{message}");
+                std::process::ExitCode::from(*code)
+            }
+            _ => {
+                eprintln!("Error: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+    }
+}
+
 /// Runs the parsed command.
 ///
 /// # Errors
 ///
-/// The command fails. The caller prints the error and exits with status 1.
+/// The command fails. [`run_exit`] prints the error and maps it to an exit status.
 pub fn run(cli: Cli) -> CliResult {
     let name = cli.command.telemetry_name();
     let no_color = std::env::var_os("NO_COLOR");

@@ -70,7 +70,10 @@ pub(super) async fn dispatch(
                 eprintln!("  failed: {path}: {error}");
             }
             if !s.failed.is_empty() {
-                std::process::exit(2);
+                return Err(MemoryError::Exit {
+                    code: 2,
+                    message: format!("{} berkas gagal diindeks", s.failed.len()),
+                });
             }
         }
         Command::Fingerprint { path } => {
@@ -268,7 +271,10 @@ pub(super) async fn dispatch(
                 }
             }
             if hygiene_strict_failure(&report, strict, strict_facts) {
-                std::process::exit(1);
+                return Err(MemoryError::Exit {
+                    code: 1,
+                    message: "hygiene --strict menemukan masalah".to_owned(),
+                });
             }
         }
         Command::Curate {
