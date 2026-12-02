@@ -64,18 +64,24 @@ fn open_edit_save_reopen_and_inspect() {
     assert_eq!(reopened.document.blocks.len(), 4);
     match &reopened.document.blocks[0] {
         Block::Paragraph(p) => {
-            assert_eq!(p.runs, vec![Run {
-                text: "Laporan Akhir".into(),
-                bold: true,
-                ..Run::default()
-            }]);
+            assert_eq!(
+                p.runs,
+                vec![Run {
+                    text: "Laporan Akhir".into(),
+                    bold: true,
+                    ..Run::default()
+                }]
+            );
         }
         other => panic!("blok pertama harus paragraf: {other:?}"),
     }
     assert!(matches!(
         reopened.document.blocks[2],
         Block::Paragraph(Paragraph {
-            style: ParagraphStyle::List { ordered: true, level: 0 },
+            style: ParagraphStyle::List {
+                ordered: true,
+                level: 0
+            },
             ..
         })
     ));

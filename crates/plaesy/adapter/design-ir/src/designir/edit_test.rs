@@ -9,8 +9,8 @@ fn fixture(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/design-ir-1")
         .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("baca {}: {e}", path.display()));
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("baca {}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("json {}: {e}", path.display()))
 }
 
@@ -50,10 +50,18 @@ fn add_then_undo_and_redo_restore_documents_exactly() {
     assert_eq!(validate(&edited), Vec::<String>::new());
 
     history.undo().expect("undo");
-    assert_eq!(history.doc(), &original, "undo harus mengembalikan dokumen asal");
+    assert_eq!(
+        history.doc(),
+        &original,
+        "undo harus mengembalikan dokumen asal"
+    );
 
     history.redo().expect("redo");
-    assert_eq!(history.doc(), &edited, "redo harus mengembalikan hasil edit");
+    assert_eq!(
+        history.doc(),
+        &edited,
+        "redo harus mengembalikan hasil edit"
+    );
 }
 
 #[test]
@@ -194,7 +202,10 @@ fn index_out_of_range_and_unknown_nodes_are_reported() {
         },
     )
     .expect_err("indeks jauh");
-    assert!(matches!(error, EditError::IndexOutOfRange { index: 99, .. }));
+    assert!(matches!(
+        error,
+        EditError::IndexOutOfRange { index: 99, .. }
+    ));
 
     let error = apply(
         &mut doc,

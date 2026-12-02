@@ -145,7 +145,10 @@ fn validate_table(table: &Table, index: usize, errors: &mut Vec<String>) {
         return;
     }
     if table.rows.len() > MAX_TABLE_ROWS {
-        errors.push(format!("blok {index}: tabel punya {} baris, batasnya {MAX_TABLE_ROWS}", table.rows.len()));
+        errors.push(format!(
+            "blok {index}: tabel punya {} baris, batasnya {MAX_TABLE_ROWS}",
+            table.rows.len()
+        ));
     }
     let cols = table.rows[0].len();
     if cols == 0 || cols > MAX_TABLE_COLS {
@@ -176,11 +179,7 @@ fn validate_runs(runs: &[Run], location: &str, errors: &mut Vec<String>) {
         if run.text.chars().any(|c| c == '\n' || c == '\r') {
             errors.push(format!("{location}: run mengandung baris baru"));
         }
-        if run
-            .text
-            .chars()
-            .any(|c| c.is_control() && c != '\t')
-        {
+        if run.text.chars().any(|c| c.is_control() && c != '\t') {
             errors.push(format!("{location}: run mengandung karakter kontrol"));
         }
     }

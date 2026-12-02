@@ -18,10 +18,7 @@ pub enum Op {
     /// Menghapus blok pada `index`.
     RemoveBlock { index: usize },
     /// Mengubah gaya paragraf pada `index`.
-    SetStyle {
-        index: usize,
-        style: ParagraphStyle,
-    },
+    SetStyle { index: usize, style: ParagraphStyle },
     /// Mengganti isi paragraf pada `index`.
     SetRuns { index: usize, runs: Vec<Run> },
     /// Mengganti isi sel (`row`, `col`) pada tabel di `index`.
@@ -86,7 +83,10 @@ fn apply_unchecked(doc: &mut Document, op: &Op) -> Result<Op, EditError> {
     match op {
         Op::InsertBlock { index, block } => {
             if *index > len {
-                return Err(EditError::IndexOutOfRange { index: *index, max: len });
+                return Err(EditError::IndexOutOfRange {
+                    index: *index,
+                    max: len,
+                });
             }
             doc.blocks.insert(*index, block.clone());
             Ok(Op::RemoveBlock { index: *index })
@@ -153,7 +153,12 @@ fn paragraph_mut(doc: &mut Document, index: usize) -> Result<&mut Paragraph, Edi
     }
 }
 
-fn cell_mut(doc: &mut Document, index: usize, row: usize, col: usize) -> Result<&mut Cell, EditError> {
+fn cell_mut(
+    doc: &mut Document,
+    index: usize,
+    row: usize,
+    col: usize,
+) -> Result<&mut Cell, EditError> {
     let len = doc.blocks.len();
     let table: &mut Table = match doc.blocks.get_mut(index) {
         Some(Block::Table(table)) => table,
@@ -402,7 +407,9 @@ fn parse_block(value: &Value) -> Result<Block, EditError> {
                 .collect::<Result<Vec<Vec<Cell>>, EditError>>()?;
             Ok(Block::Table(Table { rows }))
         }
-        _ => Err(EditError::BadOp("blok: type harus paragraph atau table".into())),
+        _ => Err(EditError::BadOp(
+            "blok: type harus paragraph atau table".into(),
+        )),
     }
 }
 

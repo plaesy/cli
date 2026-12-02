@@ -174,16 +174,8 @@ fn place_frame(node: &Value, x: f64, y: f64, ctx: &mut Ctx) -> (f64, f64) {
         extent_h = extent_h.max(cy - y + ch);
     }
 
-    let w = number(node.get("width")).unwrap_or(if auto {
-        extent_w + padding
-    } else {
-        extent_w
-    });
-    let h = number(node.get("height")).unwrap_or(if auto {
-        extent_h + padding
-    } else {
-        extent_h
-    });
+    let w = number(node.get("width")).unwrap_or(if auto { extent_w + padding } else { extent_w });
+    let h = number(node.get("height")).unwrap_or(if auto { extent_h + padding } else { extent_h });
     let fill = color(ctx, style(node, "fill"));
     let radius = dimension(ctx, style(node, "radius")).unwrap_or(0.0);
     ctx.out[slot] = rect_svg(x, y, w, h, fill.as_deref(), radius);
@@ -199,7 +191,8 @@ fn place_text(node: &Value, x: f64, y: f64, ctx: &mut Ctx) -> (f64, f64) {
         .and_then(parse_px)
         .unwrap_or(16.0);
     let fill = color(ctx, style(node, "text_color")).unwrap_or_else(|| "#000000".to_string());
-    let w = number(node.get("width")).unwrap_or(text.chars().count() as f64 * size * CHAR_WIDTH_RATIO);
+    let w =
+        number(node.get("width")).unwrap_or(text.chars().count() as f64 * size * CHAR_WIDTH_RATIO);
     let h = size * LINE_HEIGHT_RATIO;
     ctx.out.push(format!(
         "<text x=\"{x:.2}\" y=\"{:.2}\" font-size=\"{size:.2}\" fill=\"{}\">{}</text>\n",

@@ -43,7 +43,10 @@ fn ragged_table_and_newline_in_run_are_rejected() {
     let doc = Document {
         blocks: vec![
             Block::Table(Table {
-                rows: vec![vec![Cell::default()], vec![Cell::default(), Cell::default()]],
+                rows: vec![
+                    vec![Cell::default()],
+                    vec![Cell::default(), Cell::default()],
+                ],
             }),
             Block::Paragraph(Paragraph {
                 style: ParagraphStyle::Normal,
@@ -53,7 +56,10 @@ fn ragged_table_and_newline_in_run_are_rejected() {
     };
     let errors = validate(&doc);
     assert!(errors.iter().any(|e| e.contains("baris 1")), "{errors:?}");
-    assert!(errors.iter().any(|e| e.contains("baris baru")), "{errors:?}");
+    assert!(
+        errors.iter().any(|e| e.contains("baris baru")),
+        "{errors:?}"
+    );
 }
 
 #[test]

@@ -557,15 +557,16 @@ fn insert_node(doc: &mut Value, owner: &str, index: usize, node: Value) -> Resul
 /// Melepas node `id` dari daftarnya. Mengembalikan induk, indeks lama, dan node.
 fn take_node(doc: &mut Value, id: &str) -> Result<(String, usize, Value), EditError> {
     let mut found: Option<(String, usize, Value)> = None;
-    visit_lists(doc, &mut |owner: &str, list: &mut Vec<Value>| {
-        match list.iter().position(|node| str_of(node, "id") == Some(id)) {
-            Some(position) => {
-                let node = list.remove(position);
-                found = Some((owner.to_string(), position, node));
-                true
-            }
-            None => false,
+    visit_lists(doc, &mut |owner: &str, list: &mut Vec<Value>| match list
+        .iter()
+        .position(|node| str_of(node, "id") == Some(id))
+    {
+        Some(position) => {
+            let node = list.remove(position);
+            found = Some((owner.to_string(), position, node));
+            true
         }
+        None => false,
     });
     found.ok_or_else(|| EditError::NotFound(id.to_string()))
 }

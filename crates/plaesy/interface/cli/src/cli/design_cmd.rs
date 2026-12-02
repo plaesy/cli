@@ -99,7 +99,11 @@ pub fn run(args: &Args) -> CliResult {
             let mut text = serde_json::to_string_pretty(history.doc())?;
             text.push('\n');
             write_atomic(target, &text)?;
-            eprintln!("{} perintah diterapkan, disimpan ke {}", ops.len(), target.display());
+            eprintln!(
+                "{} perintah diterapkan, disimpan ke {}",
+                ops.len(),
+                target.display()
+            );
             Ok(())
         }
     }

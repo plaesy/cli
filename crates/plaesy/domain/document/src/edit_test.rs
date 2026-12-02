@@ -101,7 +101,9 @@ fn wrong_block_kinds_and_bounds_are_rejected_without_change() {
     assert!(matches!(
         history.apply(&Op::InsertBlock {
             index: 9,
-            block: Block::Table(Table { rows: vec![vec![Cell::default()]] })
+            block: Block::Table(Table {
+                rows: vec![vec![Cell::default()]]
+            })
         }),
         Err(EditError::IndexOutOfRange { index: 9, .. })
     ));
@@ -135,8 +137,5 @@ fn parse_ops_reads_json_forms() {
         parse_ops(&serde_json::json!([{ "op": "gambar" }])),
         Err(EditError::Unknown(_))
     ));
-    assert!(matches!(
-        parse_style("heading:0"),
-        Err(EditError::BadOp(_))
-    ));
+    assert!(matches!(parse_style("heading:0"), Err(EditError::BadOp(_))));
 }

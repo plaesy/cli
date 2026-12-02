@@ -20,7 +20,6 @@ use axum::{
     body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderValue, Method, StatusCode},
-
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},

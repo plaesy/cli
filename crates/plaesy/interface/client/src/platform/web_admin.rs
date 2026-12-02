@@ -54,10 +54,7 @@ async fn read_session() -> Session {
 }
 
 /// Loads the organizations this account can see. Reads need only the session cookie.
-fn load_orgs(
-    mut orgs: Signal<Option<Vec<OrgSummary>>>,
-    mut load: Signal<FormStatus>,
-) {
+fn load_orgs(mut orgs: Signal<Option<Vec<OrgSummary>>>, mut load: Signal<FormStatus>) {
     load.write().start();
     spawn(async move {
         let outcome = match bff_get(tenancy_list_orgs_path()).await {

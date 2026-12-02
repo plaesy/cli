@@ -11,8 +11,8 @@ fn fixture_dir() -> PathBuf {
 }
 
 fn load(path: &Path) -> Value {
-    let text = std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("baca {}: {e}", path.display()));
+    let text =
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("baca {}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("json {}: {e}", path.display()))
 }
 
@@ -44,10 +44,15 @@ fn every_fixture_renders_deterministically() {
     assert_eq!(files.len(), 7, "tujuh fixture diharapkan");
     for file in files {
         let doc = load(&file);
-        let first = render_svg(&doc, None)
-            .unwrap_or_else(|e| panic!("render {}: {e}", file.display()));
+        let first =
+            render_svg(&doc, None).unwrap_or_else(|e| panic!("render {}: {e}", file.display()));
         let second = render_svg(&doc, None).expect("render kedua");
-        assert_eq!(first, second, "render harus deterministik: {}", file.display());
+        assert_eq!(
+            first,
+            second,
+            "render harus deterministik: {}",
+            file.display()
+        );
         assert!(first.svg.starts_with("<svg "), "{}", file.display());
         assert!(first.svg.ends_with("</svg>\n"), "{}", file.display());
         assert!(first.svg.contains("<rect") || first.svg.contains("<text"));

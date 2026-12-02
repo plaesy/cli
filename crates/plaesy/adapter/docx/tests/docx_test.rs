@@ -19,8 +19,10 @@ fn pack(dir: &Path) -> Vec<u8> {
     files.sort();
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, path) in files {
-        zip.start_file(name, SimpleFileOptions::default()).expect("start");
-        zip.write_all(&std::fs::read(path).expect("baca")).expect("tulis");
+        zip.start_file(name, SimpleFileOptions::default())
+            .expect("start");
+        zip.write_all(&std::fs::read(path).expect("baca"))
+            .expect("tulis");
     }
     zip.finish().expect("finish").into_inner()
 }
@@ -31,7 +33,11 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
         if path.is_dir() {
             collect(root, &path, out);
         } else {
-            let name = path.strip_prefix(root).expect("prefix").to_string_lossy().replace('\\', "/");
+            let name = path
+                .strip_prefix(root)
+                .expect("prefix")
+                .to_string_lossy()
+                .replace('\\', "/");
             if name != "expected.json" && name != "README.md" {
                 out.push((name, path));
             }
@@ -50,7 +56,8 @@ fn package_with_body(body: &str) -> Vec<u8> {
 fn zip_parts(parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in parts {
-        zip.start_file(*name, SimpleFileOptions::default()).expect("start");
+        zip.start_file(*name, SimpleFileOptions::default())
+            .expect("start");
         zip.write_all(bytes).expect("tulis");
     }
     zip.finish().expect("finish").into_inner()
@@ -97,7 +104,12 @@ fn corpus_round_trip_keeps_the_model_and_writes_no_losses() {
         let bytes = write(&first.document).expect("ekspor");
         let second = read(&bytes).expect("impor ulang");
         assert_eq!(second.document, first.document, "{}", dir.display());
-        assert!(second.losses.is_empty(), "{}: {:?}", dir.display(), second.losses);
+        assert!(
+            second.losses.is_empty(),
+            "{}: {:?}",
+            dir.display(),
+            second.losses
+        );
     }
 }
 
@@ -110,7 +122,10 @@ fn export_is_deterministic() {
 
 #[test]
 fn bytes_that_are_not_zip_are_rejected() {
-    assert!(matches!(read(b"bukan zip sama sekali"), Err(DocxError::NotZip(_))));
+    assert!(matches!(
+        read(b"bukan zip sama sekali"),
+        Err(DocxError::NotZip(_))
+    ));
 }
 
 #[test]

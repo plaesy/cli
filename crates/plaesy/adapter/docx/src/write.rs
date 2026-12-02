@@ -39,9 +39,8 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
             Block::Table(table) => write_table(table, &mut body),
         }
     }
-    let document = format!(
-        "{XML_DECL}<w:document xmlns:w=\"{W_NS}\"><w:body>{body}</w:body></w:document>"
-    );
+    let document =
+        format!("{XML_DECL}<w:document xmlns:w=\"{W_NS}\"><w:body>{body}</w:body></w:document>");
     package(&[
         ("[Content_Types].xml", CONTENT_TYPES.to_string()),
         ("_rels/.rels", ROOT_RELS.to_string()),
