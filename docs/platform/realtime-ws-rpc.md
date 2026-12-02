@@ -1,6 +1,16 @@
 # Realtime WebSocket (JSON-RPC 2.0) prototype
 
-Status: prototype. Implemented in `crates/plaesy/interface/http/src/ws.rs` (protocol) and `ws/log.rs` (per-thread event log), mounted as `ws_router` at `GET /v1/ws`. It is not merged into the `plaesy server` router yet. The chat method is a dummy echo that never calls a model. All state is in memory.
+Status: prototype. Implemented in `crates/plaesy/interface/http/src/ws.rs` (protocol) and `ws/log.rs` (per-thread event log), mounted as `ws_router` at `GET /v1/ws` by `plaesy server`. The chat method is a dummy echo that never calls a model. All state is in memory.
+
+## Enabling it in `plaesy server`
+
+The WebSocket endpoint and the REST routes in [REST `/v1`](#rest-v1) are mounted only when both OIDC settings are present:
+
+- `PLAESY_OIDC_ISSUER`: the issuer URL. Its discovery document and JWKS are fetched once at startup. `https://`, or `http://127.0.0.1` and `http://localhost` for local tests.
+- `PLAESY_OIDC_AUDIENCE`: the `aud` a token must carry.
+- `PLAESY_SERVER_CORS_ORIGINS`: the exact `Origin` values allowed to connect. An empty list rejects every WebSocket handshake with `403`.
+
+Without the OIDC settings, `/v1/ws` and the `/v1` routes below are not mounted and answer `404`. The server writes a warning to stderr that names the missing settings. `/v1/health` is always open.
 
 ## Handshake
 
@@ -153,6 +163,19 @@ The test `resume_after_disconnect_receives_rest_without_duplicates` in `ws_test.
 - Message size: exactly 64 KiB accepted, one byte more rejected.
 - `reconnect_delay`: growth, cap, and jitter range.
 
+## REST `/v1`
+
+These routes sit next to the WebSocket endpoint. Every one needs `Authorization: Bearer <access token>`, checked by the same verifier. A missing or invalid token gets `401` with `WWW-Authenticate: Bearer`. They are read-only (`GET`), allowed for the same exact origins through CORS, and time out after 30 seconds.
+
+| Route | Response |
+| --- | --- |
+| `GET /v1/status` | `{"ok":true,"version":"...","threads":<n>,"tasks":"ok"|"unavailable"}` |
+| `GET /v1/chat/threads` | `{"threads":[{"thread_id":"t1","latest_seq":2}]}`, sorted by id |
+| `GET /v1/chat/threads/{id}` | `{"thread_id","latest_seq","truncated","events":[{"seq","message"}]}`. `message` is the stored notification. `truncated` is `true` when older events have left the buffer. `404` for a thread that has never been used; reading does not create one. |
+| `GET /v1/tasks` | `{"tasks":[{"spec","status","name","title","phase"}]}`, all task folders of the vault. `503` when the vault cannot be read; the error text is not sent. |
+
+The vault is found from the working directory of `plaesy server` with the same rules as `plaesy tasks` (`plaesy-tasks::tasks::location::locate`). Start the server from the repository, or from a folder inside it.
+
 ## Not in the prototype
 
 - State is in memory only. A server restart loses the buffer and the idempotency records, and clients get `resync_required`.
@@ -160,7 +183,6 @@ The test `resume_after_disconnect_receives_rest_without_duplicates` in `ws_test.
 - No per-user authorization. The token's `sub` is verified but not used to scope threads.
 - No rate limiting and no idle timeout beyond the heartbeat.
 - The HTTP request timeout middleware is not applied to this route.
-- Not mounted in `plaesy server`.
 - The web client has a sans-IO protocol layer (`plaesy-interface-client`, `adapter/ws/rpc.rs`) and chat state (`features/chat/state.rs`), with a chat screen in `platform/web_chat.rs` (example `chat`, `PLAESY_CHAT_WS_URL` at build time). Browsers cannot set the `Authorization` header on a WebSocket handshake, and this endpoint requires a bearer token, so the browser connection is refused (401). The screen shows that state. Until the endpoint accepts browser authentication (for example a same-origin backend-for-frontend session), the web client cannot reach it.
-- `session.resync_required` needs a full-state read through REST. No REST route for thread state exists, so the client reports that the reload is unavailable.
+- `session.resync_required` needs a full-state read through REST: use `GET /v1/chat/threads/{id}` (see below).
 - Memory per thread is not reclaimed. Threads are never removed.
