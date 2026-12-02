@@ -34,6 +34,8 @@ plaesy-adapter-portfolio = { path = "../../adapter/portfolio" }
 plaesy-domain-portfolio = { path = "../../domain/portfolio" }
 plaesy-domain-presentation = { path = "../../domain/presentation" }
 plaesy-adapter-relay = { path = "../../adapter/relay" }
+plaesy-adapter-work-management = { path = "../../adapter/work-management" }
+plaesy-adapter-http-client = { path = "../../adapter/http-client" }
 plaesy-analysis = { path = "../../support/analysis" }
 plaesy-common = { path = "../../support/common" }
 plaesy-designlint = { path = "../../support/designlint" }
