@@ -294,6 +294,84 @@ fn gap_bug_automation_003() {
     );
 }
 
+#[test]
+fn gap_ftr_automation_001() {
+    // FTR-AUTOMATION-001: an automation can be changed without deleting its run history.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    let created = make_interval(&dir, "inbox-check");
+    pass(&dir, at(10, 0));
+    let runs = runs_for(&dir, "inbox-check");
+    let history_before = fs::read(&runs).expect("run history");
+
+    let changed = edit(
+        &dir,
+        "inbox-check",
+        AutomationEdit {
+            prompt: Some("check the inbox and the queue"),
+            ..Default::default()
+        },
+    )
+    .expect("edit the prompt");
+    assert_eq!(changed.prompt, "check the inbox and the queue");
+    assert_eq!(changed.created_at, created.created_at);
+    assert_eq!(changed.last_run, Some(at(10, 0)), "the last run is kept");
+    assert!(changed.enabled);
+    assert_eq!(load(&dir, "inbox-check").expect("load"), changed);
+    assert_eq!(
+        fs::read(&runs).expect("run history"),
+        history_before,
+        "the run history is unchanged"
+    );
+
+    // A new cron replaces the interval, and the old interval is removed.
+    let rescheduled = edit(
+        &dir,
+        "inbox-check",
+        AutomationEdit {
+            cron: Some("0 9 * * 1-5"),
+            ..Default::default()
+        },
+    )
+    .expect("edit the schedule");
+    assert_eq!(rescheduled.cron.as_deref(), Some("0 9 * * 1-5"));
+    assert_eq!(rescheduled.every, None);
+    assert_eq!(
+        fs::read(&runs).expect("run history"),
+        history_before,
+        "a schedule edit keeps the run history too"
+    );
+
+    // Refused edits leave the definition file byte-for-byte as it was.
+    let definition = dir.join("inbox-check.json");
+    let definition_before = fs::read(&definition).expect("definition");
+    let bad_cron = AutomationEdit {
+        cron: Some("not a cron"),
+        ..Default::default()
+    };
+    assert!(edit(&dir, "inbox-check", bad_cron).is_err());
+    let two_schedules = AutomationEdit {
+        cron: Some("0 9 * * 1-5"),
+        every: Some("30m"),
+        ..Default::default()
+    };
+    assert!(edit(&dir, "inbox-check", two_schedules).is_err());
+    assert!(edit(&dir, "inbox-check", AutomationEdit::default()).is_err());
+    assert_eq!(
+        fs::read(&definition).expect("definition"),
+        definition_before,
+        "a refused edit changes nothing"
+    );
+    let any_change = AutomationEdit {
+        prompt: Some("x"),
+        ..Default::default()
+    };
+    assert!(
+        edit(&dir, "missing", any_change).is_err(),
+        "an unknown name is refused"
+    );
+}
+
 /// Every file in the store with its bytes, so a test can show that a command left no trace.
 fn store_snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let Ok(entries) = fs::read_dir(dir) else {

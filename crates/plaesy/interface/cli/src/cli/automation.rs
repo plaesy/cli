@@ -63,6 +63,29 @@ pub enum Action {
         #[arg(long, default_value = ".")]
         path: PathBuf,
     },
+    /// Change an automation's prompt, agent, role, or schedule. Its run history is kept.
+    Edit {
+        /// Automation to change
+        name: String,
+        /// New prompt (at most 4096 bytes)
+        #[arg(long)]
+        prompt: Option<String>,
+        /// New agent that runs the prompt
+        #[arg(long)]
+        agent: Option<String>,
+        /// New role the agent acts as
+        #[arg(long)]
+        role: Option<String>,
+        /// New five-field cron expression, evaluated in UTC; replaces the current schedule
+        #[arg(long, conflicts_with = "every")]
+        cron: Option<String>,
+        /// New interval such as 30m, 6h or 1d; replaces the current schedule
+        #[arg(long)]
+        every: Option<String>,
+        /// Project root containing `.plaesy/`
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
     /// List automations with their schedule and state
     Ls {
         #[arg(long, default_value = ".")]
@@ -296,6 +319,62 @@ pub fn list(dir: &Path) -> Result<Vec<Automation>, String> {
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
+}
+
+/// Fields an edit changes. `None` keeps the current value.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AutomationEdit<'a> {
+    pub prompt: Option<&'a str>,
+    pub agent: Option<&'a str>,
+    pub role: Option<&'a str>,
+    pub cron: Option<&'a str>,
+    pub every: Option<&'a str>,
+}
+
+/// Change an automation's definition. `created_at`, `enabled`, `last_run`, and the run history
+/// are kept. A new schedule is checked as `create` checks it, and replaces the old schedule.
+///
+/// # Errors
+///
+/// - a message when no field is given, a new value is invalid, or the definition cannot be loaded or saved
+pub fn edit(dir: &Path, name: &str, change: AutomationEdit) -> Result<Automation, String> {
+    let AutomationEdit {
+        prompt,
+        agent,
+        role,
+        cron,
+        every,
+    } = change;
+    if prompt.is_none() && agent.is_none() && role.is_none() && cron.is_none() && every.is_none() {
+        return Err(
+            "give at least one field to change: --prompt, --agent, --role, --cron or --every"
+                .into(),
+        );
+    }
+    let mut next = load(dir, name)?;
+    if let Some(prompt) = prompt {
+        validate_prompt(prompt)?;
+        next.prompt = prompt.to_owned();
+    }
+    if let Some(agent) = agent {
+        if agent.trim().is_empty() {
+            return Err("agent must not be empty".into());
+        }
+        next.agent = agent.to_owned();
+    }
+    if let Some(role) = role {
+        if role.trim().is_empty() {
+            return Err("role must not be empty".into());
+        }
+        next.role = role.to_owned();
+    }
+    if cron.is_some() || every.is_some() {
+        validate_schedule(cron, every)?;
+        next.cron = cron.map(str::to_owned);
+        next.every = every.map(str::to_owned);
+    }
+    save(dir, &next)?;
+    Ok(next)
 }
 
 /// Pause or resume an automation.
@@ -661,6 +740,25 @@ pub fn run(args: &Args) -> CliResult {
                 let state = if a.enabled { "enabled" } else { "paused" };
                 println!("{}\t{}\t{}\t{}", a.name, state, schedule_text(&a), a.agent);
             }
+        }
+        Action::Edit {
+            name,
+            prompt,
+            agent,
+            role,
+            cron,
+            every,
+            path,
+        } => {
+            let change = AutomationEdit {
+                prompt: prompt.as_deref(),
+                agent: agent.as_deref(),
+                role: role.as_deref(),
+                cron: cron.as_deref(),
+                every: every.as_deref(),
+            };
+            let updated = edit(&store_dir(path), name, change)?;
+            println!("updated {} ({})", updated.name, schedule_text(&updated));
         }
         Action::Pause { name, path } => {
             set_enabled(&store_dir(path), name, false)?;
