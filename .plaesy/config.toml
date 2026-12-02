@@ -1,0 +1,2 @@
+# Kunci proyek untuk lokasi .plaesy di vault (tanpa secret).
+PLAESY_PROJECT_KEY = "plaesy-cli"
