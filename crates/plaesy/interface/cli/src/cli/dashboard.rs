@@ -167,6 +167,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 th.num, td.num { text-align: right; }
 tfoot td { font-weight: 600; }
+.table-wrap { overflow-x: auto; }
 ";
 
 /// Renders the page. The result is a complete HTML document with inline styles only.
@@ -215,7 +216,7 @@ pub fn render_html(snapshot: &Snapshot) -> String {
 
 fn render_usage(out: &mut String, summary: &UsageSummary) {
     out.push_str(
-        "<table>\n<thead><tr><th>Provider</th><th class=\"num\">Calls</th>\
+        "<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Provider</th><th class=\"num\">Calls</th>\
 <th class=\"num\">Input tokens</th><th class=\"num\">Output tokens</th>\
 <th class=\"num\">Calls without token counts</th><th class=\"num\">Wall time (ms)</th></tr></thead>\n<tbody>\n",
     );
@@ -224,7 +225,7 @@ fn render_usage(out: &mut String, summary: &UsageSummary) {
     }
     out.push_str("</tbody>\n<tfoot>\n");
     push_usage_row(out, "Total", &summary.total);
-    out.push_str("</tfoot>\n</table>\n");
+    out.push_str("</tfoot>\n</table>\n</div>\n");
 }
 
 fn push_usage_row(out: &mut String, label: &str, t: &Totals) {
@@ -242,7 +243,24 @@ fn write_dashboard(path: &Path, html: &str) -> Result<(), DashboardError> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(wrap)?;
     }
-    fs::write(path, html).map_err(wrap)
+    // Stage the whole page beside the target, then rename it over the target. A failed write
+    // leaves the previous page in place, and the target is never a partly written page.
+    let staged = staged_path(path);
+    if let Err(source) = fs::write(&staged, html) {
+        let _ = fs::remove_file(&staged);
+        return Err(wrap(source));
+    }
+    fs::rename(&staged, path).map_err(|source| {
+        let _ = fs::remove_file(&staged);
+        wrap(source)
+    })
+}
+
+/// Staging file for `path`: the same folder, with `.tmp` added to the file name.
+fn staged_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
 }
 
 #[cfg(test)]

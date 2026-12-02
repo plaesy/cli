@@ -33,9 +33,14 @@ pub enum TasksCommand {
     /// Update an issue's metadata without changing its stable task ID
     UpdateIssue(super::tasks_issue::UpdateArgs),
     /// Add a comment to a task; @name mentions are stored with it
-    Comment { task: String, text: String },
+    Comment {
+        #[arg(value_name = "task")]
+        task: String,
+        text: String,
+    },
     /// List a task's comments, or remove one with --delete <id>
     Comments {
+        #[arg(value_name = "task")]
         task: String,
         /// ID of the comment to remove
         #[arg(long)]
@@ -61,33 +66,50 @@ pub enum TasksCommand {
     /// Pop the next task from backlog into todo
     Next,
     /// Move a task from todo to doing
-    Start { task: String },
+    Start {
+        #[arg(value_name = "task")]
+        task: String,
+    },
     /// Move a task from review to done (reviewer decision)
-    Complete { task: String },
+    Complete {
+        #[arg(value_name = "task")]
+        task: String,
+    },
     /// Move a task from doing to blocked, recording a reason
     Block {
+        #[arg(value_name = "task")]
         task: String,
         reason: Option<String>,
     },
     /// Move a task from blocked back to todo
-    Unblock { task: String },
-    /// Move a task file between status directories (including archive; does not delete it)
+    Unblock {
+        #[arg(value_name = "task")]
+        task: String,
+    },
+    /// Move a task folder between status directories (including archive; does not delete it)
     Move {
+        #[arg(value_name = "task")]
         task: String,
         from_status: String,
         to_status: String,
     },
     /// Show a task's raw content
     Show {
+        #[arg(value_name = "task")]
         task: String,
         status: Option<String>,
     },
     /// Report missing paths and links in the spec.md and plan.md of the task's topic
-    Check { task: String },
+    Check {
+        #[arg(value_name = "task")]
+        task: String,
+    },
     /// Hand todo tasks of the current spec to a delegate provider or chain
     Run(super::tasks_run::Args),
     /// Run each task's checklist and record the results; passing tasks move to review
     Validate(super::tasks_validate::Args),
+    /// Set each task's frontmatter status from the status folder that holds it
+    Repair,
 }
 
 /// The tasks folder of the project above the working directory (see `tasks_location`).
@@ -333,7 +355,9 @@ pub fn run(args: &Args) -> CliResult {
             if unverified {
                 println!("[!] Manual completion only; checklist and goal were not verified.");
             } else {
-                println!("[!] Reviewer decision recorded by this command; the checklist was verified by `validate`.");
+                println!(
+                    "[!] Reviewer decision recorded by this command; the checklist was verified by `validate`."
+                );
             }
             Ok(())
         }
@@ -388,6 +412,17 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Run(run_args) => super::tasks_run::run(run_args, &spec),
         TasksCommand::Validate(validate_args) => {
             super::tasks_validate::run(validate_args, &args.spec)
+        }
+        TasksCommand::Repair => {
+            let loc = super::common::tasks_location()?;
+            let repaired = tasks::repair_statuses(&loc.tasks_dir)?;
+            if repaired.is_empty() {
+                println!("[OK] every frontmatter status matches its folder");
+            }
+            for name in &repaired {
+                println!("  [fixed] {name}: frontmatter status set from its folder");
+            }
+            Ok(())
         }
     }
 }

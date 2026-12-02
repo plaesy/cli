@@ -1,6 +1,8 @@
 # Realtime WebSocket (JSON-RPC 2.0) prototype
 
-Status: prototype. Implemented in `crates/plaesy/interface/http/src/ws.rs` (protocol) and `ws/log.rs` (per-thread event log), mounted as `ws_router` at `GET /v1/ws`. It is not merged into the `plaesy server` router yet. The chat method is a dummy echo that never calls a model. All state is in memory.
+Status: prototype. Implemented in `crates/plaesy/interface/http/src/ws.rs` (protocol) and `ws/log.rs` (per-thread event log), mounted as `ws_router` at `GET /v1/ws`. `plaesy server` mounts it on loopback binds. The chat method is a dummy echo that never calls a model. All state is in memory.
+
+**Local mode.** Without tenancy (`PLAESY_TENANCY_DB` unset), the server uses `WsApp::local`: the handshake does not check the bearer token, because a browser cannot send an `Authorization` header on a WebSocket. The origin check still applies, and the allowlist is `http://127.0.0.1:<port>`, `http://localhost:<port>`, and `cors_origins`. Local mode runs only on a loopback bind. With tenancy, the bearer token is still required, so a browser cannot connect to that server yet.
 
 ## Handshake
 
@@ -8,7 +10,7 @@ Status: prototype. Implemented in `crates/plaesy/interface/http/src/ws.rs` (prot
 
 | Check | Rule | On failure |
 | --- | --- | --- |
-| `Authorization` | `Bearer <access token>`, a JWT verified by the same `auth::Verifier` as the tenancy routes (OIDC, RS256/ES256, `iss`/`aud`/`exp`/`sub`) | `401` with `WWW-Authenticate: Bearer` |
+| `Authorization` | `Bearer <access token>`, a JWT verified by the same `auth::Verifier` as the tenancy routes (OIDC, RS256/ES256, `iss`/`aud`/`exp`/`sub`). Skipped in local mode (see above). | `401` with `WWW-Authenticate: Bearer` |
 | `Origin` | Must be present and exactly equal to one entry of the configured allowlist | `403` |
 
 A missing `Origin` is rejected, so native clients must send an allowlisted `Origin` too. Browsers always send `Origin`, which is what the check defends against (cross-site WebSocket hijacking).

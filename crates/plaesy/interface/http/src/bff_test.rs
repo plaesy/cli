@@ -1253,6 +1253,19 @@ fn proxy_allowlist_matches_only_the_declared_method_and_shape() {
     assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/../members").is_none());
     assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs//members").is_none());
     assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/a b/members").is_none());
+    // Admin web role dan penugasan workspace: PUT hanya pada bentuk path yang dideklarasikan.
+    assert_eq!(
+        proxied_api_path(&Method::PUT, "v1/tenancy/workspaces/ws-a/roles/editor"),
+        Some("/v1/tenancy/workspaces/ws-a/roles/editor".to_owned())
+    );
+    assert_eq!(
+        proxied_api_path(&Method::PUT, "v1/tenancy/workspaces/ws-a/members/u-a"),
+        Some("/v1/tenancy/workspaces/ws-a/members/u-a".to_owned())
+    );
+    assert!(proxied_api_path(&Method::PUT, "v1/tenancy/workspaces/ws-a/roles").is_none());
+    assert!(proxied_api_path(&Method::PUT, "v1/tenancy/orgs/org-a/members/u-a").is_none());
+    assert!(proxied_api_path(&Method::DELETE, "v1/tenancy/workspaces/ws-a/roles/editor").is_none());
+    assert!(proxied_api_path(&Method::PUT, "v1/tenancy/bootstrap/x").is_none());
 }
 
 #[test]
