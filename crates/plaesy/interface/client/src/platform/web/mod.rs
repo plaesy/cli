@@ -6,6 +6,8 @@
 //! atau fallback ke MemoryStore.
 
 use crate::adapter::http::document_path;
+#[cfg(feature = "web")]
+use crate::adapter::http::web::{configured_api_base_url, validate_document};
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
 use crate::features::flow::layout::{layout, Position};
@@ -283,14 +285,30 @@ impl Editor {
         self.viewport.write().zoom_at(0.0, 0.0, factor);
     }
 
-    fn check(mut self) {
-        let issues = validate(&(self.modules)());
-        let message = if issues.is_empty() {
+    #[cfg(feature = "web")]
+    fn check_with_server(mut self) {
+        let local_issues = validate(&(self.modules)());
+        let local_message = if local_issues.is_empty() {
             "Validasi lolos: tidak ada masalah lokal"
         } else {
             "Validasi menemukan masalah, lihat panel Masalah"
         };
-        self.status.set(message.to_owned());
+        self.status.set(local_message.to_owned());
+        let Some(base_url) = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL")) else {
+            return;
+        };
+        let document = patch_document(&(self.original)(), &(self.modules)());
+        let mut status = self.status;
+        spawn(async move {
+            if let Ok(report) = validate_document(&base_url, &document).await {
+                let message = if report.valid {
+                    "Validasi server lolos"
+                } else {
+                    "Validasi server menemukan masalah"
+                };
+                status.set(message.to_owned());
+            }
+        });
     }
 
     fn save(mut self, store: &MemoryStore, flow_id: &str) {
@@ -397,7 +415,20 @@ fn FlowWorkspace(
                     }
                     button { class: "button button-save", onclick: move |_| editor.undo_step(), "Undo" }
                     button { class: "button button-save", onclick: move |_| editor.redo_step(), "Redo" }
-                    button { class: "button button-validate", onclick: move |_| editor.check(), "Validate" }
+                    button { class: "button button-validate", onclick: move |_| {
+                        #[cfg(feature = "web")]
+                        editor.check_with_server();
+                        #[cfg(not(feature = "web"))]
+                        {
+                            let issues = validate(&(editor.modules)());
+                            let message = if issues.is_empty() {
+                                "Validasi lolos: tidak ada masalah lokal"
+                            } else {
+                                "Validasi menemukan masalah, lihat panel Masalah"
+                            };
+                            editor.status.set(message.to_owned());
+                        }
+                    }, "Validate" }
                     button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "Save draft" }
                 }
             }

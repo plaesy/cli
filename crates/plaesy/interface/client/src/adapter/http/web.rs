@@ -112,6 +112,45 @@ pub fn decode_validation_report(value: &Value) -> Result<ValidationReport, Fetch
     Ok(ValidationReport { valid, errors })
 }
 
+/// Resolve an optional build-time API base URL, accepting HTTP(S) only.
+pub fn configured_api_base_url(value: Option<&str>) -> Option<String> {
+    let value = value?.trim().trim_end_matches('/');
+    let parsed = url::Url::parse(value).ok()?;
+    let host = parsed.host()?;
+    let valid_host = match host {
+        url::Host::Ipv4(_) | url::Host::Ipv6(_) => true,
+        url::Host::Domain(domain) => valid_http_host(domain),
+    };
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !valid_host
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || !matches!(parsed.path(), "" | "/")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || value.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(parsed.origin().ascii_serialization())
+}
+
+fn valid_http_host(host: &str) -> bool {
+    if host.parse::<std::net::IpAddr>().is_ok() || host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
+}
+
 /// Memakai hasil server jika body sesuai kontrak; selain itu panggil fallback lokal.
 pub fn decode_or_fallback(
     response: Result<Value, FetchError>,

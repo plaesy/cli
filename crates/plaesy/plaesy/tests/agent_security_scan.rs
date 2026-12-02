@@ -245,6 +245,46 @@ fn ecc_private_key_detected_as_sec002() {
 }
 
 #[test]
+fn wildcard_tool_permission_is_reported() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::create_dir(root.path().join(".claude")).expect("create settings directory");
+    fs::write(
+        root.path().join(".claude/settings.json"),
+        r#"{
+  "permissions": { "allow": ["Bash(*)"] }
+}"#,
+    )
+    .expect("write broad permission config");
+    let findings = security::scan(root.path()).expect("scan permissions");
+    assert!(findings.iter().any(|finding| finding.rule_id == "PERM001"));
+}
+
+#[test]
+fn multiline_mcp_endpoint_is_reported_for_consent_and_plaintext() {
+    use plaesy_interface_cli::cli::security;
+
+    let root = tempdir().expect("temporary project");
+    fs::write(
+        root.path().join(".mcp.json"),
+        r#"{
+  "mcpServers": {
+    "remote": {
+      "url":
+        "http://tools.example.test/mcp"
+    }
+  }
+}
+"#,
+    )
+    .expect("write multiline MCP config");
+    let findings = security::scan(root.path()).expect("scan MCP endpoint");
+    assert!(findings.iter().any(|finding| finding.rule_id == "MCP002"));
+    assert!(findings.iter().any(|finding| finding.rule_id == "MCP003"));
+}
+
+#[test]
 fn remote_mcp_endpoint_is_flagged_without_network_access() {
     use plaesy_interface_cli::cli::security;
 
