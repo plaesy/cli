@@ -6,7 +6,7 @@ use crate::adapter::http::web::{
     tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
     OrgSummary,
 };
-use crate::features::admin::{api_missing_notice, ORGS_NOT_LOADED};
+use crate::features::admin::{action_block_reason, api_missing_notice, ORGS_NOT_LOADED};
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -358,6 +358,9 @@ fn AdminApp() -> Element {
                 }
                 section { class: "admin-actions", h2 { "Organizations" }
                     p { "Lists only the organizations this account may see, from the server. Without a signed-in session nothing is loaded." }
+                    if let Some(reason) = action_block_reason(auth_ready, api.is_some()) {
+                        p { class: "action-reason", {reason} }
+                    }
                     button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
                         let Some(config) = api else { orgs_error.set(Some("Admin API URL is not configured.".into())); return; };
                         busy.set(true); orgs_error.set(None);
@@ -430,6 +433,9 @@ fn AdminApp() -> Element {
                 }
                 section { class: "admin-actions", h2 { "Tenant administration" }
                     p { "Creates and role changes use existing authorization-checked API routes. OIDC session establishment remains unavailable; actions stay disabled until host integration supplies authenticated session." }
+                    if let Some(reason) = action_block_reason(auth_ready, api.is_some()) {
+                        p { class: "action-reason", {reason} }
+                    }
                     div { class: "admin-form",
                         h3 { "Create organization" }
                         label { "Organization ID", input { value: "{org_id}", oninput: move |event| org_id.set(event.value()) } }
