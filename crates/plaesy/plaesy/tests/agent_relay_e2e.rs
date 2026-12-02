@@ -112,6 +112,8 @@ fn token_file(dir: &Path) -> PathBuf {
 #[test]
 fn agent_relay_delivers_authenticated_messages_and_keeps_them_across_restart() {
     let repo = tempfile::tempdir().unwrap();
+    // The server keeps its relay database under `<repo>/.plaesy`, which must already exist.
+    std::fs::create_dir(repo.path().join(".plaesy")).unwrap();
     let secrets = tempfile::tempdir().unwrap();
     let tokens_path = token_file(secrets.path());
     let issued = write_tokens(&tokens_path, &["alice", "bob", "mallory"]);

@@ -32,6 +32,12 @@ fn project_with_task(checklist: &str) -> TempDir {
     )
     .status
     .success());
+    // `create` lands in backlog; `start` takes a todo task, so move it there first.
+    assert!(
+        run(project.path(), &["tasks", "--spec", SPEC, "next"], None)
+            .status
+            .success()
+    );
     assert!(run(
         project.path(),
         &["tasks", "--spec", SPEC, "start", TASK],
