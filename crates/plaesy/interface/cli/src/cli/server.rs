@@ -19,9 +19,12 @@ use plaesy_interface_http::api::{api_router, ApiState, TaskSource, TaskSummary};
 use plaesy_interface_http::auth::{KeySource, Verifier};
 use plaesy_interface_http::bff::{
     authorization_code_form, basic_auth_value, load_settings, parse_discovery,
-    parse_token_response, BffConfig, BffSetup, BffState, SignInSettings, TokenEndpoint, TokenSet,
+    parse_token_response, ws_proxy_routes, BffConfig, BffSetup, BffState, SignInSettings,
+    TokenEndpoint, TokenSet,
 };
-use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
+use plaesy_interface_http::tenancy::{
+    tenancy_router_with, SharedTenancy, TenancyApp, TenancyStorage,
+};
 use plaesy_interface_http::ws::{ws_router, WsApp};
 use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
@@ -269,18 +272,37 @@ fn tls_paths() -> Option<(PathBuf, PathBuf)> {
 /// Menggabungkan router dokumen dengan router tenancy bila ada, lalu router realtime (WebSocket dan
 /// REST `/v1`) bila verifier token tersedia. Router realtime ditambahkan setelah layer dokumen, sehingga
 /// timeout dan batas body HTTP tidak berlaku untuk koneksi WebSocket.
+///
+/// Bila tenancy dan verifier keduanya ada, proxy `/bff/api/*` juga meneruskan ke REST `/v1` (chat dan
+/// task), dan `/bff/ws` meneruskan handshake WebSocket dengan bearer dari sesi.
 fn build_app(
     store: SharedStore,
     tenancy: Option<TenancyApp>,
     cors_origins: &[String],
     verifier: Option<Arc<Verifier>>,
 ) -> axum::Router {
-    let app = match tenancy {
-        Some(state) => router_with_cors(store, cors_origins).merge(tenancy_router(state)),
+    let realtime = verifier.map(|verifier| {
+        let ws = WsApp::new(verifier, cors_origins.to_vec());
+        let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
+        (ws, api_router(api, cors_origins))
+    });
+    let app = match tenancy.clone() {
+        Some(state) => {
+            let extra = realtime
+                .as_ref()
+                .map_or_else(axum::Router::new, |(_, api)| api.clone());
+            router_with_cors(store, cors_origins).merge(tenancy_router_with(state, extra))
+        }
         None => router_with_cors(store, cors_origins),
     };
-    match verifier {
-        Some(verifier) => app.merge(realtime_routes(verifier, cors_origins)),
+    match realtime {
+        Some((ws, api)) => {
+            let mut app = app.merge(ws_router(ws.clone())).merge(api);
+            if let Some(state) = tenancy {
+                app = app.merge(ws_proxy_routes(state, ws_router(ws)));
+            }
+            app
+        }
         None => {
             log_event(
                 "warn",
@@ -290,13 +312,6 @@ fn build_app(
             app
         }
     }
-}
-
-/// Router WebSocket `/v1/ws` dan REST `/v1`. Keduanya memakai verifier dan daftar origin yang sama.
-fn realtime_routes(verifier: Arc<Verifier>, cors_origins: &[String]) -> axum::Router {
-    let ws = WsApp::new(verifier, cors_origins.to_vec());
-    let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
-    ws_router(ws).merge(api_router(api, cors_origins))
 }
 
 /// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.

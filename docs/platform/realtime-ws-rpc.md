@@ -183,6 +183,11 @@ The vault is found from the working directory of `plaesy server` with the same r
 - No per-user authorization. The token's `sub` is verified but not used to scope threads.
 - No rate limiting and no idle timeout beyond the heartbeat.
 - The HTTP request timeout middleware is not applied to this route.
-- The web client has a sans-IO protocol layer (`plaesy-interface-client`, `adapter/ws/rpc.rs`) and chat state (`features/chat/state.rs`), with a chat screen in `platform/web_chat.rs` (example `chat`, `PLAESY_CHAT_WS_URL` at build time). Browsers cannot set the `Authorization` header on a WebSocket handshake, and this endpoint requires a bearer token, so the browser connection is refused (401). The screen shows that state. Until the endpoint accepts browser authentication (for example a same-origin backend-for-frontend session), the web client cannot reach it.
+- The web client has a sans-IO protocol layer (`plaesy-interface-client`, `adapter/ws/rpc.rs`) and chat state (`features/chat/state.rs`), with a chat screen in `platform/web_chat.rs` (example `chat`, `PLAESY_CHAT_WS_URL` at build time). Browsers cannot set the `Authorization` header on a WebSocket handshake. With a signed-in BFF session, the screen connects to `GET /bff/ws` on the same origin instead (see below), and the browser never holds a token. Without sign-in on the server, it connects to `/v1/ws` directly as before, and a direct connection without a bearer is refused (401). When no session exists, the screen shows a sign-in link to `/auth/login`.
+
+### Browser through the BFF
+
+- `GET /bff/ws` takes the session cookie `__Host-plaesy_session` (no CSRF token, because a WebSocket handshake is a read). It removes the client's `Cookie` and `Authorization`, sets `Authorization: Bearer <session access token>`, and passes the rest of the handshake unchanged to `/v1/ws`, so `Origin` is still checked against the allowlist. No session gives `401 {"error":"unauthorized"}`.
+- The chat tab's task list uses `GET /bff/api/v1/tasks`, which the same proxy forwards to `GET /v1/tasks`. The proxy's allowlist permits only `GET` on that path.
 - `session.resync_required` needs a full-state read through REST: use `GET /v1/chat/threads/{id}` (see below).
 - Memory per thread is not reclaimed. Threads are never removed.

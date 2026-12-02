@@ -4,11 +4,13 @@
 //! Aturan protokol ada di `features::chat::state` dan `adapter::ws::rpc`. File ini hanya menjalankan
 //! sambungan dan menampilkan state.
 //!
-//! Alamat WebSocket diambil dari halaman (`/v1/ws` di host yang sama). Tab Task memuat
-//! `GET /v1/tasks`. Server yang memakai tenancy mewajibkan `Authorization: Bearer` pada handshake,
-//! dan API WebSocket browser tidak bisa mengirim header itu; sambungan ke server seperti itu ditolak
-//! dan layar menampilkan status "ditolak". Server lokal (loopback tanpa tenancy) tidak memerlukan token.
+//! Jalur dipilih dari `GET /auth/session` (lihat [`Route`]). Dengan sesi, sambungan memakai `/bff/ws`
+//! dan tab Task memakai `/bff/api/v1/tasks`. Browser hanya membawa cookie sesi; server menambahkan
+//! bearer sendiri, jadi tidak ada token di browser. Tanpa sign-in di server, sambungan memakai
+//! `/v1/ws` dan tab Task memakai `/v1/tasks` di host yang sama. Bila belum ada sesi, layar
+//! menampilkan tombol Masuk.
 
+use crate::adapter::http::web::{bff_get, bff_session, FetchError};
 use crate::adapter::ws::rpc::{self, reconnect_delay};
 use crate::features::chat::state::{ChatState, Outbound, Reload, Status};
 use dioxus::hooks::UnboundedReceiver;
@@ -31,18 +33,53 @@ fn page_origin() -> Option<String> {
         .as_string()
 }
 
-/// Alamat WebSocket yang dipakai halaman ini.
+/// Awalan `ws://` atau `wss://` untuk host tempat halaman dibuka.
+fn socket_base() -> Option<String> {
+    let origin = page_origin()?;
+    Some(match origin.strip_prefix("https://") {
+        Some(host) => format!("wss://{host}"),
+        None => format!("ws://{}", origin.strip_prefix("http://")?),
+    })
+}
+
+/// Alamat WebSocket langsung ke `/v1/ws`, dipakai bila server tanpa sign-in.
 fn ws_url() -> Option<String> {
     if let Some(url) = WS_URL_OVERRIDE {
         return Some(url.to_owned());
     }
-    let origin = page_origin()?;
-    let base = match origin.strip_prefix("https://") {
-        Some(host) => format!("wss://{host}"),
-        None => format!("ws://{}", origin.strip_prefix("http://")?),
-    };
-    Some(format!("{base}/v1/ws"))
+    Some(format!("{}/v1/ws", socket_base()?))
 }
+
+/// Alamat WebSocket lewat BFF, dipakai bila ada sesi. Cookie sesi ikut terkirim oleh browser.
+fn bff_ws_url() -> Option<String> {
+    Some(format!("{}/bff/ws", socket_base()?))
+}
+
+/// Jalur yang dipakai halaman ini, dari probe `GET /auth/session`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// Ada sesi: sambungan dan Task lewat BFF.
+    Bff,
+    /// Server punya sign-in, tetapi belum ada sesi (`401`).
+    SignedOut,
+    /// Server tanpa sign-in (atau build memakai `PLAESY_CHAT_WS_URL`): langsung ke `/v1/*`.
+    Direct,
+}
+
+async fn resolve_route() -> Route {
+    if WS_URL_OVERRIDE.is_some() {
+        return Route::Direct;
+    }
+    match bff_session().await {
+        Ok(_) => Route::Bff,
+        Err(FetchError::HttpStatus { status: 401, .. }) => Route::SignedOut,
+        Err(_) => Route::Direct,
+    }
+}
+
+/// Pesan untuk tab Task bila belum ada sesi.
+const SIGNED_OUT_TASKS: &str =
+    "Belum masuk. Masuk lewat tombol Masuk, lalu muat ulang halaman ini.";
 
 /// Satu baris tabel task dari `GET /v1/tasks`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,16 +90,25 @@ pub struct TaskRow {
     pub phase: String,
 }
 
-/// Memuat daftar task dari REST `GET /v1/tasks` pada origin halaman.
+/// Memuat daftar task: lewat `GET /bff/api/v1/tasks` bila ada sesi, atau `GET /v1/tasks` bila server
+/// tanpa sign-in.
 async fn fetch_tasks() -> Result<Vec<TaskRow>, String> {
-    let response = gloo_net::http::Request::get("/v1/tasks")
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    if !response.ok() {
-        return Err(format!("server menjawab HTTP {}", response.status()));
-    }
-    let body: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+    let body: serde_json::Value = match resolve_route().await {
+        Route::Bff => bff_get("/v1/tasks")
+            .await
+            .map_err(|error| error.to_string())?,
+        Route::SignedOut => return Err(SIGNED_OUT_TASKS.to_owned()),
+        Route::Direct => {
+            let response = gloo_net::http::Request::get("/v1/tasks")
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !response.ok() {
+                return Err(format!("server menjawab HTTP {}", response.status()));
+            }
+            response.json().await.map_err(|error| error.to_string())?
+        }
+    };
     let rows = body["tasks"]
         .as_array()
         .ok_or("respons tidak punya daftar tasks")?;
@@ -137,6 +183,8 @@ pub enum Link {
     Offline(String),
     /// Sambungan ditolak sebelum frame apa pun. Tidak dicoba lagi sampai halaman dimuat ulang.
     Blocked(String),
+    /// Server punya sign-in, tetapi belum ada sesi. Tidak ada sambungan sampai user masuk.
+    SignedOut,
 }
 
 /// Perintah dari UI ke coroutine sambungan. Perubahan state dilakukan di coroutine, karena
@@ -281,12 +329,11 @@ where
 }
 
 fn blocked_reason(detail: &str) -> String {
-    // Penyebab yang dipastikan hanya galat WebSocket. Jika server aktif dan menolak dengan 401,
-    // kemungkinan besar penyebabnya: browser tidak bisa mengirim header Authorization.
+    // Galat WebSocket sebelum frame pertama. Penyebab paling umum: sesi sudah habis (server menolak
+    // dengan 401), atau origin halaman tidak ada di daftar origin server (403).
     format!(
-        "Sambungan ke /v1/ws gagal sebelum terhubung ({detail}). Jika server aktif, \
-         penyebab yang sudah diketahui: browser tidak bisa mengirim header Authorization, \
-         sedangkan server mewajibkan Bearer di handshake."
+        "Sambungan chat gagal sebelum terhubung ({detail}). Jika sesi sudah habis, masuk ulang lewat \
+         tombol Masuk. Jika server menolak origin, tambahkan origin halaman ini ke daftar origin server."
     )
 }
 
@@ -337,8 +384,19 @@ pub fn ChatApp() -> Element {
     let mut tab = use_signal(|| Tab::Chat);
 
     let commands = use_coroutine(move |rx: UnboundedReceiver<Command>| async move {
-        if let Some(url) = ws_url() {
-            run_link(url, state, link, notice, rx).await;
+        let mut link = link;
+        match resolve_route().await {
+            Route::Bff => {
+                if let Some(url) = bff_ws_url() {
+                    run_link(url, state, link, notice, rx).await;
+                }
+            }
+            Route::Direct => {
+                if let Some(url) = ws_url() {
+                    run_link(url, state, link, notice, rx).await;
+                }
+            }
+            Route::SignedOut => link.set(Link::SignedOut),
         }
     });
 
@@ -359,6 +417,7 @@ pub fn ChatApp() -> Element {
         Link::Online => "Terhubung.".to_owned(),
         Link::Offline(reason) => format!("Terputus ({reason}). Mencoba lagi..."),
         Link::Blocked(reason) => reason,
+        Link::SignedOut => "Belum masuk. Chat memerlukan sesi.".to_owned(),
     };
     let online = link() == Link::Online;
     let thread_ids: Vec<String> = state().threads().map(|t| t.id.clone()).collect();
@@ -372,6 +431,9 @@ pub fn ChatApp() -> Element {
         header { class: "chat-header",
             button { "aria-pressed": "{tab() == Tab::Chat}", onclick: move |_| tab.set(Tab::Chat), "Chat" }
             button { "aria-pressed": "{tab() == Tab::Tasks}", onclick: move |_| tab.set(Tab::Tasks), "Task" }
+            if link() == Link::SignedOut {
+                a { class: "chat-signin", href: "/auth/login", "Masuk" }
+            }
             span { class: "chat-status", role: "status", "aria-live": "polite", " {link_text}" }
         }
         if tab() == Tab::Tasks {

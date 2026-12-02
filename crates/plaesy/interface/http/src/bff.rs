@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use axum::{
     body::{to_bytes, Body},
     extract::{Path, Query, Request, State},
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -981,6 +981,8 @@ const PROXY_ALLOWLIST: &[(&str, &[&str])] = &[
     ("POST", &["v1", "tenancy", "projects"]),
     ("PUT", &["v1", "tenancy", "workspaces", "*", "roles", "*"]),
     ("PUT", &["v1", "tenancy", "workspaces", "*", "members", "*"]),
+    // Tab Task di layar chat web. Router API yang dipakai proxy ini harus memuat `/v1/tasks`.
+    ("GET", &["v1", "tasks"]),
 ];
 
 /// Path API tujuan bila `method` dan `rest` (sisa path setelah `/bff/api/`) diizinkan. Segmen
@@ -1101,6 +1103,51 @@ async fn proxy(
         }
     }
     out
+}
+
+#[derive(Clone)]
+struct WsProxyState {
+    app: TenancyApp,
+    ws: Router,
+}
+
+/// Rute `/bff/ws`: handshake WebSocket untuk chat web. Browser tidak bisa mengirim header
+/// `Authorization` pada handshake WebSocket, jadi cookie sesi ditukar menjadi bearer di server.
+/// Permintaan lalu diteruskan ke router WebSocket (`/v1/ws`) tanpa menyentuh `Upgrade`,
+/// `Sec-WebSocket-*`, dan `Origin`, supaya upgrade dan pemeriksaan origin tetap berlaku.
+///
+/// Rute ini sengaja dipasang di luar router tenancy, seperti `/v1/ws`: lapisan batas body dan
+/// timeout dokumen tidak berlaku untuk koneksi WebSocket.
+pub fn ws_proxy_routes(app: TenancyApp, ws: Router) -> Router {
+    Router::new()
+        .route("/bff/ws", get(ws_proxy))
+        .with_state(WsProxyState { app, ws })
+}
+
+async fn ws_proxy(State(state): State<WsProxyState>, mut request: Request) -> Response {
+    let Some(bff) = state.app.bff.enabled() else {
+        return state.app.bff.unavailable_response();
+    };
+    let Some(token) = session_cookie(request.headers())
+        .and_then(|id| bff.session_proxy_material(&id, Instant::now()))
+        .map(|(_, token)| token)
+    else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let headers = request.headers_mut();
+    headers.remove(header::COOKIE);
+    headers.remove(header::AUTHORIZATION);
+    let Ok(bearer_value) = HeaderValue::from_str(&format!("Bearer {token}")) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "proxy_failed");
+    };
+    headers.insert(header::AUTHORIZATION, bearer_value);
+    *request.uri_mut() = Uri::from_static("/v1/ws");
+    state
+        .ws
+        .clone()
+        .oneshot(request)
+        .await
+        .unwrap_or_else(|never| match never {})
 }
 
 #[cfg(test)]
