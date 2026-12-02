@@ -18,7 +18,8 @@ ring = { workspace = true }
 sha2 = { workspace = true }
 plaesy-adapter-codegen-js = { path = "../../adapter/codegen-js" }
 plaesy-adapter-codegen-go = { path = "../../adapter/codegen-go" }
-axum = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+futures-util = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
@@ -27,6 +28,7 @@ tower = { workspace = true }
 [dev-dependencies]
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
 tempfile = { workspace = true }
+tokio-tungstenite = { workspace = true }
 
 [lints]
 workspace = true

@@ -10,3 +10,5 @@ pub mod web;
 
 #[cfg(feature = "web")]
 pub mod web_admin;
+#[cfg(feature = "web")]
+pub mod web_chat;

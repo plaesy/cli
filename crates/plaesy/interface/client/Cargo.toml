@@ -10,7 +10,7 @@ default = []
 # Komponen rsx! yang dipakai semua platform (ADR 0011). Tanpa renderer tertentu.
 ui = ["dep:dioxus", "dep:dioxus-signals", "dep:dioxus-shadcn"]
 # Renderer web: fitur `ui` plus peluncuran, logger browser, dan transport HTTP.
-web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net"]
+web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net", "dep:futures-util", "dep:gloo-timers", "dep:js-sys"]
 # Renderer desktop (S10): fitur `ui` plus peluncuran Dioxus desktop, penyimpanan token di keychain
 # OS (keyring), dan HTTP native sinkron (ureq) untuk pairing.
 desktop = ["ui", "dioxus/desktop", "dioxus/launch", "dep:keyring", "dep:ureq"]
@@ -26,7 +26,13 @@ dioxus-signals = { version = "0.7", optional = true }
 # shadcn/ui-style components for Dioxus (diaktifkan dengan fitur `web`).
 dioxus-shadcn = { workspace = true, optional = true }
 # HTTP transport di browser: fetch lewat gloo-net (diaktifkan dengan fitur `web`).
-gloo-net = { version = "0.6", optional = true }
+gloo-net = { version = "0.6", optional = true, features = ["websocket"] }
+# Sambungan WebSocket browser (`platform/web_chat`): membagi socket dan memilih antara frame dan perintah.
+futures-util = { workspace = true, optional = true }
+# Jeda reconnect di browser. Memakai `setTimeout`.
+gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
+# Angka acak dan waktu untuk `client_msg_id` di browser.
+js-sys = { version = "0.3", optional = true }
 # Penyimpanan token per perangkat di keychain OS (Windows Credential Manager di Windows). Fitur `desktop`.
 keyring = { version = "3", optional = true }
 # HTTP native sinkron untuk pairing di desktop. Fitur `desktop`.
@@ -38,6 +44,10 @@ required-features = ["web"]
 
 [[example]]
 name = "admin"
+required-features = ["web"]
+
+[[example]]
+name = "chat"
 required-features = ["web"]
 
 [[example]]
