@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
+### Added
+
+- `plaesy files base <path>` prints the digest of a file, and `plaesy files write <path> --base <digest> --from <file>` writes it only if the digest still matches. A stale base leaves the file unchanged, keeps the proposed content under `.plaesy/presence/proposals/`, and exits non-zero. A lock that is not acquired within `--lock-timeout-ms` writes nothing. Covered by unit tests in `plaesy-common` (`isolation_*`) and by separate-process tests (`isolation_cli`). Claims stay advisory (`docs/commands/files.md`).
+
 ### Fixed
 
 - The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
