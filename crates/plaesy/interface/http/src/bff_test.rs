@@ -20,13 +20,17 @@ use tower::ServiceExt;
 
 use super::{
     authorization_code_form, basic_auth_value, forwarded_headers, load_settings, parse_discovery,
-    parse_token_response, proxied_api_path, BffConfig, BffSetup, BffState, Problem, SettingProblem,
-    TokenEndpoint, TokenSet, CSRF_HEADER, DEFAULT_SESSION_TTL, LOGIN_TTL, SESSION_COOKIE,
-    SETTING_AUDIENCE, SETTING_CLIENT_ID, SETTING_CLIENT_SECRET, SETTING_CLIENT_SECRET_FILE,
-    SETTING_ISSUER, SETTING_REDIRECT_URI, SETTING_SESSION_TTL_SECS,
+    parse_token_response, proxied_api_path, ws_proxy_routes, BffConfig, BffSetup, BffState,
+    Problem, SettingProblem, TokenEndpoint, TokenSet, CSRF_HEADER, DEFAULT_SESSION_TTL, LOGIN_TTL,
+    SESSION_COOKIE, SETTING_AUDIENCE, SETTING_CLIENT_ID, SETTING_CLIENT_SECRET,
+    SETTING_CLIENT_SECRET_FILE, SETTING_ISSUER, SETTING_REDIRECT_URI, SETTING_SESSION_TTL_SECS,
 };
 use crate::auth::{KeySource, Verifier};
-use crate::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
+use crate::tenancy::{
+    tenancy_router, tenancy_router_with, SharedTenancy, TenancyApp, TenancyStorage,
+};
+use axum::routing::get;
+use axum::Json;
 
 // Issuer palsu dan nilai uji. Bukan nilai produksi; semuanya UNKNOWN sampai pemilik mengisinya.
 const ISSUER: &str = "https://auth.example.test/realms/plaesy";
@@ -1023,6 +1027,11 @@ fn code_exchange_carries_the_pkce_verifier_and_basic_client_auth() {
 
 /// Fixture dengan verifier ID token yang memakai JWKS uji, bukan kunci langsung.
 fn jwks_fixture() -> (Router, Arc<BffState>, Arc<FakeTokens>) {
+    let (app, bff, tokens) = tenancy_app_fixture();
+    (tenancy_router(app), bff, tokens)
+}
+
+fn tenancy_app_fixture() -> (TenancyApp, Arc<BffState>, Arc<FakeTokens>) {
     let config = BffConfig::new(
         ISSUER,
         CLIENT_ID,
@@ -1044,12 +1053,110 @@ fn jwks_fixture() -> (Router, Arc<BffState>, Arc<FakeTokens>) {
         "plaesy-api",
         [("kid-1".to_owned(), Algorithm::RS256, key(PUBLIC_PEM))],
     );
-    let app = tenancy_router(TenancyApp {
+    let app = TenancyApp {
         store,
         verifier: Arc::new(api_verifier),
         bff: BffSetup::Enabled(bff.clone()),
-    });
+    };
     (app, bff, tokens)
+}
+
+/// Router tenancy dengan `/v1/tasks` palsu di proses yang sama, plus `/bff/ws` ke `/v1/ws` palsu.
+fn realtime_fixture() -> (Router, Arc<FakeTokens>) {
+    let (app, _bff, tokens) = tenancy_app_fixture();
+    let api = Router::new().route("/v1/tasks", get(|| async { Json(json!({"tasks": []})) }));
+    let ws = Router::new().route("/v1/ws", get(echo_handshake));
+    let router = tenancy_router_with(app.clone(), api).merge(ws_proxy_routes(app, ws));
+    (router, tokens)
+}
+
+/// Balasan palsu untuk handshake: memperlihatkan header yang sampai ke router WebSocket.
+async fn echo_handshake(headers: HeaderMap) -> Json<Value> {
+    let text = |name: header::HeaderName| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    Json(json!({
+        "authorization": text(header::AUTHORIZATION),
+        "cookie": text(header::COOKIE),
+        "origin": text(header::ORIGIN),
+    }))
+}
+
+/// Masuk lewat `/auth/login` dan `/auth/callback` dengan token akses `access`. Mengembalikan cookie.
+async fn login_cookie(app: &Router, tokens: &FakeTokens, access: &str) -> String {
+    let (state, nonce, _) = start_login(app).await;
+    tokens.answer_tokens(
+        id_token(&claims(ISSUER, CLIENT_ID, "alice", &nonce)),
+        access,
+    );
+    let (status, headers, body) = call(
+        app,
+        "GET",
+        &format!("/auth/callback?code=kode-uji&state={state}"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND, "{body}");
+    cookie_header(&session_value(&headers).unwrap())
+}
+
+#[tokio::test]
+async fn ws_proxy_needs_a_session_and_hands_only_the_session_bearer_to_the_ws_router() {
+    let (app, tokens) = realtime_fixture();
+    let (status, _, body) = call(&app, "GET", "/bff/ws", &[]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+
+    let cookie = login_cookie(&app, &tokens, "access-ws").await;
+    let client_bearer = format!("Bearer {}", access_token("alice"));
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/ws",
+        &[
+            ("cookie", cookie.as_str()),
+            ("authorization", client_bearer.as_str()),
+            ("origin", "http://localhost:8080"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Bearer dari sesi yang sampai ke router WS; cookie dan Authorization klien tidak ikut.
+    assert_eq!(body["authorization"], json!("Bearer access-ws"));
+    assert_eq!(body["cookie"], Value::Null);
+    assert_eq!(body["origin"], json!("http://localhost:8080"));
+}
+
+#[tokio::test]
+async fn proxy_serves_tasks_only_as_get_and_needs_the_session() {
+    let (app, tokens) = realtime_fixture();
+    let cookie = login_cookie(&app, &tokens, "access-task").await;
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tasks",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"tasks": []}));
+
+    // Hanya GET yang diizinkan; POST ke path yang sama ditolak proxy sebelum sampai ke API.
+    let (status, _, body) = call(
+        &app,
+        "POST",
+        "/bff/api/v1/tasks",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body, json!({"error": "not_found"}));
+
+    let (status, _, _) = call(&app, "GET", "/bff/api/v1/tasks", &[]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -1266,6 +1373,13 @@ fn proxy_allowlist_matches_only_the_declared_method_and_shape() {
     assert!(proxied_api_path(&Method::PUT, "v1/tenancy/orgs/org-a/members/u-a").is_none());
     assert!(proxied_api_path(&Method::DELETE, "v1/tenancy/workspaces/ws-a/roles/editor").is_none());
     assert!(proxied_api_path(&Method::PUT, "v1/tenancy/bootstrap/x").is_none());
+    // Tab Task: GET saja.
+    assert_eq!(
+        proxied_api_path(&Method::GET, "v1/tasks"),
+        Some("/v1/tasks".to_owned())
+    );
+    assert!(proxied_api_path(&Method::POST, "v1/tasks").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tasks/x").is_none());
 }
 
 #[test]

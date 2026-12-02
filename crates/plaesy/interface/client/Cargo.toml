@@ -66,6 +66,8 @@ required-features = ["desktop"]
 [lints]
 workspace = true
 
-[dev-dependencies]
+# Dev-dependency native saja. `dx` membangun example untuk wasm dengan dev-dependency ikut serta, dan
+# `playwright-rs` menarik `openssl-sys`, yang tidak bisa dibangun untuk wasm.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 playwright-rs = "=0.21.1"
 tokio = { workspace = true }
