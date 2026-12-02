@@ -18,6 +18,7 @@ members = [
     "crates/plaesy/interface/ws",
     "crates/plaesy/adapter/sync",
     "crates/plaesy/adapter/http-client",
+    "crates/plaesy/adapter/work-management",
     "crates/plaesy/adapter/import-sql",
     "crates/plaesy/adapter/import-code-rust",
     "crates/plaesy/plugin/sdk",
