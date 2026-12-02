@@ -432,7 +432,8 @@ pub fn list_all_tasks(tasks_dir: &Path) -> Result<Vec<TaskRef>, TasksError> {
             }
             let fm = match read_task_frontmatter(tasks_dir, status, &name) {
                 Ok(frontmatter) => frontmatter,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+                // A folder without task.md is not a task. Leave it out of the list.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
                     return Err(TasksError::io(
                         format!("reading task file {}", task_file.display()),
@@ -535,13 +536,63 @@ pub fn check_integrity(tasks_dir: &Path) -> Result<Vec<Problem>, TasksError> {
                 }),
                 Some(declared) if declared != status.as_str() => problems.push(Problem {
                     task: name,
-                    message: format!("frontmatter status {declared}, folder is {status}"),
+                    message: format!(
+                        "frontmatter status {declared}, folder is {status}; run `plaesy tasks repair` to set it from the folder"
+                    ),
                 }),
                 Some(_) => {}
             }
         }
     }
     Ok(problems)
+}
+
+/// Sets the frontmatter status of every task whose `status:` differs from its folder. The folder
+/// is the source of truth. Returns the names of the tasks it rewrote.
+///
+/// # Errors
+///
+/// I/O failures while reading or rewriting a task file.
+pub fn repair_statuses(tasks_dir: &Path) -> Result<Vec<String>, TasksError> {
+    let mut repaired = Vec::new();
+    for status in STATUSES {
+        for name in list_tasks(tasks_dir, status)?.unwrap_or_default() {
+            let frontmatter = match read_task_frontmatter(tasks_dir, status, &name) {
+                Ok(frontmatter) => frontmatter,
+                // No task.md: check_integrity reports it, and there is no status to copy.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(TasksError::io(
+                        format!("reading task file for {name}"),
+                        error,
+                    ))
+                }
+            };
+            if frontmatter
+                .get("status")
+                .is_none_or(|declared| declared == status.as_str())
+            {
+                continue;
+            }
+            let folder = tasks_dir.join(status.as_str()).join(&name);
+            let handle = crate::memory::fs_safety::DirHandle::open_nofollow(&folder)
+                .map_err(|e| TasksError::io(format!("opening {}", folder.display()), e))?;
+            let original = handle
+                .open_file_read_relative_nofollow(Path::new(TASK_FILE))
+                .and_then(|mut file| {
+                    use std::io::Read;
+                    let mut bytes = Vec::new();
+                    file.read_to_end(&mut bytes)?;
+                    Ok(bytes)
+                })
+                .map_err(|e| TasksError::io(format!("reading {name}/{TASK_FILE}"), e))?;
+            let updated = with_frontmatter_status(&original, status);
+            write_file_atomically(&handle, TASK_FILE, &updated)
+                .map_err(|e| TasksError::io(format!("writing {name}/{TASK_FILE}"), e))?;
+            repaired.push(name);
+        }
+    }
+    Ok(repaired)
 }
 
 #[cfg(test)]

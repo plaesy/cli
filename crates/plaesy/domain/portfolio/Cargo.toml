@@ -1,0 +1,17 @@
+[package]
+name = "plaesy-domain-portfolio"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy domain portfolio: proyek, paket kerja, siklus status, peran, penjadwalan dependensi selesai-ke-mulai, dan rekap waktu. Tanpa I/O."
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

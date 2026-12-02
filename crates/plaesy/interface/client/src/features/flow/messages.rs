@@ -110,6 +110,9 @@ pub fn error_message(error: &ActionError) -> String {
     match error {
         ActionError::NotFound(id) => format!("Modul {id} tidak ditemukan"),
         ActionError::AlreadyExists(id) => format!("Id {id} sudah dipakai"),
+        ActionError::SelfReference(id) => {
+            format!("Modul {id} tidak bisa disambung ke dirinya sendiri")
+        }
     }
 }
 
