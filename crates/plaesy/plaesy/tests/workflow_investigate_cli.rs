@@ -179,10 +179,14 @@ fn workflow_criterion_on_missing_evidence_is_unknown_not_pass() {
         ]),
         true,
     );
-    spec["stages"]
-        .as_array_mut()
-        .expect("stages")
-        .push(json!({"id":"build","program":"/nonexistent/tool-for-test","args":[]}));
+    // The program must be absolute on every OS (`/x` is not absolute on Windows), and must not
+    // exist. It is never approved, so it is refused before anything is looked up.
+    let missing_tool = spec_dir.path().join("nonexistent-tool-for-test");
+    spec["stages"].as_array_mut().expect("stages").push(json!({
+        "id": "build",
+        "program": missing_tool.to_str().expect("utf-8 path"),
+        "args": []
+    }));
     let spec_path = write_spec(spec_dir.path(), spec);
     let output = plaesy(
         project.path(),

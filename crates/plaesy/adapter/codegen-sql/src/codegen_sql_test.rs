@@ -1,12 +1,12 @@
 use super::*;
-use rusqlite::types::{ToSql, Value as SqlValue};
 use rusqlite::Connection;
+use rusqlite::types::{ToSql, Value as SqlValue};
 use serde_json::json;
 use std::path::PathBuf;
 
 fn example(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs/adr/examples/data-ir-1")
+        .join("tests/fixtures/data-ir-1")
         .join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
@@ -123,12 +123,14 @@ fn sql_many_to_many_becomes_junction_table() {
 fn sql_order_totals_query_uses_bound_parameters_and_joins() {
     let doc = example("crm.json");
     let q = query_named(&doc, "customer_order_totals");
-    assert!(q
-        .sql
-        .contains("LEFT JOIN \"orders\" ON \"customers\".\"id\" = \"orders\".\"customer_id\""));
-    assert!(q
-        .sql
-        .contains("COUNT(\"orders\".\"id\") AS \"order_count\""));
+    assert!(
+        q.sql
+            .contains("LEFT JOIN \"orders\" ON \"customers\".\"id\" = \"orders\".\"customer_id\"")
+    );
+    assert!(
+        q.sql
+            .contains("COUNT(\"orders\".\"id\") AS \"order_count\"")
+    );
     assert!(q.sql.contains("\"orders\".\"status\" = :status"));
     assert!(q.sql.contains("ORDER BY \"total_spent\" DESC"));
     assert!(q.sql.contains("LIMIT 50"));

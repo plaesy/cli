@@ -155,14 +155,14 @@ fn admission_retry_returns_the_same_run_and_creates_no_second_run() {
         text(&started)
     );
     let runs = std::fs::read_to_string(root.join(".plaesy").join("runs.log")).expect("runs");
-    let records = runs
-        .lines()
-        .filter(|line| line.contains("|adm-req-1|"))
-        .count();
-    assert_eq!(
-        records, 2,
-        "owner record plus start event, written once: {runs}"
-    );
+    // Each record kind for this run is written exactly once: the retry added none.
+    for kind in ["|owner:alice", "|start", "|at:"] {
+        let count = runs
+            .lines()
+            .filter(|line| line.contains("|adm-req-1|") && line.contains(kind))
+            .count();
+        assert_eq!(count, 1, "{kind} written once: {runs}");
+    }
 }
 
 #[test]

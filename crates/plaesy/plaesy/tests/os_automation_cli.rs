@@ -108,6 +108,9 @@ fn os_automation_refusal_order_is_external_then_grant() {
 #[test]
 fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audit() {
     let sandbox = tempdir().expect("sandbox");
+    // `.` and `""` are not valid relative paths (see `relative_path_ok`), so the test lists a
+    // subfolder rather than the sandbox root.
+    fs::create_dir(sandbox.path().join("box")).expect("sandbox subfolder");
     let project = project_with_pin(&["write_file", "read_file", "list_dir"], sandbox.path());
     for grant in ["os.write_file", "os.read_file", "os.list_dir"] {
         approve(project.path(), grant);
@@ -124,7 +127,7 @@ fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audi
             "--action",
             "write_file",
             "--path",
-            "vault.txt",
+            "box/vault.txt",
             "--content-file",
             secret_arg,
         ],
@@ -133,13 +136,20 @@ fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audi
     assert!(write.status.success(), "write: {write:?}");
     assert!(!text(&write.stdout).contains(SECRET), "the write reports a hash, not the content");
     assert_eq!(
-        fs::read_to_string(sandbox.path().join("vault.txt")).expect("written file"),
+        fs::read_to_string(sandbox.path().join("box/vault.txt")).expect("written file"),
         SECRET
     );
 
     let read = plaesy(
         project.path(),
-        &["os-automation", "run", "--action", "read_file", "--path", "vault.txt"],
+        &[
+            "os-automation",
+            "run",
+            "--action",
+            "read_file",
+            "--path",
+            "box/vault.txt",
+        ],
         true,
     );
     assert!(read.status.success());
@@ -147,10 +157,17 @@ fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audi
 
     let list = plaesy(
         project.path(),
-        &["os-automation", "run", "--action", "list_dir", "--path", "."],
+        &[
+            "os-automation",
+            "run",
+            "--action",
+            "list_dir",
+            "--path",
+            "box",
+        ],
         true,
     );
-    assert!(list.status.success());
+    assert!(list.status.success(), "list: {list:?}");
     assert!(text(&list.stdout).contains("vault.txt"));
 
     let audit = fs::read_to_string(project.path().join(".plaesy/audit.log")).expect("audit log");

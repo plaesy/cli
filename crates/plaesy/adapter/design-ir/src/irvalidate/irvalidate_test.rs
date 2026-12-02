@@ -7,8 +7,7 @@ use super::validate;
 
 fn adr(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs")
-        .join("adr")
+        .join("tests/fixtures/irvalidate")
         .join(relative)
 }
 
