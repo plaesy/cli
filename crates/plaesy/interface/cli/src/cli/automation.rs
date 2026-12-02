@@ -5,7 +5,8 @@
 //! evaluates every enabled automation, and an OS timer or the user may call it again.
 //!
 //! Each due automation records its run before anything else happens, so a second `run-due`
-//! started meanwhile sees it as not due. A lock file serializes whole `run-due` passes.
+//! started meanwhile sees it as not due. An OS file lock serializes whole `run-due` passes, and
+//! the OS releases it when a pass ends, including when the process is killed.
 //! Schedules are evaluated in UTC; the schedule engine has no IANA time zone support.
 //!
 //! This slice only queues runs. Starting the agent for a queued run belongs to the harness
@@ -28,8 +29,6 @@ use crate::memory::schedule::{is_due, parse_every};
 pub const PROMPT_MAX_BYTES: usize = 4096;
 /// Longest automation name, in characters.
 const NAME_MAX_CHARS: usize = 64;
-/// A `run-due` lock older than this is treated as left behind by a dead process.
-const LOCK_MAX_AGE: StdDuration = StdDuration::from_secs(24 * 60 * 60);
 const LOCK_FILE: &str = ".run-due.lock";
 const RUNS_SUFFIX: &str = ".runs.jsonl";
 
@@ -432,13 +431,12 @@ fn queue_if_due(
     Ok(Some((name, run)))
 }
 
-/// A `run-due` lock held by another pass, or left behind by one that was stopped before it
-/// could remove the lock.
+/// A `run-due` lock held by a pass that is still running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockHeld {
-    /// The lock file. Delete it by hand when no `run-due` is running.
+    /// The lock file. It is not deleted; the lock is the OS lock held by the running pass.
     pub path: PathBuf,
-    /// Time since the lock file was written. `None` when the file time cannot be read.
+    /// Time since the running pass wrote its start time. `None` when the file time cannot be read.
     pub age: Option<StdDuration>,
 }
 
@@ -451,63 +449,58 @@ pub enum Pass {
     Busy(LockHeld),
 }
 
-/// Time from the lock file's last write to `now`. `None` when the file time cannot be read.
-fn lock_age(path: &Path, now: SystemTime) -> Option<StdDuration> {
+/// Time from the lock file's last write to now. `None` when the file time cannot be read.
+fn lock_age(path: &Path) -> Option<StdDuration> {
     fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-        .and_then(|t| now.duration_since(t).ok())
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
 }
 
-/// Lock held for one `run-due` pass. It is removed on drop.
+/// The lock for one `run-due` pass: an exclusive OS file lock on the lock file.
+///
+/// The OS releases the lock when the process ends, even if it was killed, so a stopped pass
+/// never blocks the next one. The lock file is not deleted: deleting it while another pass is
+/// about to lock it would let two passes each lock a different file.
 struct PassLock {
-    path: PathBuf,
+    _file: fs::File,
 }
 
 impl PassLock {
-    /// `Ok(Err(held))` when another pass holds the lock and it has not expired.
+    /// `Ok(Err(held))` when a live pass holds the lock.
     ///
     /// # Errors
     ///
-    /// - a message when the lock cannot be created, or when an expired lock cannot be removed
-    fn acquire(dir: &Path, now: SystemTime) -> Result<Result<Self, LockHeld>, String> {
+    /// - a message when the lock file cannot be opened or written
+    fn acquire(dir: &Path) -> Result<Result<Self, LockHeld>, String> {
+        use std::io::Write;
         let path = dir.join(LOCK_FILE);
-        let mut removed_expired = false;
-        loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => return Ok(Ok(Self { path })),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let age = lock_age(&path, now);
-                    let expired = age.is_some_and(|age| age > LOCK_MAX_AGE);
-                    if removed_expired || !expired {
-                        return Ok(Err(LockHeld { path, age }));
-                    }
-                    match fs::remove_file(&path) {
-                        Ok(()) => {}
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        Err(e) => {
-                            return Err(format!(
-                                "{}: run-due lock is older than {} hours and could not be removed ({e}); delete it by hand to run automations",
-                                path.display(),
-                                LOCK_MAX_AGE.as_secs() / 3600
-                            ));
-                        }
-                    }
-                    removed_expired = true;
-                }
-                Err(e) => return Err(io_err(&path, e)),
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| io_err(&path, e))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                return Ok(Err(LockHeld {
+                    path: path.clone(),
+                    age: lock_age(&path),
+                }));
             }
+            Err(fs::TryLockError::Error(e)) => return Err(io_err(&path, e)),
         }
-    }
-}
-
-impl Drop for PassLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // Writing the start time sets the file time that `lock_age` reports to other passes.
+        file.set_len(0).map_err(|e| io_err(&path, e))?;
+        writeln!(
+            file,
+            "pid {} started {}",
+            std::process::id(),
+            Utc::now().to_rfc3339()
+        )
+        .map_err(|e| io_err(&path, e))?;
+        Ok(Ok(Self { _file: file }))
     }
 }
 
@@ -523,7 +516,7 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Pass, String> {
     if !dir.is_dir() {
         return Ok(Pass::Ran(PassReport::default()));
     }
-    let _lock = match PassLock::acquire(dir, SystemTime::now())? {
+    let _lock = match PassLock::acquire(dir)? {
         Ok(lock) => lock,
         Err(held) => return Ok(Pass::Busy(held)),
     };
@@ -554,17 +547,16 @@ fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| io_err(&path, e))
 }
 
-/// The message for a `run-due` pass that found the lock held. It names the lock file, how long
-/// it has been held, and how to clear it.
+/// The message for a `run-due` pass that found a live pass holding the lock. It names the lock
+/// file, how long that pass has held it, and what to do.
 pub fn skipped_message(held: &LockHeld) -> String {
     let held_for = match held.age {
         Some(age) => format!("held for {}", format_age(age)),
         None => "age unknown".to_owned(),
     };
     format!(
-        "run-due skipped: lock {} is {held_for} by another pass. If no run-due is running, delete that file to run now; it also expires by itself after {} hours.",
-        held.path.display(),
-        LOCK_MAX_AGE.as_secs() / 3600
+        "run-due skipped: lock {} is {held_for} by another pass that is still running. Wait for it to finish, then run again. If it has run far longer than a pass takes, stop that `plaesy automation run-due` process; the lock is released when it exits.",
+        held.path.display()
     )
 }
 

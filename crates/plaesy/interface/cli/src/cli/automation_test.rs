@@ -29,16 +29,16 @@ fn pass(dir: &Path, now: DateTime<Utc>) -> PassReport {
     }
 }
 
-/// Write a lock file whose modified time is `age` in the past.
-fn age_lock(dir: &Path, age: StdDuration) {
-    let path = dir.join(LOCK_FILE);
-    fs::write(&path, "").expect("write lock");
+/// Take the pass lock the way a live `run-due` does. The lock is held until the handle is dropped.
+fn hold_pass_lock(dir: &Path) -> fs::File {
     let file = fs::OpenOptions::new()
+        .create(true)
         .write(true)
-        .open(&path)
+        .truncate(false)
+        .open(dir.join(LOCK_FILE))
         .expect("open lock");
-    file.set_modified(SystemTime::now() - age)
-        .expect("age the lock");
+    file.try_lock().expect("take the pass lock");
+    file
 }
 
 #[test]
@@ -158,8 +158,8 @@ fn gap_bug_automation_001() {
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].0, "broken");
     assert!(
-        !dir.join(LOCK_FILE).exists(),
-        "the lock is released after a pass with failures"
+        pass(&dir, at(10, 0)).queued.is_empty(),
+        "the lock is released after a pass with failures, so the next pass is not busy"
     );
 }
 
@@ -254,17 +254,17 @@ fn queued_runs_are_recorded_and_removal_deletes_them() {
 }
 
 #[test]
-fn a_fresh_lock_skips_the_pass_and_is_named_by_path() {
+fn a_lock_held_by_a_live_pass_skips_the_pass_and_is_named_by_path() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
-    fs::write(dir.join(LOCK_FILE), "").expect("write lock");
+    let _live_pass = hold_pass_lock(&dir);
     match run_due(&dir, at(10, 0)).expect("pass") {
         Pass::Busy(held) => {
             assert_eq!(held.path, dir.join(LOCK_FILE));
             assert!(held.age.is_some(), "a readable lock reports its age");
         }
-        Pass::Ran(_) => panic!("a fresh lock must make the pass skip"),
+        Pass::Ran(_) => panic!("a lock held by a live pass must make the pass skip"),
     }
     assert_eq!(history(&dir, "inbox-check").expect("history").len(), 0);
     assert!(
@@ -274,46 +274,24 @@ fn a_fresh_lock_skips_the_pass_and_is_named_by_path() {
 }
 
 #[test]
-fn an_expired_lock_is_reclaimed_so_the_pass_runs() {
-    // A lock past LOCK_MAX_AGE is treated as left by a killed process and is reclaimed.
+fn gap_bug_automation_003() {
+    // BUG-AUTOMATION-003: a killed run-due leaves .run-due.lock behind, but the OS has already
+    // released its lock. The next pass must run at once; the old 24-hour expiry blocked it.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
-    age_lock(&dir, LOCK_MAX_AGE + StdDuration::from_secs(60));
+    fs::write(dir.join(LOCK_FILE), "pid 1 started earlier\n").expect("leave a lock file behind");
 
     let report = pass(&dir, at(10, 0));
-    assert_eq!(report.queued.len(), 1);
-    assert!(!dir.join(LOCK_FILE).exists(), "the pass releases its lock");
-}
-
-#[cfg(windows)]
-#[test]
-fn an_expired_lock_that_cannot_be_removed_fails_with_its_path() {
-    // Regression for BUG-AUTOMATION-003: an expired lock that cannot be removed must fail
-    // with its path, not be reported as a plain skip. The lock file is held open without
-    // FILE_SHARE_DELETE, so Windows refuses to delete it while the handle lives. This is
-    // Windows only; `now` is moved past the expiry instead of rewriting the modified time.
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_SHARE_READ: u32 = 0x1;
-    let temp = tempfile::tempdir().expect("tempdir");
-    let dir = store_dir(temp.path());
-    fs::create_dir_all(&dir).expect("create store");
-    let lock = dir.join(LOCK_FILE);
-    let _held_open = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(&lock)
-        .expect("hold the lock file open");
-    let far_future = SystemTime::now() + LOCK_MAX_AGE + StdDuration::from_secs(60);
-
-    let error = match PassLock::acquire(&dir, far_future) {
-        Err(error) => error,
-        Ok(Ok(_)) => panic!("an unremovable lock must not be taken"),
-        Ok(Err(held)) => panic!("an expired lock must not be reported as held: {held:?}"),
-    };
-    assert!(error.contains(&lock.display().to_string()), "{error}");
-    assert!(error.contains("delete it by hand"), "{error}");
+    assert_eq!(
+        report.queued.len(),
+        1,
+        "a lock file without a live holder must not block the pass"
+    );
+    assert!(
+        pass(&dir, at(10, 0)).queued.is_empty(),
+        "the finished pass released its lock, so a second pass is not busy"
+    );
 }
 
 #[test]
@@ -350,8 +328,8 @@ fn the_skipped_message_gives_the_lock_age_and_how_to_clear_it() {
     let message = skipped_message(&held);
     assert!(message.contains(&path.display().to_string()), "{message}");
     assert!(message.contains("held for 2m 5s"), "{message}");
-    assert!(message.contains("delete that file"), "{message}");
-    assert!(message.contains("24 hours"), "{message}");
+    assert!(message.contains("Wait for it to finish"), "{message}");
+    assert!(!message.contains("24 hours"), "{message}");
 
     let unknown = skipped_message(&LockHeld { path, age: None });
     assert!(unknown.contains("age unknown"), "{unknown}");
