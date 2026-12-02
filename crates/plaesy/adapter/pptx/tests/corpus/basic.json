@@ -1,0 +1,9 @@
+{
+  "theme": "Biru",
+  "slides": [
+    {"layout": "Judul", "title": "Selamat datang", "body": ["Agenda hari ini"], "notes": "Sapa peserta"},
+    {"layout": "Judul dan isi", "title": "Agenda & target", "body": ["Tinjau data", "Putuskan langkah <berikutnya>"]},
+    {"layout": "Judul dan isi", "body": ["Slide tanpa judul"]},
+    {"title": "Slide tanpa layout", "notes": "Catatan baris 1\nCatatan baris 2"}
+  ]
+}

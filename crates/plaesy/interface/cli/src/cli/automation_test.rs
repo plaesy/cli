@@ -29,16 +29,16 @@ fn pass(dir: &Path, now: DateTime<Utc>) -> PassReport {
     }
 }
 
-/// Write a lock file whose modified time is `age` in the past.
-fn age_lock(dir: &Path, age: StdDuration) {
-    let path = dir.join(LOCK_FILE);
-    fs::write(&path, "").expect("write lock");
+/// Take the pass lock the way a live `run-due` does. The lock is held until the handle is dropped.
+fn hold_pass_lock(dir: &Path) -> fs::File {
     let file = fs::OpenOptions::new()
+        .create(true)
         .write(true)
-        .open(&path)
+        .truncate(false)
+        .open(dir.join(LOCK_FILE))
         .expect("open lock");
-    file.set_modified(SystemTime::now() - age)
-        .expect("age the lock");
+    file.try_lock().expect("take the pass lock");
+    file
 }
 
 #[test]
@@ -133,8 +133,9 @@ fn a_failed_history_append_restores_the_due_schedule() {
 }
 
 #[test]
-fn a_broken_automation_does_not_stop_the_others() {
-    // Regression for BUG-AUTOMATION-001: one bad cron used to abort the whole pass.
+fn gap_bug_automation_001() {
+    // BUG-AUTOMATION-001: one definition with a cron that does not parse (for example after a
+    // hand edit) must not stop run-due for the other automations.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "good");
@@ -157,9 +158,36 @@ fn a_broken_automation_does_not_stop_the_others() {
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].0, "broken");
     assert!(
-        !dir.join(LOCK_FILE).exists(),
-        "the lock is released after a pass with failures"
+        pass(&dir, at(10, 0)).queued.is_empty(),
+        "the lock is released after a pass with failures, so the next pass is not busy"
     );
+}
+
+#[test]
+fn gap_bug_automation_002() {
+    // BUG-AUTOMATION-002: a save or history failure on a later automation must not hide the
+    // runs already recorded for the earlier ones.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "a-first");
+    make_interval(&dir, "b-second");
+    fs::create_dir(runs_for(&dir, "b-second")).expect("block second history file");
+
+    let report = pass(&dir, at(10, 0));
+    assert_eq!(
+        report.queued.len(),
+        1,
+        "the first automation is still queued"
+    );
+    assert_eq!(report.queued[0].0, "a-first");
+    assert_eq!(report.failed.len(), 1, "the second failure is listed");
+    assert_eq!(report.failed[0].0, "b-second");
+    assert_eq!(
+        load(&dir, "a-first").expect("load").last_run,
+        Some(at(10, 0)),
+        "the recorded run keeps its schedule"
+    );
+    assert_eq!(history(&dir, "a-first").expect("history").len(), 1);
 }
 
 #[test]
@@ -226,17 +254,17 @@ fn queued_runs_are_recorded_and_removal_deletes_them() {
 }
 
 #[test]
-fn a_fresh_lock_skips_the_pass_and_is_named_by_path() {
+fn a_lock_held_by_a_live_pass_skips_the_pass_and_is_named_by_path() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
-    fs::write(dir.join(LOCK_FILE), "").expect("write lock");
+    let _live_pass = hold_pass_lock(&dir);
     match run_due(&dir, at(10, 0)).expect("pass") {
         Pass::Busy(held) => {
             assert_eq!(held.path, dir.join(LOCK_FILE));
             assert!(held.age.is_some(), "a readable lock reports its age");
         }
-        Pass::Ran(_) => panic!("a fresh lock must make the pass skip"),
+        Pass::Ran(_) => panic!("a lock held by a live pass must make the pass skip"),
     }
     assert_eq!(history(&dir, "inbox-check").expect("history").len(), 0);
     assert!(
@@ -246,46 +274,163 @@ fn a_fresh_lock_skips_the_pass_and_is_named_by_path() {
 }
 
 #[test]
-fn an_expired_lock_is_reclaimed_so_the_pass_runs() {
-    // A lock past LOCK_MAX_AGE is treated as left by a killed process and is reclaimed.
+fn gap_bug_automation_003() {
+    // BUG-AUTOMATION-003: a killed run-due leaves .run-due.lock behind, but the OS has already
+    // released its lock. The next pass must run at once; the old 24-hour expiry blocked it.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
-    age_lock(&dir, LOCK_MAX_AGE + StdDuration::from_secs(60));
+    fs::write(dir.join(LOCK_FILE), "pid 1 started earlier\n").expect("leave a lock file behind");
 
     let report = pass(&dir, at(10, 0));
-    assert_eq!(report.queued.len(), 1);
-    assert!(!dir.join(LOCK_FILE).exists(), "the pass releases its lock");
+    assert_eq!(
+        report.queued.len(),
+        1,
+        "a lock file without a live holder must not block the pass"
+    );
+    assert!(
+        pass(&dir, at(10, 0)).queued.is_empty(),
+        "the finished pass released its lock, so a second pass is not busy"
+    );
 }
 
-#[cfg(windows)]
 #[test]
-fn an_expired_lock_that_cannot_be_removed_fails_with_its_path() {
-    // Regression for BUG-AUTOMATION-003: an expired lock that cannot be removed must fail
-    // with its path, not be reported as a plain skip. The lock file is held open without
-    // FILE_SHARE_DELETE, so Windows refuses to delete it while the handle lives. This is
-    // Windows only; `now` is moved past the expiry instead of rewriting the modified time.
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_SHARE_READ: u32 = 0x1;
+fn gap_ftr_automation_001() {
+    // FTR-AUTOMATION-001: an automation can be changed without deleting its run history.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
-    fs::create_dir_all(&dir).expect("create store");
-    let lock = dir.join(LOCK_FILE);
-    let _held_open = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(&lock)
-        .expect("hold the lock file open");
-    let far_future = SystemTime::now() + LOCK_MAX_AGE + StdDuration::from_secs(60);
+    let created = make_interval(&dir, "inbox-check");
+    pass(&dir, at(10, 0));
+    let runs = runs_for(&dir, "inbox-check");
+    let history_before = fs::read(&runs).expect("run history");
 
-    let error = match PassLock::acquire(&dir, far_future) {
-        Err(error) => error,
-        Ok(Ok(_)) => panic!("an unremovable lock must not be taken"),
-        Ok(Err(held)) => panic!("an expired lock must not be reported as held: {held:?}"),
+    let changed = edit(
+        &dir,
+        "inbox-check",
+        AutomationEdit {
+            prompt: Some("check the inbox and the queue"),
+            ..Default::default()
+        },
+    )
+    .expect("edit the prompt");
+    assert_eq!(changed.prompt, "check the inbox and the queue");
+    assert_eq!(changed.created_at, created.created_at);
+    assert_eq!(changed.last_run, Some(at(10, 0)), "the last run is kept");
+    assert!(changed.enabled);
+    assert_eq!(load(&dir, "inbox-check").expect("load"), changed);
+    assert_eq!(
+        fs::read(&runs).expect("run history"),
+        history_before,
+        "the run history is unchanged"
+    );
+
+    // A new cron replaces the interval, and the old interval is removed.
+    let rescheduled = edit(
+        &dir,
+        "inbox-check",
+        AutomationEdit {
+            cron: Some("0 9 * * 1-5"),
+            ..Default::default()
+        },
+    )
+    .expect("edit the schedule");
+    assert_eq!(rescheduled.cron.as_deref(), Some("0 9 * * 1-5"));
+    assert_eq!(rescheduled.every, None);
+    assert_eq!(
+        fs::read(&runs).expect("run history"),
+        history_before,
+        "a schedule edit keeps the run history too"
+    );
+
+    // Refused edits leave the definition file byte-for-byte as it was.
+    let definition = dir.join("inbox-check.json");
+    let definition_before = fs::read(&definition).expect("definition");
+    let bad_cron = AutomationEdit {
+        cron: Some("not a cron"),
+        ..Default::default()
     };
-    assert!(error.contains(&lock.display().to_string()), "{error}");
-    assert!(error.contains("delete it by hand"), "{error}");
+    assert!(edit(&dir, "inbox-check", bad_cron).is_err());
+    let two_schedules = AutomationEdit {
+        cron: Some("0 9 * * 1-5"),
+        every: Some("30m"),
+        ..Default::default()
+    };
+    assert!(edit(&dir, "inbox-check", two_schedules).is_err());
+    assert!(edit(&dir, "inbox-check", AutomationEdit::default()).is_err());
+    assert_eq!(
+        fs::read(&definition).expect("definition"),
+        definition_before,
+        "a refused edit changes nothing"
+    );
+    let any_change = AutomationEdit {
+        prompt: Some("x"),
+        ..Default::default()
+    };
+    assert!(
+        edit(&dir, "missing", any_change).is_err(),
+        "an unknown name is refused"
+    );
+}
+
+/// Every file in the store with its bytes, so a test can show that a command left no trace.
+fn store_snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, Vec<u8>)> = entries
+        .map(|entry| {
+            let path = entry.expect("store entry").path();
+            let name = path
+                .file_name()
+                .expect("file name")
+                .to_string_lossy()
+                .into_owned();
+            (name, fs::read(&path).expect("read store file"))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn gap_ftr_automation_002() {
+    // FTR-AUTOMATION-002: run-due --dry-run shows what a pass would queue and writes nothing.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "inbox-check");
+    let before = store_snapshot(&dir);
+
+    let preview = preview_due(&dir, at(10, 0)).expect("preview");
+    assert_eq!(preview.due, vec!["inbox-check".to_owned()]);
+    assert!(preview.failed.is_empty());
+    assert_eq!(
+        store_snapshot(&dir),
+        before,
+        "a dry run writes nothing and takes no lock"
+    );
+    assert!(history(&dir, "inbox-check").expect("history").is_empty());
+    assert!(run(&Args {
+        command: Action::RunDue {
+            dry_run: true,
+            path: temp.path().to_path_buf(),
+        },
+    })
+    .is_ok());
+    assert_eq!(
+        store_snapshot(&dir),
+        before,
+        "the dry-run command writes nothing"
+    );
+
+    // The real pass still queues the same automation afterwards.
+    assert_eq!(pass(&dir, at(10, 0)).queued.len(), 1);
+
+    let missing = store_dir(&temp.path().join("nowhere"));
+    assert_eq!(
+        preview_due(&missing, at(10, 0)).expect("preview"),
+        DuePreview::default()
+    );
+    assert!(!missing.exists(), "a dry run does not create the store");
 }
 
 #[test]
@@ -312,21 +457,34 @@ fn list_sorts_by_name_and_ignores_lock_and_history_files() {
 }
 
 #[test]
-fn the_skipped_message_gives_the_lock_age_and_how_to_clear_it() {
-    // Regression for UX-AUTOMATION-001: "skipped" alone left the user with no way forward.
+fn gap_ux_automation_001() {
+    // UX-AUTOMATION-001: a skipped pass must give the lock's age, its path, and a next step.
+    // The old message said only "another pass is active", with no age, path, or way forward.
     let path = PathBuf::from("store").join(LOCK_FILE);
-    let held = LockHeld {
+    let recent = skipped_message(&LockHeld {
         path: path.clone(),
         age: Some(StdDuration::from_secs(125)),
-    };
-    let message = skipped_message(&held);
-    assert!(message.contains(&path.display().to_string()), "{message}");
-    assert!(message.contains("held for 2m 5s"), "{message}");
-    assert!(message.contains("delete that file"), "{message}");
-    assert!(message.contains("24 hours"), "{message}");
+    });
+    assert!(recent.contains(&path.display().to_string()), "{recent}");
+    assert!(recent.contains("held for 2m 5s"), "{recent}");
+    assert!(recent.contains("Wait for it to finish"), "{recent}");
+    assert!(
+        !recent.contains("Get-CimInstance"),
+        "a lock held for a few minutes gets no stop steps: {recent}"
+    );
+
+    let stuck = skipped_message(&LockHeld {
+        path: path.clone(),
+        age: Some(StdDuration::from_secs(6 * 60)),
+    });
+    assert!(stuck.contains("held for 6m 0s"), "{stuck}");
+    assert!(stuck.contains(&path.display().to_string()), "{stuck}");
+    assert!(stuck.contains("automation run-due"), "{stuck}");
+    assert!(stuck.contains("stop it"), "{stuck}");
 
     let unknown = skipped_message(&LockHeld { path, age: None });
     assert!(unknown.contains("age unknown"), "{unknown}");
+    assert!(unknown.contains("stop it"), "{unknown}");
 }
 
 #[test]

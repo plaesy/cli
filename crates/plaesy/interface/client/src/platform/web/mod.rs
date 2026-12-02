@@ -22,14 +22,16 @@ use crate::features::flow::model::{
     edges, modules_from_flow_json, next_module_id, validate, ModuleView,
 };
 use crate::features::flow::reducer::{apply as apply_action, selection_after, Action};
-use crate::features::flow::services::{self, list_flows, load_request, FLOW_KIND};
+use crate::features::flow::services::{self, generate_rust, list_flows, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
 use crate::shell::{breadcrumb, nav, path_for, route, start_page, Guard, Page};
 use crate::ui::editor_style::{EXTRA_STYLE, STYLE};
 use dioxus::prelude::*;
-use serde_json::Value;
+use plaesy_adapter_codegen_rust::Generated;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 const FIXTURE: &str = include_str!("kirim-faktur.json");
@@ -102,6 +104,13 @@ fn App() -> Element {
                 FlowList {
                     store: store.clone(),
                     on_open: move |id: String| page.set(Page::FlowEditor(id)),
+                    on_create: {
+                        let store = store.clone();
+                        move |_| {
+                            let id = create_flow(&store);
+                            page.set(Page::FlowEditor(id));
+                        }
+                    },
                 }
             },
             Page::FlowEditor(id) => {
@@ -176,8 +185,38 @@ fn seeded_store() -> MemoryStore {
     store
 }
 
+/// Membuat flow kosong dengan id yang belum dipakai, menyimpannya, dan mengembalikan id-nya.
+fn create_flow(store: &MemoryStore) -> String {
+    let mut n = 1;
+    let id = loop {
+        let candidate = format!("flw_baru_{n}");
+        if store.send(load_request(&candidate)).is_err() {
+            break candidate;
+        }
+        n += 1;
+    };
+    let doc = json!({
+        "ir": "flow-ir/1",
+        "id": id,
+        "version": 1,
+        "name": "Flow baru",
+        "inputs": {},
+        "outputs": {},
+        "scope": [],
+        "modules": [],
+        "failure_handler": null,
+        "early_return": null
+    });
+    let _ = services::save(store, &id, &doc.to_string());
+    id
+}
+
 #[component]
-fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
+fn FlowList(
+    store: Rc<MemoryStore>,
+    on_open: EventHandler<String>,
+    on_create: EventHandler<()>,
+) -> Element {
     let prefix = document_path(FLOW_KIND, "");
     let ids: Vec<String> = store
         .paths_with_prefix(&prefix)
@@ -190,7 +229,10 @@ fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
     let unreadable = listing.unreadable;
     rsx! {
         main { class: "canvas-panel list-page",
-            div { class: "canvas-header", div { h1 { "Flow" }, p { "{count_line}" } } }
+            div { class: "canvas-header",
+                div { h1 { "Flow" }, p { "{count_line}" } }
+                button { class: "button button-save", onclick: move |_| on_create.call(()), "Flow baru" }
+            }
             div { class: "list-body",
                 if flows.is_empty() && unreadable.is_empty() {
                     p { class: "empty-inspector", "Belum ada flow." }
@@ -262,9 +304,63 @@ struct Editor {
     connect_input: Signal<String>,
     connect_module: Signal<String>,
     connect_path: Signal<String>,
+    /// Posisi modul yang digeser pengguna. Modul yang tidak ada di sini memakai auto-layout.
+    manual: Signal<BTreeMap<String, Position>>,
+    /// Geseran yang sedang berjalan, bila pengguna sedang menarik sebuah modul.
+    drag: Signal<Option<Drag>>,
+}
+
+/// Keadaan satu geseran: modul, posisi penunjuk saat mulai, dan posisi modul saat itu.
+#[derive(Debug, Clone, PartialEq)]
+struct Drag {
+    id: String,
+    pointer_x: f64,
+    pointer_y: f64,
+    origin: Position,
 }
 
 impl Editor {
+    /// Mulai menggeser `id` dari posisi penunjuk `(x, y)` dalam koordinat layar.
+    fn begin_drag(mut self, id: String, x: f64, y: f64, origin: Position) {
+        self.drag.set(Some(Drag {
+            id,
+            pointer_x: x,
+            pointer_y: y,
+            origin,
+        }));
+    }
+
+    /// Menggeser modul yang sedang di-drag sesuai penunjuk. Hasil dibagi zoom agar sesuai kanvas.
+    /// Posisi tidak boleh negatif.
+    fn drag_to(mut self, x: f64, y: f64) {
+        let Some(drag) = (self.drag)() else {
+            return;
+        };
+        let zoom = (self.viewport)().zoom.max(0.1);
+        let to = Position {
+            x: (drag.origin.x as f64 + (x - drag.pointer_x) / zoom)
+                .round()
+                .max(0.0) as i64,
+            y: (drag.origin.y as f64 + (y - drag.pointer_y) / zoom)
+                .round()
+                .max(0.0) as i64,
+        };
+        self.manual.write().insert(drag.id, to);
+    }
+
+    fn end_drag(mut self) {
+        self.drag.set(None);
+    }
+
+    /// Menggeser modul sebesar `(dx, dy)` dari `from` lewat keyboard. Posisi tidak negatif.
+    fn nudge(mut self, id: String, from: Position, dx: i64, dy: i64) {
+        let to = Position {
+            x: (from.x + dx).max(0),
+            y: (from.y + dy).max(0),
+        };
+        self.manual.write().insert(id, to);
+    }
+
     fn apply(mut self, action: Action) {
         let current = (self.modules)();
         match apply_action(&current, &action) {
@@ -291,6 +387,11 @@ impl Editor {
     }
 
     fn select(mut self, id: String) {
+        // BUG-UI-002: the connect draft belongs to the module it was typed for. A source left
+        // over from another module could equal the newly selected target.
+        self.connect_input.set(String::new());
+        self.connect_module.set(String::new());
+        self.connect_path.set(String::new());
         self.status.set(format!("Dipilih {id}"));
         self.selected.set(Some(id));
     }
@@ -458,6 +559,8 @@ fn FlowWorkspace(
         connect_input: use_signal(String::new),
         connect_module: use_signal(String::new),
         connect_path: use_signal(String::new),
+        manual: use_signal(BTreeMap::new),
+        drag: use_signal(|| None),
     };
 
     let modules = (editor.modules)();
@@ -477,7 +580,15 @@ fn FlowWorkspace(
         .as_ref()
         .err()
         .map(msg::layout_fallback_notice);
-    let positions = layout_result.unwrap_or_else(|_| grid_positions(&ids));
+    // Auto-layout sebagai dasar, lalu posisi hasil geseran pengguna menimpanya.
+    let mut positions = layout_result.unwrap_or_else(|_| grid_positions(&ids));
+    for (id, at) in (editor.manual)().iter() {
+        if positions.contains_key(id) {
+            positions.insert(id.clone(), *at);
+        }
+    }
+    // Kode Rust dihitung dari dokumen yang sudah diedit, sehingga selalu sesuai kanvas.
+    let codegen = generate_rust(&patch_document(&(editor.original)(), &modules));
     let selected_module = selected
         .as_deref()
         .and_then(|id| modules.iter().find(|m| m.id == id));
@@ -557,6 +668,12 @@ fn FlowWorkspace(
                     p { class: "layout-notice", role: "status", style: "margin:8px 26px 0;color:#F7C879;font-size:12px", "{notice}" }
                 }
                 div { class: "canvas-viewport",
+                    onmousemove: move |evt| {
+                        let at = evt.client_coordinates();
+                        editor.drag_to(at.x, at.y);
+                    },
+                    onmouseup: move |_| editor.end_drag(),
+                    onmouseleave: move |_| editor.end_drag(),
                     div { class: "canvas-stage", style: "{stage_style}",
                         svg { class: "edge-layer", width: "{stage_width}", height: "{stage_height}", view_box: "0 0 {stage_width} {stage_height}", "aria-hidden": "true",
                             defs { marker { id: "arrow", marker_width: "8", marker_height: "8", ref_x: "6", ref_y: "3", orient: "auto", marker_units: "strokeWidth", path { d: "M0,0 L0,6 L6,3 z", fill: "#718CA0" } } }
@@ -580,6 +697,10 @@ fn FlowWorkspace(
                     }
                 }
             }
+            section { class: "codegen-panel", "aria-label": "Kode Rust",
+                h2 { "Kode Rust" }
+                {codegen_view(&codegen)}
+            }
             div { class: "status-line", role: msg::STATUS_LINE_ROLE, "aria-live": msg::STATUS_LINE_LIVE, "{status}" }
         }
         aside { class: "inspector",
@@ -601,6 +722,32 @@ fn FlowWorkspace(
             }
         }
     } }
+}
+
+/// Tampilan hasil codegen: kode Rust, jumlah modul, dan daftar kehilangan. Galat codegen tampil
+/// sebagai pesan, bukan kode kosong.
+fn codegen_view(codegen: &Result<Generated, String>) -> Element {
+    match codegen {
+        Ok(generated) => {
+            let mapped = generated.report.mapped.len();
+            let lost = generated.report.lost.clone();
+            let summary = format!("{mapped} modul diterjemahkan · {} hilang", lost.len());
+            rsx! {
+                p { class: "codegen-summary", "{summary}" }
+                if !lost.is_empty() {
+                    ul { class: "codegen-losses", "aria-label": "Modul yang hilang",
+                        for loss in lost {
+                            li { "{loss.module} ({loss.kind}): {loss.reason}" }
+                        }
+                    }
+                }
+                pre { class: "codegen-source", "{generated.source}" }
+            }
+        }
+        Err(message) => rsx! {
+            p { class: "layout-notice", role: "status", "Kode belum bisa dibuat: {message}" }
+        },
+    }
 }
 
 fn module_card(
@@ -628,7 +775,25 @@ fn module_card(
     );
     let title = operation_label(module);
     let detail = input_summary(module);
+    let drag_id = module_id.clone();
+    let nudge_id = module_id.clone();
     rsx! { button { class: class, style: "{style}", onclick: move |_| editor.select(module_id.clone()),
+        onmousedown: move |evt| {
+            let at = evt.client_coordinates();
+            editor.begin_drag(drag_id.clone(), at.x, at.y, position);
+        },
+        // Alternatif keyboard untuk menggeser modul: panah menggeser 8 px.
+        onkeydown: move |evt| {
+            let step = match evt.key().to_string().as_str() {
+                "ArrowLeft" => (-8, 0),
+                "ArrowRight" => (8, 0),
+                "ArrowUp" => (0, -8),
+                "ArrowDown" => (0, 8),
+                _ => return,
+            };
+            evt.prevent_default();
+            editor.nudge(nudge_id.clone(), position, step.0, step.1);
+        },
         span { class: "module-kind", style: "color:{kind_color(&module.kind)}", "{module.id} · {module.kind}" }
         strong { "{title}" }
         small { "{detail}" }
@@ -643,6 +808,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
     let operation = operation_label(module);
     let inputs = input_summary(module);
     let connect_input = (editor.connect_input)();
+    let connect_module = (editor.connect_module)();
     let connect_path = (editor.connect_path)();
     rsx! {
         div { class: "selected-module",
@@ -662,7 +828,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
             input { id: "connect-input", class: "field-input", placeholder: "nama input", "aria-label": "Nama input", value: "{connect_input}",
                 oninput: move |event| editor.set_connect_input(event.value()),
             }
-            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber",
+            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber", value: "{connect_module}",
                 onchange: move |event| editor.set_connect_module(event.value()),
                 option { value: "", "Pilih modul sumber" }
                 for candidate in candidates.iter() {

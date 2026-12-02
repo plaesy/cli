@@ -749,3 +749,65 @@ fn symlink_above_project_root_is_accepted_but_inside_project_is_rejected() {
     symlink(&outside, linked.join(".plaesy/tasks")).unwrap();
     assert!(path_has_symlink_component(&linked.join(".plaesy/tasks")));
 }
+
+#[test]
+fn gap_bug_dash_002_folder_without_task_md_is_not_listed() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-valid", "Gap valid").unwrap();
+    // An empty folder left behind by a manual move: no task.md inside.
+    fs::create_dir_all(tasks.join("doing").join("high_feature-alpha")).unwrap();
+
+    let refs = list_all_tasks(&tasks).unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].name, name);
+}
+
+#[test]
+fn gap_bug_task_001_interrupted_move_never_names_a_status_its_folder_lacks() {
+    use super::movement::AFTER_FIRST_MOVE_STEP;
+
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-move", "Gap move").unwrap();
+    let hook_tasks = tasks.clone();
+    let hook_name = name.clone();
+    AFTER_FIRST_MOVE_STEP.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            // Stands in for a kill at this point. The state on disk must already agree.
+            let folder = [Status::Backlog, Status::Doing]
+                .into_iter()
+                .find(|s| hook_tasks.join(s.as_str()).join(&hook_name).is_dir())
+                .unwrap();
+            let declared = read_task_frontmatter(&hook_tasks, folder, &hook_name).unwrap();
+            assert!(
+                declared.get("status").map(String::as_str) != Some("doing")
+                    || folder == Status::Doing,
+                "task.md names doing while its folder is {folder}"
+            );
+        }));
+    });
+
+    move_task(&tasks, &name, Status::Backlog, Status::Doing).unwrap();
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Doing);
+}
+
+#[test]
+fn gap_ux_task_001_repair_sets_frontmatter_from_folder_and_validate_names_it() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-repair", "Gap repair").unwrap();
+    fs::create_dir_all(tasks.join("doing")).unwrap();
+    fs::rename(
+        tasks.join("backlog").join(&name),
+        tasks.join("doing").join(&name),
+    )
+    .unwrap();
+
+    let problems = check_integrity(&tasks).unwrap();
+    assert!(problems
+        .iter()
+        .any(|p| p.task == name && p.message.contains("tasks repair")));
+
+    assert_eq!(repair_statuses(&tasks).unwrap(), vec![name.clone()]);
+    assert!(check_integrity(&tasks).unwrap().is_empty());
+    let fm = read_task_frontmatter(&tasks, Status::Doing, &name).unwrap();
+    assert_eq!(fm.get("status").map(String::as_str), Some("doing"));
+}
