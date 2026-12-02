@@ -35,22 +35,22 @@ pub fn write_pptx(deck: &Deck) -> Result<Vec<u8>, PptxError> {
     let theme = deck.theme.as_deref().unwrap_or(DEFAULT_THEME);
     let layouts = layout_names(&deck.slides);
 
-    let mut parts: Vec<(String, String)> = Vec::new();
-    parts.push(("[Content_Types].xml".into(), content_types(deck)));
-    parts.push((
-        "_rels/.rels".into(),
-        relationships(&[("rId1", "officeDocument", "ppt/presentation.xml")]),
-    ));
-    parts.push(("ppt/presentation.xml".into(), presentation_xml(deck)));
-    parts.push((
-        "ppt/_rels/presentation.xml.rels".into(),
-        presentation_rels(deck),
-    ));
-
-    parts.push((
-        "ppt/slideMasters/slideMaster1.xml".into(),
-        master_xml(&layouts),
-    ));
+    let mut parts: Vec<(String, String)> = vec![
+        ("[Content_Types].xml".into(), content_types(deck)),
+        (
+            "_rels/.rels".into(),
+            relationships(&[("rId1", "officeDocument", "ppt/presentation.xml")]),
+        ),
+        ("ppt/presentation.xml".into(), presentation_xml(deck)),
+        (
+            "ppt/_rels/presentation.xml.rels".into(),
+            presentation_rels(deck),
+        ),
+        (
+            "ppt/slideMasters/slideMaster1.xml".into(),
+            master_xml(&layouts),
+        ),
+    ];
     let master_targets: Vec<(String, String, String)> = layouts
         .iter()
         .enumerate()
