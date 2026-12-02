@@ -258,6 +258,36 @@ fn an_expired_lock_is_reclaimed_so_the_pass_runs() {
     assert!(!dir.join(LOCK_FILE).exists(), "the pass releases its lock");
 }
 
+#[cfg(windows)]
+#[test]
+fn an_expired_lock_that_cannot_be_removed_fails_with_its_path() {
+    // Regression for BUG-AUTOMATION-003: an expired lock that cannot be removed must fail
+    // with its path, not be reported as a plain skip. The lock file is held open without
+    // FILE_SHARE_DELETE, so Windows refuses to delete it while the handle lives. This is
+    // Windows only; `now` is moved past the expiry instead of rewriting the modified time.
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    fs::create_dir_all(&dir).expect("create store");
+    let lock = dir.join(LOCK_FILE);
+    let _held_open = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&lock)
+        .expect("hold the lock file open");
+    let far_future = SystemTime::now() + LOCK_MAX_AGE + StdDuration::from_secs(60);
+
+    let error = match PassLock::acquire(&dir, far_future) {
+        Err(error) => error,
+        Ok(Ok(_)) => panic!("an unremovable lock must not be taken"),
+        Ok(Err(held)) => panic!("an expired lock must not be reported as held: {held:?}"),
+    };
+    assert!(error.contains(&lock.display().to_string()), "{error}");
+    assert!(error.contains("delete it by hand"), "{error}");
+}
+
 #[test]
 fn an_empty_store_has_nothing_due() {
     let temp = tempfile::tempdir().expect("tempdir");

@@ -451,11 +451,12 @@ pub enum Pass {
     Busy(LockHeld),
 }
 
-fn lock_age(path: &Path) -> Option<StdDuration> {
+/// Time from the lock file's last write to `now`. `None` when the file time cannot be read.
+fn lock_age(path: &Path, now: SystemTime) -> Option<StdDuration> {
     fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .and_then(|t| now.duration_since(t).ok())
 }
 
 /// Lock held for one `run-due` pass. It is removed on drop.
@@ -469,7 +470,7 @@ impl PassLock {
     /// # Errors
     ///
     /// - a message when the lock cannot be created, or when an expired lock cannot be removed
-    fn acquire(dir: &Path) -> Result<Result<Self, LockHeld>, String> {
+    fn acquire(dir: &Path, now: SystemTime) -> Result<Result<Self, LockHeld>, String> {
         let path = dir.join(LOCK_FILE);
         let mut removed_expired = false;
         loop {
@@ -480,7 +481,7 @@ impl PassLock {
             {
                 Ok(_) => return Ok(Ok(Self { path })),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let age = lock_age(&path);
+                    let age = lock_age(&path, now);
                     let expired = age.is_some_and(|age| age > LOCK_MAX_AGE);
                     if removed_expired || !expired {
                         return Ok(Err(LockHeld { path, age }));
@@ -522,7 +523,7 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Pass, String> {
     if !dir.is_dir() {
         return Ok(Pass::Ran(PassReport::default()));
     }
-    let _lock = match PassLock::acquire(dir)? {
+    let _lock = match PassLock::acquire(dir, SystemTime::now())? {
         Ok(lock) => lock,
         Err(held) => return Ok(Pass::Busy(held)),
     };
