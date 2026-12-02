@@ -6873,6 +6873,9 @@ dependencies = [
 [[package]]
 name = "plaesy-domain-workflow"
 version = "0.0.1"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "plaesy-dto"
@@ -6911,6 +6914,7 @@ dependencies = [
  "plaesy-adapter-model-openai-tools",
  "plaesy-adapter-relay",
  "plaesy-adapter-runstore",
+ "plaesy-adapter-runtime",
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
  "plaesy-analysis",

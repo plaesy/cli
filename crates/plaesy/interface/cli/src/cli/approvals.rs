@@ -51,7 +51,7 @@ pub fn is_approved_at(root: &std::path::Path, action_id: &str) -> Result<bool, S
 ///
 /// The audit entry is written before the approval change, so a failed audit write leaves the
 /// approval unchanged (fail closed).
-fn audit_at(
+pub(super) fn audit_at(
     root: &std::path::Path,
     action: &str,
     allowed: bool,
