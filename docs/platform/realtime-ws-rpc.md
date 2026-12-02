@@ -160,5 +160,7 @@ The test `resume_after_disconnect_receives_rest_without_duplicates` in `ws_test.
 - No per-user authorization. The token's `sub` is verified but not used to scope threads.
 - No rate limiting and no idle timeout beyond the heartbeat.
 - The HTTP request timeout middleware is not applied to this route.
-- Not mounted in `plaesy server`. No client uses it yet.
+- Not mounted in `plaesy server`.
+- The web client has a sans-IO protocol layer (`plaesy-interface-client`, `adapter/ws/rpc.rs`) and chat state (`features/chat/state.rs`), with a chat screen in `platform/web_chat.rs` (example `chat`, `PLAESY_CHAT_WS_URL` at build time). Browsers cannot set the `Authorization` header on a WebSocket handshake, and this endpoint requires a bearer token, so the browser connection is refused (401). The screen shows that state. Until the endpoint accepts browser authentication (for example a same-origin backend-for-frontend session), the web client cannot reach it.
+- `session.resync_required` needs a full-state read through REST. No REST route for thread state exists, so the client reports that the reload is unavailable.
 - Memory per thread is not reclaimed. Threads are never removed.
