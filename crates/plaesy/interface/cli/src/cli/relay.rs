@@ -85,6 +85,42 @@ enum Action {
         #[arg(long, default_value = "released by operator")]
         error: String,
     },
+    /// Delete acknowledged messages older than a period, such as 30d, 12h, 90m or 45s.
+    ///
+    /// Only done messages are removed; pending and failed messages are kept. A purged ID is no
+    /// longer deduplicated, so choose a period longer than any sender's retry window.
+    Purge {
+        /// Age cutoff: a whole number above zero followed by s, m, h or d.
+        #[arg(long = "older-than")]
+        older_than: String,
+    },
+}
+
+/// Parses an age such as `30d`, `12h`, `90m` or `45s`. The number must be a whole number above zero.
+fn parse_age(text: &str) -> Result<std::time::Duration, String> {
+    let usage = || {
+        format!(
+            "invalid age {text:?}: use a whole number above zero and s, m, h or d, for example 30d"
+        )
+    };
+    let unit = text.chars().last().ok_or_else(usage)?;
+    let digits = &text[..text.len() - unit.len_utf8()];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(usage());
+    }
+    let amount: u64 = digits.parse().map_err(|_| usage())?;
+    let seconds_per_unit: u64 = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3_600,
+        'd' => 86_400,
+        _ => return Err(usage()),
+    };
+    let seconds = amount.checked_mul(seconds_per_unit).ok_or_else(usage)?;
+    if seconds == 0 {
+        return Err(usage());
+    }
+    Ok(std::time::Duration::from_secs(seconds))
 }
 
 /// Execute the direct-message CLI action.
@@ -175,6 +211,11 @@ pub fn run(args: &Args) -> CliResult {
                 );
             };
             println!("released {id} ({status:?})");
+        }
+        Action::Purge { older_than } => {
+            let age = parse_age(older_than)?;
+            let removed = store.purge_completed(age)?;
+            println!("purged {removed} acknowledged message(s)");
         }
     }
     Ok(())

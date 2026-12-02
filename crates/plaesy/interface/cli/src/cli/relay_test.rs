@@ -2,6 +2,7 @@
 
 use super::*;
 use std::path::Path;
+use std::time::Duration;
 
 /// Runs `plaesy relay --db <db> <args>` through the same parser the binary uses.
 fn run_cli(db: &Path, args: &[&str]) -> CliResult {
@@ -81,4 +82,45 @@ fn gap_ftr_relay_001_cli_release_with_a_stale_token_is_refused() {
         store.claim_next("beta", 300).unwrap().is_none(),
         "the claim is still held"
     );
+}
+
+#[test]
+fn gap_ftr_relay_002_cli_purge_takes_a_positive_age_with_a_unit() {
+    assert_eq!(parse_age("30d").unwrap(), Duration::from_secs(30 * 86_400));
+    assert_eq!(parse_age("12h").unwrap(), Duration::from_secs(12 * 3_600));
+    assert_eq!(parse_age("90m").unwrap(), Duration::from_secs(90 * 60));
+    assert_eq!(parse_age("45s").unwrap(), Duration::from_secs(45));
+    for bad in [
+        "",
+        "0s",
+        "10",
+        "5w",
+        "d",
+        "-1d",
+        "1.5h",
+        "99999999999999999999d",
+    ] {
+        assert!(parse_age(bad).is_err(), "{bad:?} must be refused");
+    }
+}
+
+#[test]
+fn gap_ftr_relay_002_cli_purge_keeps_messages_that_are_not_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("relay.sqlite");
+    let mut store = crate::relay::MessageStore::open(&db).unwrap();
+    store.send("pur-cli-1", "alpha", "beta", "pending").unwrap();
+
+    run_cli(&db, &["purge", "--older-than", "30d"])
+        .expect("a 30-day purge on a pending message succeeds");
+
+    let claimed = store
+        .claim_next("beta", 300)
+        .unwrap()
+        .expect("a pending message survives the purge");
+    assert_eq!(claimed.id, "pur-cli-1");
+    let error = run_cli(&db, &["purge", "--older-than", "0s"])
+        .expect_err("a zero age is refused")
+        .to_string();
+    assert!(error.contains("invalid age"), "{error}");
 }
