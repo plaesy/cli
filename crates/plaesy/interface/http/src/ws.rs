@@ -109,6 +109,16 @@ impl WsApp {
         self.logs = Arc::new(Logs::new(limits));
         self
     }
+
+    /// Verifier token yang dipakai handshake (juga untuk rute REST `/v1`).
+    pub(crate) fn verifier(&self) -> &Verifier {
+        &self.verifier
+    }
+
+    /// Log thread yang dibagi dengan koneksi WebSocket.
+    pub(crate) fn logs(&self) -> &Logs {
+        &self.logs
+    }
 }
 
 /// Router endpoint WebSocket. Gabungkan ke router utama dengan `Router::merge`.
@@ -134,21 +144,7 @@ async fn ws_handler(
 
 /// Memeriksa token dan origin. Dipanggil sebelum upgrade, sehingga penolakan berupa respons HTTP biasa.
 fn authorize(app: &WsApp, headers: &HeaderMap) -> Result<(), Box<Response>> {
-    let token = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or("");
-    if app.verifier.verify(token).is_err() {
-        return Err(Box::new(
-            (
-                StatusCode::UNAUTHORIZED,
-                [(header::WWW_AUTHENTICATE, "Bearer")],
-                Json(json!({ "error": "unauthorized" })),
-            )
-                .into_response(),
-        ));
-    }
+    check_bearer(&app.verifier, headers)?;
 
     let origin = headers
         .get(header::ORIGIN)
@@ -163,6 +159,27 @@ fn authorize(app: &WsApp, headers: &HeaderMap) -> Result<(), Box<Response>> {
                 .into_response(),
         )),
     }
+}
+
+/// Memeriksa `Authorization: Bearer <token>` dengan verifier yang sama dengan rute tenancy. Dipakai
+/// juga oleh rute REST `/v1` di [`crate::api`]. Penolakan berupa `401` dengan `WWW-Authenticate`.
+pub(crate) fn check_bearer(verifier: &Verifier, headers: &HeaderMap) -> Result<(), Box<Response>> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if verifier.verify(token).is_err() {
+        return Err(Box::new(
+            (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Bearer")],
+                Json(json!({ "error": "unauthorized" })),
+            )
+                .into_response(),
+        ));
+    }
+    Ok(())
 }
 
 /// Keluaran ke writer: teks JSON atau ping heartbeat.
