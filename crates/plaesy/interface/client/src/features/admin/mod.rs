@@ -2,28 +2,25 @@
 //! Modul ini tanpa renderer, sehingga tesnya berjalan tanpa fitur `web`. `platform/web_admin`
 //! memakai nilai dari sini untuk tampilan.
 
-/// Status daftar organisasi sebelum dimuat. Tidak boleh menyebut langkah login, karena halaman
-/// ini tidak menawarkan login (UX-ADMIN-002).
-pub const ORGS_NOT_LOADED: &str = "Not loaded. The list loads once an admin session is configured.";
-
-/// Pesan status saat URL API admin belum diset saat build (UX-ADMIN-003).
-pub const API_URL_MISSING: &str =
-    "Admin API URL is not configured. Set PLAESY_ADMIN_API_BASE_URL at build time.";
+/// Status daftar organisasi sebelum sesi dimuat. Halaman ini memakai sign-in lewat BFF
+/// (`/auth/login`), sehingga daftar baru terisi setelah sesi aktif (UX-ADMIN-002).
+pub const ORGS_NOT_LOADED: &str =
+    "Not loaded. Sign in to load the organizations this account can see.";
 
 /// Alasan yang tampil di samping tombol aksi yang nonaktif (UX-ADMIN-001).
 pub const NO_SESSION_REASON: &str =
-    "No admin session is available yet, so these actions stay disabled.";
+    "You are not signed in, so these actions stay disabled. Sign in to continue.";
 
 /// Gaya form admin (UX-ADMIN-006). Label bertumpuk di atas field, dengan jarak antar field.
 /// Ditambahkan ke gaya halaman admin, bukan dipakai sebagai pengganti.
 pub const FORM_STYLE: &str = r#"
-.admin-form{display:grid;gap:12px;margin:18px 0 0;padding:18px;border:1px solid #e2e8e3;border-radius:12px;background:#fff}
-.admin-form h3{margin:0;font-size:15px}
-.admin-form label{display:grid;gap:6px;font-size:13px;color:#3d4a43}
-.admin-form input,.admin-form select{padding:9px 11px;border:1px solid #c9d3cc;border-radius:8px;font:inherit;background:#fff;color:#17211d}
-.admin-form button,.admin-actions button{justify-self:start;padding:9px 16px;border:0;border-radius:8px;background:#177758;color:#fff;font:inherit;font-weight:600;cursor:pointer}
-.admin-form button:disabled,.admin-actions button:disabled{background:#b9c4bd;cursor:not-allowed}
-.action-reason{font-size:13px;color:#695d43;margin:8px 0 0}
+.admin-form{display:grid;gap:10px;margin:12px 0 0;padding:14px;border:1px solid #dfe5e1;border-radius:10px;background:#fbfcfb}
+.admin-form h3{margin:0;font-size:14px}
+.admin-form label{display:grid;gap:4px;font-size:13px;color:#33413a}
+.admin-form input,.admin-form select{min-height:44px;padding:8px 10px;border:1px solid #8a9a90;border-radius:8px;font:inherit;background:#fff;color:#1f2a24}
+.admin-form button,.admin-actions button{justify-self:start;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#14694f;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.admin-form button:disabled,.admin-actions button:disabled{background:#6b7770;color:#fff;cursor:not-allowed}
+.action-reason{font-size:13px;color:#5c4a14;margin:0 0 8px}
 "#;
 
 /// Keadaan satu form atau satu daftar: sedang berjalan, hasil, dan galat. Setiap form punya
@@ -64,25 +61,13 @@ impl FormStatus {
     }
 }
 
-/// Pesan untuk area status bila URL API belum diset. `None` bila API sudah diset.
+/// Alasan tombol aksi nonaktif. `None` bila sesi aktif dan aksi boleh dijalankan.
 #[must_use]
-pub fn api_missing_notice(api_configured: bool) -> Option<&'static str> {
-    if api_configured {
+pub fn action_block_reason(signed_in: bool) -> Option<&'static str> {
+    if signed_in {
         None
     } else {
-        Some(API_URL_MISSING)
-    }
-}
-
-/// Alasan tombol aksi nonaktif. `None` bila aksi aktif.
-#[must_use]
-pub fn action_block_reason(auth_ready: bool, api_configured: bool) -> Option<&'static str> {
-    if !auth_ready {
         Some(NO_SESSION_REASON)
-    } else if !api_configured {
-        Some(API_URL_MISSING)
-    } else {
-        None
     }
 }
 
@@ -91,18 +76,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gap_ux_admin_002_not_loaded_copy_names_no_sign_in_step() {
+    fn gap_ux_admin_002_not_loaded_copy_points_to_sign_in() {
         assert!(
-            !ORGS_NOT_LOADED.contains("Sign in"),
-            "copy names a sign-in step: {ORGS_NOT_LOADED}"
+            ORGS_NOT_LOADED.contains("Sign in"),
+            "copy does not explain how to load: {ORGS_NOT_LOADED}"
         );
-        assert!(ORGS_NOT_LOADED.contains("session"));
-    }
-
-    #[test]
-    fn gap_ux_admin_003_missing_api_url_is_named_in_status() {
-        assert_eq!(api_missing_notice(false), Some(API_URL_MISSING));
-        assert_eq!(api_missing_notice(true), None);
     }
 
     #[test]
@@ -150,13 +128,10 @@ mod tests {
         assert_eq!(create.result.as_deref(), Some("Organization created."));
         assert_eq!(other.result, None);
         create.start();
-        create.fail("Admin API URL is not configured.");
+        create.fail("Request failed.");
         assert!(!create.busy);
         assert_eq!(create.result, None);
-        assert_eq!(
-            create.error.as_deref(),
-            Some("Admin API URL is not configured.")
-        );
+        assert_eq!(create.error.as_deref(), Some("Request failed."));
     }
 
     #[test]
@@ -173,9 +148,7 @@ mod tests {
 
     #[test]
     fn gap_ux_admin_001_disabled_actions_say_why() {
-        assert_eq!(action_block_reason(false, true), Some(NO_SESSION_REASON));
-        assert_eq!(action_block_reason(false, false), Some(NO_SESSION_REASON));
-        assert_eq!(action_block_reason(true, false), Some(API_URL_MISSING));
-        assert_eq!(action_block_reason(true, true), None);
+        assert_eq!(action_block_reason(false), Some(NO_SESSION_REASON));
+        assert_eq!(action_block_reason(true), None);
     }
 }

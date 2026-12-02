@@ -368,3 +368,20 @@ fn validation_rejects_malformed_error_entries() {
         Err(FetchError::InvalidJson(_))
     ));
 }
+
+#[test]
+fn bff_session_body_gives_user_and_csrf_and_rejects_missing_fields() {
+    let ok = super::web::decode_session(&json!({"user": "alice", "csrf": "tok"})).unwrap();
+    assert_eq!(ok.user, "alice");
+    assert_eq!(ok.csrf, "tok");
+    assert!(matches!(
+        super::web::decode_session(&json!({"user": "alice"})),
+        Err(FetchError::InvalidJson(_))
+    ));
+}
+
+#[test]
+fn bff_uses_the_csrf_header_name_from_the_server_contract() {
+    assert_eq!(super::web::CSRF_HEADER, "x-plaesy-csrf");
+    assert_eq!(super::web::BFF_API_PREFIX, "/bff/api");
+}
