@@ -49,7 +49,7 @@ impl DocumentStore for MemoryStore {
 /// Dokumen contoh pertama dari setiap folder contoh IR (ADR).
 fn first_example(dir: &str) -> Value {
     let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../docs/adr/examples")
+        .join("tests/fixtures/adr-examples")
         .join(dir);
     let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
         .unwrap_or_else(|e| panic!("{}: {e}", folder.display()))
