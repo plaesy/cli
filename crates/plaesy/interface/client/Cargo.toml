@@ -42,6 +42,11 @@ keyring = { version = "3", optional = true }
 # HTTP native sinkron untuk pairing di desktop. Fitur `desktop`.
 ureq = { version = "2", optional = true }
 
+[[bin]]
+name = "plaesy-web"
+path = "src/bin/web.rs"
+required-features = ["web"]
+
 [[example]]
 name = "web"
 required-features = ["web"]
