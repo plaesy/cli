@@ -271,3 +271,27 @@ async fn http_body_without_content_length_under_limit_is_accepted() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// Regresi BUG-HTTP-001: body tanpa `Content-Length` yang melebihi `MAX_BODY_BYTES` ditolak
+/// dengan 413, dan handler tidak menyimpan dokumen tersebut.
+#[tokio::test]
+async fn gap_bug_http_001() {
+    let (_dir, app) = app();
+    let body = json!({ "blob": "x".repeat(MAX_BODY_BYTES as usize + 1) }).to_string();
+    let response = app
+        .clone()
+        .oneshot(request_without_content_length(
+            "PUT",
+            "/v1/documents/flow-ir%2F1/gap",
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, _) = send(&app, "GET", "/v1/documents/flow-ir%2F1/gap", None).await;
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "dokumen yang ditolak tidak boleh tersimpan"
+    );
+}
