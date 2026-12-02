@@ -204,8 +204,8 @@ where
             Ok(watcher)
         })
         .ok();
-        let mut seen: HashSet<String> = HashSet::new();
-        show_new(&repo, &agent, &mut seen, &mut show);
+        let mut poll = Poll::default();
+        poll.show_new(&repo, &agent, &mut show);
         loop {
             match wake_rx.recv_timeout(interval) {
                 Ok(()) => {
@@ -216,26 +216,50 @@ where
                 // The watcher is gone; keep checking on the interval instead of spinning.
                 Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(interval),
             }
-            show_new(&repo, &agent, &mut seen, &mut show);
+            poll.show_new(&repo, &agent, &mut show);
         }
     });
 }
 
-/// Reads the inbox once and passes the messages not seen before to `show`.
-fn show_new<F>(repo: &Path, agent: &str, seen: &mut HashSet<String>, show: &mut F)
-where
-    F: FnMut(&str),
-{
-    let fetched = run_relay(repo, &inbox_args(agent))
-        .ok()
-        .and_then(|raw| parse_inbox(&raw).ok());
-    if let Some(items) = fetched {
+/// What one listener has already shown. Messages waiting when it starts are shown under their own
+/// heading, so the person can tell them apart from messages that arrive while it runs.
+#[derive(Debug, Default)]
+pub struct Poll {
+    seen: HashSet<String>,
+    started: bool,
+}
+
+impl Poll {
+    /// Returns the text to show for the messages in `items` that were not shown before, or `None`
+    /// when there are none.
+    pub fn accept(&mut self, items: Vec<Incoming>) -> Option<String> {
         let fresh: Vec<Incoming> = items
             .into_iter()
-            .filter(|item| seen.insert(item.id.clone()))
+            .filter(|item| self.seen.insert(item.id.clone()))
             .collect();
-        if !fresh.is_empty() {
-            show(&format!("[pesan baru]\n{}", render_incoming(&fresh)));
+        let heading = if self.started {
+            "[pesan baru]"
+        } else {
+            "[pesan sebelumnya]"
+        };
+        self.started = true;
+        if fresh.is_empty() {
+            None
+        } else {
+            Some(format!("{heading}\n{}", render_incoming(&fresh)))
+        }
+    }
+
+    /// Reads the inbox once and passes the messages not seen before to `show`.
+    fn show_new<F>(&mut self, repo: &Path, agent: &str, show: &mut F)
+    where
+        F: FnMut(&str),
+    {
+        let fetched = run_relay(repo, &inbox_args(agent))
+            .ok()
+            .and_then(|raw| parse_inbox(&raw).ok());
+        if let Some(text) = fetched.and_then(|items| self.accept(items)) {
+            show(&text);
         }
     }
 }

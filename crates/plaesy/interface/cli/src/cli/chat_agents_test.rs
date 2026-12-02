@@ -86,3 +86,25 @@ fn gap_bug_gateway_001_control_characters_in_id_sender_and_body_are_escaped() {
         "a2a-\u{1b}[2J from chat-\u{d}FAKE (depth 1): \u{1b}]52;c;aGVsbG8=\u{7}"
     );
 }
+
+fn incoming_from_chat_a(id: &str) -> Incoming {
+    Incoming {
+        id: id.to_owned(),
+        sender: "chat-a".to_owned(),
+        body: encode(0, "halo"),
+    }
+}
+
+#[test]
+fn gap_ux_gateway_002_messages_waiting_at_start_are_not_marked_as_new() {
+    let mut poll = Poll::default();
+    let waiting = vec![incoming_from_chat_a("a2a-1"), incoming_from_chat_a("a2a-2")];
+    let first = poll.accept(waiting.clone()).expect("waiting messages are shown");
+    assert!(first.starts_with("[pesan sebelumnya]\n"), "{first}");
+    assert_eq!(poll.accept(waiting), None, "shown once, not again");
+    let later = poll
+        .accept(vec![incoming_from_chat_a("a2a-1"), incoming_from_chat_a("a2a-3")])
+        .expect("the new message is shown");
+    assert!(later.starts_with("[pesan baru]\n"), "{later}");
+    assert!(later.contains("a2a-3 from") && !later.contains("a2a-1 from"), "{later}");
+}
