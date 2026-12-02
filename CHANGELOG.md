@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 ### Fixed
 
 - The help of `automation`, `chat-schedule`, and `memory schedule` says what each one schedules (agent prompts, `/goal` chat sessions, memory maintenance). `docs/commands/schedules.md` compares them (`UX-CLI-001`).
+- `plaesy gateway serve` says on stderr when it stops receiving messages (relay missing, locked, or unreadable) and when they resume, once for each change, so a silent gateway is no longer mistaken for an empty inbox (`UX-GATEWAY-001`).
 - `plaesy gateway serve` reports a failed relay read on stderr (for example, a relay database that is locked or not a database) instead of printing nothing. `plaesy chat` keeps its previous behaviour (`BUG-GATEWAY-003`).
 - `plaesy gateway serve` exits with an error when its stdout is closed (for example `| head -1`), instead of staying alive and printing nothing. The listener thread is joined, so a panic also ends the process (`BUG-GATEWAY-002`).
 - `plaesy gateway serve` marks the messages that were already waiting when it started as `[pesan sebelumnya]`, so a restart no longer reprints them as if they were new. Later messages keep the `[pesan baru]` heading (`UX-GATEWAY-002`).

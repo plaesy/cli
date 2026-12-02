@@ -129,3 +129,28 @@ fn gap_bug_gateway_003_relay_error_is_reported_not_swallowed() {
         "{reported:?}"
     );
 }
+
+#[test]
+fn gap_ux_gateway_001_failed_polling_and_recovery_are_each_reported_once() {
+    let mut poll = Poll::default();
+    let mut shown: Vec<String> = Vec::new();
+    let mut reported: Vec<String> = Vec::new();
+    {
+        let mut show = |text: &str| -> io::Result<()> {
+            shown.push(text.to_owned());
+            Ok(())
+        };
+        let mut report = |problem: &str| reported.push(problem.to_owned());
+        let locked = || Err("database is locked".to_owned());
+        poll.handle(locked(), &mut show, &mut report)
+            .expect("no write error");
+        poll.handle(locked(), &mut show, &mut report)
+            .expect("no write error");
+        poll.handle(Ok(vec![incoming_from_chat_a("a2a-9")]), &mut show, &mut report)
+            .expect("no write error");
+    }
+    assert_eq!(reported.len(), 2, "{reported:?}");
+    assert!(reported[0].contains("database is locked"), "{reported:?}");
+    assert!(reported[1].contains("readable again"), "{reported:?}");
+    assert_eq!(shown.len(), 1, "the message that arrives after recovery is shown");
+}

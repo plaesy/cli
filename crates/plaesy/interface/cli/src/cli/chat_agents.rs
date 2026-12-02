@@ -239,6 +239,7 @@ where
 pub struct Poll {
     seen: HashSet<String>,
     started: bool,
+    failing: bool,
 }
 
 impl Poll {
@@ -263,7 +264,8 @@ impl Poll {
     }
 
     /// Handles the outcome of one poll. Messages not shown before go to `show`. A failed read goes
-    /// to `report`, so a missing or locked relay is visible instead of silent.
+    /// to `report`, so a missing or locked relay is visible instead of silent. The first failure of
+    /// a run of failures is reported, and so is the recovery; the polls in between stay quiet.
     pub fn handle<F, E>(
         &mut self,
         fetched: Result<Vec<Incoming>, String>,
@@ -276,11 +278,22 @@ impl Poll {
     {
         match fetched {
             Ok(items) => {
+                if self.failing {
+                    self.failing = false;
+                    report("relay inbox readable again; new messages arrive as before");
+                }
                 if let Some(text) = self.accept(items) {
                     show(&text)?;
                 }
             }
-            Err(err) => report(&format!("relay inbox could not be read: {err}")),
+            Err(err) => {
+                if !self.failing {
+                    self.failing = true;
+                    report(&format!(
+                        "relay inbox could not be read ({err}); still checking, no messages until it recovers"
+                    ));
+                }
+            }
         }
         Ok(())
     }
