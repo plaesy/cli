@@ -71,7 +71,8 @@ mod tests {
 
     #[test]
     fn official_flow_example_is_valid() {
-        let text = include_str!("../../../../docs/adr/examples/flow-ir-1/kirim-faktur.json");
+        let text =
+            include_str!("../../../../.plaesy/decisions/examples/flow-ir-1/kirim-faktur.json");
         let doc: Value = serde_json::from_str(text).unwrap();
         assert!(validate_document(&doc).is_valid());
     }

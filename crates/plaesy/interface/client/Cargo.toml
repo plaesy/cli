@@ -19,6 +19,7 @@ mobile = []
 
 [dependencies]
 serde_json = { workspace = true }
+url = { workspace = true }
 # Renderer Dioxus (ADR 0011, delegasi owner). Hanya aktif dengan fitur `ui`.
 dioxus = { version = "0.7", optional = true, default-features = false, features = ["macro", "html", "hooks"] }
 # Dipakai langsung oleh makro rsx! yang dihasilkan Dioxus.

@@ -59,6 +59,8 @@ default-members = ["crates/plaesy/plaesy"]
 [workspace.dependencies]
 axum = { version = "0.8", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors"] }
+url = "2"
 tokio-tungstenite = "0.26"
 syn = { version = "2", features = ["full", "extra-traits", "parsing"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -1,6 +1,7 @@
 use super::*;
 use axum::body::{to_bytes, Body};
 use axum::http::Request;
+use futures_util::stream;
 use plaesy_adapter_sqlite::SqliteStore;
 use tower::ServiceExt;
 
@@ -30,6 +31,52 @@ async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
         serde_json::from_slice(&bytes).unwrap()
     };
     (status, json)
+}
+
+#[tokio::test]
+async fn http_cors_allows_only_configured_origin_and_json_post_preflight() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open(dir.path().join("docs.sqlite")).unwrap();
+    let shared: SharedStore = Arc::new(store);
+    let origins = vec!["https://ui.example.test".to_owned()];
+    let app = router_with_cors(shared, &origins);
+
+    let preflight = Request::builder()
+        .method("OPTIONS")
+        .uri("/v1/validate")
+        .header("origin", "https://ui.example.test")
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "content-type")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(preflight).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["access-control-allow-origin"],
+        "https://ui.example.test"
+    );
+    assert!(response.headers()["access-control-allow-methods"]
+        .to_str()
+        .unwrap()
+        .contains("POST"));
+    assert!(response.headers()["access-control-allow-headers"]
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase()
+        .contains("content-type"));
+
+    let denied = Request::builder()
+        .method("OPTIONS")
+        .uri("/v1/validate")
+        .header("origin", "https://evil.example.test")
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "content-type")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(denied).await.unwrap();
+    assert!(!response
+        .headers()
+        .contains_key("access-control-allow-origin"));
 }
 
 #[tokio::test]
@@ -222,8 +269,29 @@ async fn http_body_too_large_is_413() {
         .uri("/v1/documents/test-kind/test-id")
         .header("content-type", "application/json")
         .header("content-length", (MAX_BODY_BYTES + 1).to_string())
+        .header("x-request-id", "too-large-request")
         .body(Body::empty())
         .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(response.headers().contains_key("x-request-id"));
+}
+
+#[tokio::test]
+async fn http_body_without_content_length_is_still_limited() {
+    let (_dir, app) = app();
+    let chunks = stream::iter(vec![
+        Ok::<_, std::convert::Infallible>(vec![b'x'; MAX_BODY_BYTES as usize]),
+        Ok(vec![b'y']),
+    ]);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/validate")
+        .header("content-type", "application/json")
+        .body(Body::from_stream(chunks))
+        .unwrap();
+    assert!(request.headers().get("content-length").is_none());
+
     let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 }

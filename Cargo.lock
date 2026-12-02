@@ -6950,6 +6950,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ureq 2.12.1",
+ "url",
 ]
 
 [[package]]
@@ -6974,6 +6975,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tower",
+ "tower-http",
  "uuid",
 ]
 
