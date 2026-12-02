@@ -133,8 +133,9 @@ fn a_failed_history_append_restores_the_due_schedule() {
 }
 
 #[test]
-fn a_broken_automation_does_not_stop_the_others() {
-    // Regression for BUG-AUTOMATION-001: one bad cron used to abort the whole pass.
+fn gap_bug_automation_001() {
+    // BUG-AUTOMATION-001: one definition with a cron that does not parse (for example after a
+    // hand edit) must not stop run-due for the other automations.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "good");
@@ -160,6 +161,33 @@ fn a_broken_automation_does_not_stop_the_others() {
         !dir.join(LOCK_FILE).exists(),
         "the lock is released after a pass with failures"
     );
+}
+
+#[test]
+fn gap_bug_automation_002() {
+    // BUG-AUTOMATION-002: a save or history failure on a later automation must not hide the
+    // runs already recorded for the earlier ones.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "a-first");
+    make_interval(&dir, "b-second");
+    fs::create_dir(runs_for(&dir, "b-second")).expect("block second history file");
+
+    let report = pass(&dir, at(10, 0));
+    assert_eq!(
+        report.queued.len(),
+        1,
+        "the first automation is still queued"
+    );
+    assert_eq!(report.queued[0].0, "a-first");
+    assert_eq!(report.failed.len(), 1, "the second failure is listed");
+    assert_eq!(report.failed[0].0, "b-second");
+    assert_eq!(
+        load(&dir, "a-first").expect("load").last_run,
+        Some(at(10, 0)),
+        "the recorded run keeps its schedule"
+    );
+    assert_eq!(history(&dir, "a-first").expect("history").len(), 1);
 }
 
 #[test]
