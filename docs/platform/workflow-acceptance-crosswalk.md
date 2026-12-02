@@ -22,11 +22,11 @@ Open, not decided by the worker:
 
 ## OS automation
 
-Status: mechanism implemented and tested in scope; platform and action pin not yet approved by the owner (criterion 1 stays open).
+Status: mechanism implemented and tested in scope; platform and action pin approved by the owner on 2026-12-02 (criterion 1 closed).
 
 | Acceptance criterion | Evidence | Status |
 |---|---|---|
-| Supported OS/platform and allowed actions are explicitly approved and pinned | Pin file `.plaesy/os-automation.json` (`parse_pin`); default is no pin, so every action is refused (`os_automation_without_pin_refuses_every_action`). The pin values themselves need owner approval. Recommended default, not approved: platform `windows`, actions `read_file`, `write_file`, `list_dir`, sandbox root owner-chosen | open (needs owner input) |
+| Supported OS/platform and allowed actions are explicitly approved and pinned | Owner decision 2026-12-02 (orchestrator, cli-152): platform `windows`; actions `read_file`, `write_file`, `list_dir`; sandbox root `C:/Users/User/.plaesy/sandbox`. Pin file `.plaesy/os-automation.json` (local, not committed). Default without pin remains deny-all (`os_automation_without_pin_refuses_every_action`) | met (owner-approved pin) |
 | Every action is least-privilege, scoped, auditable and denied without grant/approval | `decide` in `domain/workflow/src/os_automation`; `os_automation_refusal_order_is_external_then_grant`; `os_automation_action_not_in_pin_is_refused_even_when_granted`; audit records action and reason only | met (scoped) |
 | Synthetic secrets and prohibited actions produce no side effects; cancellation honored | `os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audit`; `os_automation_path_outside_sandbox_is_refused_and_writes_nothing`; `os_automation_cancel_before_write_leaves_no_file`. Timeout is not applicable: the actions are synchronous filesystem calls | met (scoped); timeout N/A |
 | Isolation, failure recovery and operator-visible status pass on the declared platform | Path confinement with symlink and dangling-link refusal (`os_automation_symlink_out_of_sandbox_is_refused`, `os_automation_dangling_symlink_is_refused_not_followed`, unix only). Not isolation from the host: the process keeps host permissions. Run on Windows not yet verified in a committed run | partial |

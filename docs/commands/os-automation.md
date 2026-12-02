@@ -20,6 +20,10 @@ Create `.plaesy/os-automation.json` in the project. It is local state and is not
 
 The pin is the owner's decision. Inputs to a command cannot widen it, and a missing pin refuses every action.
 
+## Approved pin (decision 2026-12-02)
+
+The owner approved this pin. Platform `windows`; actions `read_file`, `write_file`, `list_dir`; sandbox root `C:/Users/User/.plaesy/sandbox` (created for this purpose). The pin file lives at `.plaesy/os-automation.json` in the project and is not committed. Changing the platform, the actions, or the sandbox needs a new owner decision.
+
 ## Grants and external effects
 
 Each action also needs:
