@@ -64,15 +64,17 @@ fn run_action(
     relative: &str,
     content_file: Option<&Path>,
 ) -> CliResult {
-    let action = Action::parse(action_name)
-        .ok_or_else(|| format!("unknown action: {action_name} (use read_file, write_file, or list_dir)"))?;
+    let action = Action::parse(action_name).ok_or_else(|| {
+        format!("unknown action: {action_name} (use read_file, write_file, or list_dir)")
+    })?;
     let state = root.join(".plaesy");
     std::fs::create_dir_all(&state)?;
     let pin = read_pin(&state.join(PIN_FILE))?;
 
     let content = match (action, content_file) {
-        (Action::WriteFile, Some(file)) => std::fs::read(file)
-            .map_err(|error| format!("cannot read content file: {error}"))?,
+        (Action::WriteFile, Some(file)) => {
+            std::fs::read(file).map_err(|error| format!("cannot read content file: {error}"))?
+        }
         (Action::WriteFile, None) => return Err("write_file needs --content-file".into()),
         _ => Vec::new(),
     };
@@ -114,7 +116,10 @@ fn run_action(
             Ok(())
         }
         Ok(Done::Wrote(bytes)) => {
-            println!("wrote {bytes} bytes sha256={} to {relative}", sha256_hex(&content));
+            println!(
+                "wrote {bytes} bytes sha256={} to {relative}",
+                sha256_hex(&content)
+            );
             Ok(())
         }
         Ok(Done::Listed(names)) => {

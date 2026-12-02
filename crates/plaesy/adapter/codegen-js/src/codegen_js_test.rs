@@ -24,56 +24,42 @@ fn js_action_with_retry_and_timeout_is_translated() {
 #[test]
 fn js_pass_module_is_translated_with_string_literal() {
     let generated = generate(&example("kirim-faktur.json")).unwrap();
-    assert!(
-        generated
-            .source
-            .contains("scope.m7 = { status: \"skipped\" };")
-    );
-    assert!(
-        generated
-            .report
-            .mapped
-            .iter()
-            .any(|m| m.module == "m7" && m.kind == "pass")
-    );
+    assert!(generated
+        .source
+        .contains("scope.m7 = { status: \"skipped\" };"));
+    assert!(generated
+        .report
+        .mapped
+        .iter()
+        .any(|m| m.module == "m7" && m.kind == "pass"));
 }
 
 #[test]
 fn js_branch_one_becomes_if_and_unsupported_member_throws_inside_it() {
     let generated = generate(&example("kirim-faktur.json")).unwrap();
     // m2 diterjemahkan: kondisi equality menjadi if, dan default menjadi else.
-    assert!(
-        generated
-            .report
-            .mapped
-            .iter()
-            .any(|m| m.module == "m2" && m.kind == "branch_one")
-    );
-    assert!(
-        generated
-            .source
-            .contains("if (scope.m1.invoice.status === \"draft\") {")
-    );
+    assert!(generated
+        .report
+        .mapped
+        .iter()
+        .any(|m| m.module == "m2" && m.kind == "branch_one"));
+    assert!(generated
+        .source
+        .contains("if (scope.m1.invoice.status === \"draft\") {"));
     assert!(generated.source.contains("} else {"));
     // m3 (approval) tidak didukung: tercatat kehilangan, dan melempar galat di dalam if-nya.
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m3" && l.kind == "approval")
-    );
-    assert!(
-        generated
-            .source
-            .contains("throw new Error(\"modul m3 (approval) belum didukung")
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m3" && l.kind == "approval"));
+    assert!(generated
+        .source
+        .contains("throw new Error(\"modul m3 (approval) belum didukung"));
     // m7 (pass, anggota default) tetap diterjemahkan.
-    assert!(
-        generated
-            .source
-            .contains("scope.m7 = { status: \"skipped\" };")
-    );
+    assert!(generated
+        .source
+        .contains("scope.m7 = { status: \"skipped\" };"));
 }
 
 #[test]
@@ -81,11 +67,9 @@ fn js_branch_not_equal_becomes_strict_inequality() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][1]["branches"][0]["when"] = json!("m1.invoice.status != 'paid'");
     let generated = generate(&doc).unwrap();
-    assert!(
-        generated
-            .source
-            .contains("if (scope.m1.invoice.status !== \"paid\") {")
-    );
+    assert!(generated
+        .source
+        .contains("if (scope.m1.invoice.status !== \"paid\") {"));
 }
 
 #[test]
@@ -93,26 +77,20 @@ fn js_branch_condition_outside_scope_loses_branch_and_its_members() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][1]["branches"][0]["when"] = json!("m1.invoice.total > 3");
     let generated = generate(&doc).unwrap();
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m2" && l.reason.contains("di luar cakupan"))
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m2" && l.reason.contains("di luar cakupan")));
     // Anggota cabang yang gagal ikut tercatat kehilangan, tidak ada yang lolos diam-diam.
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m3" && l.reason.contains("m2"))
-    );
-    assert!(
-        generated
-            .source
-            .contains("throw new Error(\"modul m2 (branch_one) belum didukung")
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m3" && l.reason.contains("m2")));
+    assert!(generated
+        .source
+        .contains("throw new Error(\"modul m2 (branch_one) belum didukung"));
 }
 
 #[test]
@@ -139,13 +117,11 @@ fn js_unsupported_expression_makes_the_module_a_loss() {
     // Ekspresi dengan operator di luar cakupan: modul ini harus menjadi kehilangan.
     doc["modules"][6]["inputs"]["status"] = json!("m1.invoice.status == 'paid'");
     let generated = generate(&doc).unwrap();
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan"))
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan")));
 }
 
 /// Memeriksa sintaks dengan `node --check` bila Node tersedia. Tanpa Node, tes ini dilewati dengan pesan.
@@ -180,30 +156,22 @@ fn js_for_each_translates_when_its_body_is_supported() {
     // m5 (anggota m4) memakai on_error "fail", yang didukung.
     doc["modules"][4]["on_error"] = json!("fail");
     let generated = generate(&doc).unwrap();
-    assert!(
-        generated
-            .report
-            .mapped
-            .iter()
-            .any(|m| m.module == "m4" && m.kind == "for_each")
-    );
-    assert!(
-        generated
-            .report
-            .mapped
-            .iter()
-            .any(|m| m.module == "m5" && m.kind == "action")
-    );
-    assert!(
-        generated
-            .source
-            .contains("for (const item of scope.m1.invoice.lines) {")
-    );
-    assert!(
-        generated
-            .source
-            .contains(r#"scope.m5 = await ctx.action("billing.check_line", { line: item });"#)
-    );
+    assert!(generated
+        .report
+        .mapped
+        .iter()
+        .any(|m| m.module == "m4" && m.kind == "for_each"));
+    assert!(generated
+        .report
+        .mapped
+        .iter()
+        .any(|m| m.module == "m5" && m.kind == "action"));
+    assert!(generated
+        .source
+        .contains("for (const item of scope.m1.invoice.lines) {"));
+    assert!(generated
+        .source
+        .contains(r#"scope.m5 = await ctx.action("billing.check_line", { line: item });"#));
     assert!(generated.source.contains("parallelism 10 dicatat"));
 }
 
@@ -217,13 +185,11 @@ fn js_for_each_stays_lost_when_body_uses_on_error_continue() {
         .find(|l| l.module == "m4")
         .expect("m4 harus kehilangan");
     assert!(m4.reason.contains("on_error"), "{}", m4.reason);
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m5" && l.reason.contains("anggota m4"))
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m5" && l.reason.contains("anggota m4")));
 }
 
 #[test]
@@ -246,11 +212,9 @@ fn js_item_value_outside_a_loop_is_refused() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][6]["inputs"]["status"] = json!("item.value");
     let generated = generate(&doc).unwrap();
-    assert!(
-        generated
-            .report
-            .lost
-            .iter()
-            .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan"))
-    );
+    assert!(generated
+        .report
+        .lost
+        .iter()
+        .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan")));
 }

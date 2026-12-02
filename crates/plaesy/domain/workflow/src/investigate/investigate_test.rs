@@ -167,7 +167,10 @@ fn investigate_execute_runs_each_stage_once_then_resumes_without_repeating() {
     let mut second = Fake::default();
     let again = execute(&log, "run-1", &stages, &mut second).unwrap();
     assert_eq!(again.stop, Stop::Completed);
-    assert!(second.side_effects.is_empty(), "a done stage must not run again");
+    assert!(
+        second.side_effects.is_empty(),
+        "a done stage must not run again"
+    );
     assert_eq!(again.evidence, report.evidence);
 }
 
@@ -235,7 +238,10 @@ fn investigate_refused_stage_runs_nothing_and_writes_no_record() {
     );
     assert_eq!(runner.side_effects, ["investigate"]);
     let states = stage_states(&log, "run-4").unwrap();
-    assert!(!states.contains_key("build"), "a refused stage leaves no record");
+    assert!(
+        !states.contains_key("build"),
+        "a refused stage leaves no record"
+    );
 }
 
 #[test]
@@ -265,7 +271,11 @@ fn investigate_runs_are_isolated_by_run_id() {
     execute(&log, "run-a", &stages, &mut runner).unwrap();
     let mut other = Fake::default();
     execute(&log, "run-b", &stages, &mut other).unwrap();
-    assert_eq!(other.side_effects.len(), 3, "run-b must not see run-a's records");
+    assert_eq!(
+        other.side_effects.len(),
+        3,
+        "run-b must not see run-a's records"
+    );
 }
 
 #[test]
@@ -282,8 +292,14 @@ fn investigate_next_step_matrix() {
     let done = StageState::Done(evidence("s", Some(0), "x"));
     assert_eq!(next_step(&stage("s", true), &done), Next::Skip);
     assert_eq!(next_step(&stage("s", false), &done), Next::Skip);
-    assert_eq!(next_step(&stage("s", true), &StageState::NotStarted), Next::Run);
-    assert_eq!(next_step(&stage("s", true), &StageState::Started), Next::Run);
+    assert_eq!(
+        next_step(&stage("s", true), &StageState::NotStarted),
+        Next::Run
+    );
+    assert_eq!(
+        next_step(&stage("s", true), &StageState::Started),
+        Next::Run
+    );
     assert_eq!(
         next_step(&stage("s", false), &StageState::Started),
         Next::Interrupted

@@ -66,7 +66,14 @@ fn os_automation_without_pin_refuses_every_action() {
 
     let output = plaesy(
         project.path(),
-        &["os-automation", "run", "--action", "list_dir", "--path", "."],
+        &[
+            "os-automation",
+            "run",
+            "--action",
+            "list_dir",
+            "--path",
+            ".",
+        ],
         true,
     );
     assert_eq!(output.status.code(), Some(1));
@@ -102,7 +109,10 @@ fn os_automation_refusal_order_is_external_then_grant() {
     let no_grant = plaesy(project.path(), &command, true);
     assert_eq!(no_grant.status.code(), Some(1));
     assert!(text(&no_grant.stderr).contains("refused (approval_required)"));
-    assert!(!sandbox.path().join("note.txt").exists(), "a refused write changes nothing");
+    assert!(
+        !sandbox.path().join("note.txt").exists(),
+        "a refused write changes nothing"
+    );
 }
 
 #[test]
@@ -134,7 +144,10 @@ fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audi
         true,
     );
     assert!(write.status.success(), "write: {write:?}");
-    assert!(!text(&write.stdout).contains(SECRET), "the write reports a hash, not the content");
+    assert!(
+        !text(&write.stdout).contains(SECRET),
+        "the write reports a hash, not the content"
+    );
     assert_eq!(
         fs::read_to_string(sandbox.path().join("box/vault.txt")).expect("written file"),
         SECRET
@@ -171,9 +184,18 @@ fn os_automation_granted_actions_run_inside_sandbox_and_secrets_stay_out_of_audi
     assert!(text(&list.stdout).contains("vault.txt"));
 
     let audit = fs::read_to_string(project.path().join(".plaesy/audit.log")).expect("audit log");
-    assert!(audit.contains("os:write_file") && audit.contains("os:read_file"), "{audit}");
-    assert!(!audit.contains(SECRET), "audit must not hold file content: {audit}");
-    assert!(!audit.contains("vault.txt"), "audit must not hold paths either: {audit}");
+    assert!(
+        audit.contains("os:write_file") && audit.contains("os:read_file"),
+        "{audit}"
+    );
+    assert!(
+        !audit.contains(SECRET),
+        "audit must not hold file content: {audit}"
+    );
+    assert!(
+        !audit.contains("vault.txt"),
+        "audit must not hold paths either: {audit}"
+    );
 }
 
 #[test]
@@ -202,7 +224,10 @@ fn os_automation_path_outside_sandbox_is_refused_and_writes_nothing() {
             true,
         );
         assert_eq!(output.status.code(), Some(1), "{relative}");
-        assert!(text(&output.stderr).contains("refused (path_outside_sandbox)"), "{relative}");
+        assert!(
+            text(&output.stderr).contains("refused (path_outside_sandbox)"),
+            "{relative}"
+        );
     }
     assert!(!parent.path().join("escape.txt").exists());
 }
@@ -215,7 +240,14 @@ fn os_automation_action_not_in_pin_is_refused_even_when_granted() {
     fs::write(sandbox.path().join("a.txt"), "a").expect("file");
     let output = plaesy(
         project.path(),
-        &["os-automation", "run", "--action", "read_file", "--path", "a.txt"],
+        &[
+            "os-automation",
+            "run",
+            "--action",
+            "read_file",
+            "--path",
+            "a.txt",
+        ],
         true,
     );
     assert_eq!(output.status.code(), Some(1));

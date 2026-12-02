@@ -212,8 +212,8 @@ async fn raw_request(app: axum::Router, request: &str) -> String {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
-        let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut chunk))
-            .await;
+        let read =
+            tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut chunk)).await;
         match read {
             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
             Ok(Ok(n)) => buffer.extend_from_slice(&chunk[..n]),

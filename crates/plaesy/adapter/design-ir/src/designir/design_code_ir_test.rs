@@ -312,9 +312,14 @@ fn design_code_ir_end_to_end_design_to_code_to_ir_and_back() {
     let text_again = convert::export(&canonical).unwrap();
     assert_eq!(text_again, text);
     let twice = convert::import(&text_again).unwrap().doc;
-    assert_eq!(dioxus_managed::render_block(&twice).unwrap(), canonical_block);
     assert_eq!(
-        dioxus_managed::parse_managed(&canonical_block).unwrap().nodes,
+        dioxus_managed::render_block(&twice).unwrap(),
+        canonical_block
+    );
+    assert_eq!(
+        dioxus_managed::parse_managed(&canonical_block)
+            .unwrap()
+            .nodes,
         read_back.nodes
     );
 }

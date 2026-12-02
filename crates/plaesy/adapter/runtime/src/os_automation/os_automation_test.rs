@@ -13,7 +13,10 @@ fn os_automation_write_then_read_round_trip_inside_sandbox() {
     let (_guard, root) = sandbox();
     let cancel = CancelFlag::new();
     let wrote = perform(&root, Action::WriteFile, "notes/a.txt", b"hello", &cancel);
-    assert!(wrote.is_err(), "the parent folder must exist before a write");
+    assert!(
+        wrote.is_err(),
+        "the parent folder must exist before a write"
+    );
     fs::create_dir(root.join("notes")).unwrap();
     assert_eq!(
         perform(&root, Action::WriteFile, "notes/a.txt", b"hello", &cancel),
@@ -35,7 +38,10 @@ fn os_automation_refuses_parent_traversal_and_absolute_paths() {
     let cancel = CancelFlag::new();
     for relative in ["../escape.txt", "a/../../escape.txt", "/etc/passwd"] {
         let result = perform(&root, Action::WriteFile, relative, b"x", &cancel);
-        assert!(matches!(result, Err(Stopped::Confined(_))), "{relative}: {result:?}");
+        assert!(
+            matches!(result, Err(Stopped::Confined(_))),
+            "{relative}: {result:?}"
+        );
     }
     assert!(!guard.path().join("escape.txt").exists());
 }
@@ -55,7 +61,13 @@ fn os_automation_cancel_before_write_leaves_no_file() {
 #[test]
 fn os_automation_missing_file_is_a_failure_not_a_write() {
     let (_guard, root) = sandbox();
-    let result = perform(&root, Action::ReadFile, "missing.txt", &[], &CancelFlag::new());
+    let result = perform(
+        &root,
+        Action::ReadFile,
+        "missing.txt",
+        &[],
+        &CancelFlag::new(),
+    );
     assert!(matches!(result, Err(Stopped::Failed(_))), "{result:?}");
 }
 
@@ -80,7 +92,16 @@ fn os_automation_dangling_symlink_is_refused_not_followed() {
     let (guard, root) = sandbox();
     let outside = guard.path().join("created-by-link.txt");
     std::os::unix::fs::symlink(&outside, root.join("dangling.txt")).unwrap();
-    let write = perform(&root, Action::WriteFile, "dangling.txt", b"x", &CancelFlag::new());
+    let write = perform(
+        &root,
+        Action::WriteFile,
+        "dangling.txt",
+        b"x",
+        &CancelFlag::new(),
+    );
     assert!(matches!(write, Err(Stopped::Confined(_))), "{write:?}");
-    assert!(!outside.exists(), "a dangling link must not create a file outside");
+    assert!(
+        !outside.exists(),
+        "a dangling link must not create a file outside"
+    );
 }

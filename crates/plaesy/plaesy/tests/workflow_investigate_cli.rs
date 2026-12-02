@@ -70,28 +70,49 @@ fn workflow_unapproved_program_is_refused_and_runs_nothing() {
     let spec_dir = tempdir().expect("spec dir");
     let spec = write_spec(
         spec_dir.path(),
-        spec_with(json!([{"id":"C1","stage":"revision","field":"exit","expected":"0"}]), true),
+        spec_with(
+            json!([{"id":"C1","stage":"revision","field":"exit","expected":"0"}]),
+            true,
+        ),
     );
     let spec_arg = spec.to_str().expect("utf-8 path");
 
     // External effects are off by default, so the refusal names that first.
-    let off = plaesy(project.path(), &["workflow", "run", "--spec", spec_arg], false);
+    let off = plaesy(
+        project.path(),
+        &["workflow", "run", "--spec", spec_arg],
+        false,
+    );
     assert_eq!(off.status.code(), Some(1));
     let text = stdout(&off);
-    assert!(text.contains("refused (external_effects_disabled)"), "{text}");
+    assert!(
+        text.contains("refused (external_effects_disabled)"),
+        "{text}"
+    );
     assert!(!text.contains("done exit="), "no stage may run: {text}");
     assert!(text.contains("verdict: unknown"), "{text}");
 
     // Turning effects on still refuses: the program was never approved.
-    let on = plaesy(project.path(), &["workflow", "run", "--spec", spec_arg], true);
+    let on = plaesy(
+        project.path(),
+        &["workflow", "run", "--spec", spec_arg],
+        true,
+    );
     assert_eq!(on.status.code(), Some(1));
     assert!(stdout(&on).contains("refused (approval_required)"));
 
     // Each decision reaches the audit trail, and the program path is recorded.
     let audit = fs::read_to_string(project.path().join(".plaesy/audit.log")).expect("audit log");
-    assert!(audit.contains("exec:") && audit.contains("approval_required"), "{audit}");
-    let run_log = fs::read_to_string(project.path().join(".plaesy/workflow.log")).unwrap_or_default();
-    assert!(!run_log.contains("started"), "a refused stage writes no start record: {run_log}");
+    assert!(
+        audit.contains("exec:") && audit.contains("approval_required"),
+        "{audit}"
+    );
+    let run_log =
+        fs::read_to_string(project.path().join(".plaesy/workflow.log")).unwrap_or_default();
+    assert!(
+        !run_log.contains("started"),
+        "a refused stage writes no start record: {run_log}"
+    );
 }
 
 #[test]
@@ -119,15 +140,26 @@ fn workflow_approved_program_runs_once_and_resumes_without_repeating() {
     );
     assert!(approve.status.success(), "approve failed: {approve:?}");
 
-    let first = plaesy(project.path(), &["workflow", "run", "--spec", spec_arg], true);
+    let first = plaesy(
+        project.path(),
+        &["workflow", "run", "--spec", spec_arg],
+        true,
+    );
     assert!(first.status.success(), "run failed: {first:?}");
     let text = stdout(&first);
     assert!(text.contains("stage revision: done exit=0"), "{text}");
-    assert!(text.contains("criterion C1") && text.contains("criterion C2"), "{text}");
+    assert!(
+        text.contains("criterion C1") && text.contains("criterion C2"),
+        "{text}"
+    );
     assert!(text.contains("verdict: pass"), "{text}");
 
     // A second run with the same id (the spec name) does not start the stage again.
-    let second = plaesy(project.path(), &["workflow", "run", "--spec", spec_arg], true);
+    let second = plaesy(
+        project.path(),
+        &["workflow", "run", "--spec", spec_arg],
+        true,
+    );
     assert!(second.status.success());
     assert!(stdout(&second).contains("verdict: pass"));
     let log = fs::read_to_string(project.path().join(".plaesy/workflow.log")).expect("run log");
@@ -155,12 +187,20 @@ fn workflow_criteria_decide_the_verdict_not_the_output_text() {
     );
     let output = plaesy(
         project.path(),
-        &["workflow", "run", "--spec", spec.to_str().expect("utf-8 path")],
+        &[
+            "workflow",
+            "run",
+            "--spec",
+            spec.to_str().expect("utf-8 path"),
+        ],
         true,
     );
     assert_eq!(output.status.code(), Some(1));
     let text = stdout(&output);
-    assert!(text.contains("criterion C2 (revision output_head = PASS): fail"), "{text}");
+    assert!(
+        text.contains("criterion C2 (revision output_head = PASS): fail"),
+        "{text}"
+    );
     assert!(text.contains("verdict: fail"), "{text}");
 }
 
@@ -190,13 +230,24 @@ fn workflow_criterion_on_missing_evidence_is_unknown_not_pass() {
     let spec_path = write_spec(spec_dir.path(), spec);
     let output = plaesy(
         project.path(),
-        &["workflow", "run", "--spec", spec_path.to_str().expect("utf-8 path")],
+        &[
+            "workflow",
+            "run",
+            "--spec",
+            spec_path.to_str().expect("utf-8 path"),
+        ],
         true,
     );
     assert_eq!(output.status.code(), Some(1));
     let text = stdout(&output);
-    assert!(text.contains("stage build: refused (approval_required)"), "{text}");
-    assert!(text.contains("criterion C2 (build exit = 0): unknown"), "{text}");
+    assert!(
+        text.contains("stage build: refused (approval_required)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("criterion C2 (build exit = 0): unknown"),
+        "{text}"
+    );
     assert!(text.contains("verdict: unknown"), "{text}");
 }
 
@@ -211,7 +262,12 @@ fn workflow_relative_program_is_rejected_before_anything_runs() {
     );
     let output = plaesy(
         project.path(),
-        &["workflow", "run", "--spec", spec.to_str().expect("utf-8 path")],
+        &[
+            "workflow",
+            "run",
+            "--spec",
+            spec.to_str().expect("utf-8 path"),
+        ],
         true,
     );
     assert_eq!(output.status.code(), Some(1));
@@ -221,6 +277,10 @@ fn workflow_relative_program_is_rejected_before_anything_runs() {
 }
 
 fn approve(root: &Path) {
-    let output = plaesy(root, &["approvals", "approve", &format!("exec:{PROGRAM}")], false);
+    let output = plaesy(
+        root,
+        &["approvals", "approve", &format!("exec:{PROGRAM}")],
+        false,
+    );
     assert!(output.status.success(), "approve failed: {output:?}");
 }

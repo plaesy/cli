@@ -16,12 +16,12 @@
 
 use super::{approvals::audit_at, common::find_root, CliResult};
 use clap::{Args as ClapArgs, Subcommand};
-use plaesy_adapter_runtime::runtime::native::{NativeProcessAdapter, ENV_ALLOWLIST};
-use plaesy_adapter_runtime::adapter::CancelFlag;
 use plaesy_adapter_runstore::RunLog;
+use plaesy_adapter_runtime::adapter::CancelFlag;
+use plaesy_adapter_runtime::runtime::native::{NativeProcessAdapter, ENV_ALLOWLIST};
 use plaesy_domain_workflow::investigate::{
     compare, criterion_results, execute, validate_stages, Criterion, CriterionResult, Evidence,
-    Field, Report, Stop, StageRunner, StageSpec, Verdict,
+    Field, Report, StageRunner, StageSpec, Stop, Verdict,
 };
 use plaesy_domain_workflow::policy::approvals::ApprovalStore;
 use plaesy_domain_workflow::policy::{may_run, Effect};
@@ -142,7 +142,10 @@ fn print_report(name: &str, run_id: &str, stages: &[StageSpec], report: &Report)
 
 fn stop_text(stop: &Stop, stage: &str) -> String {
     match stop {
-        Stop::Refused { stage: refused, reason } if refused == stage => {
+        Stop::Refused {
+            stage: refused,
+            reason,
+        } if refused == stage => {
             format!("refused ({reason})")
         }
         Stop::Failed { stage: failed } if failed == stage => "failed".to_owned(),

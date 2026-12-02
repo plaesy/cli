@@ -294,12 +294,9 @@ pub fn stage_states(
     let mut states = BTreeMap::new();
     for record in log.recover()?.records {
         let mut parts = record.splitn(5, '|');
-        let (Some("stage"), Some(verb), Some(record_run), Some(stage)) = (
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-        ) else {
+        let (Some("stage"), Some(verb), Some(record_run), Some(stage)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
             continue;
         };
         if record_run != run {
@@ -435,7 +432,9 @@ pub fn execute(
 ) -> Result<Report, ExecuteError> {
     validate_stages(stages).map_err(ExecuteError::InvalidStages)?;
     if !valid_id(run) {
-        return Err(ExecuteError::InvalidStages(format!("invalid run id: {run:?}")));
+        return Err(ExecuteError::InvalidStages(format!(
+            "invalid run id: {run:?}"
+        )));
     }
     let mut states = stage_states(log, run)?;
     let mut stop = Stop::Completed;

@@ -1,6 +1,6 @@
 use super::*;
-use rusqlite::Connection;
 use rusqlite::types::{ToSql, Value as SqlValue};
+use rusqlite::Connection;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -123,14 +123,12 @@ fn sql_many_to_many_becomes_junction_table() {
 fn sql_order_totals_query_uses_bound_parameters_and_joins() {
     let doc = example("crm.json");
     let q = query_named(&doc, "customer_order_totals");
-    assert!(
-        q.sql
-            .contains("LEFT JOIN \"orders\" ON \"customers\".\"id\" = \"orders\".\"customer_id\"")
-    );
-    assert!(
-        q.sql
-            .contains("COUNT(\"orders\".\"id\") AS \"order_count\"")
-    );
+    assert!(q
+        .sql
+        .contains("LEFT JOIN \"orders\" ON \"customers\".\"id\" = \"orders\".\"customer_id\""));
+    assert!(q
+        .sql
+        .contains("COUNT(\"orders\".\"id\") AS \"order_count\""));
     assert!(q.sql.contains("\"orders\".\"status\" = :status"));
     assert!(q.sql.contains("ORDER BY \"total_spent\" DESC"));
     assert!(q.sql.contains("LIMIT 50"));
