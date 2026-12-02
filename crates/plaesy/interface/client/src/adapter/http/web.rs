@@ -9,7 +9,11 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 pub enum FetchError {
     Network(String),
-    HttpStatus(u16),
+    /// Non-success status. `reason` is the server's `error` text when the body has one.
+    HttpStatus {
+        status: u16,
+        reason: Option<String>,
+    },
     InvalidJson(String),
 }
 
@@ -17,7 +21,14 @@ impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Network(msg) => write!(f, "jaringan: {msg}"),
-            Self::HttpStatus(status) => write!(f, "HTTP status: {status}"),
+            Self::HttpStatus {
+                status,
+                reason: None,
+            } => write!(f, "HTTP status: {status}"),
+            Self::HttpStatus {
+                status,
+                reason: Some(reason),
+            } => write!(f, "HTTP status: {status}: {reason}"),
             Self::InvalidJson(msg) => write!(f, "JSON tidak valid: {msg}"),
         }
     }
@@ -80,11 +91,14 @@ pub struct ValidationOutcome {
 }
 
 /// Reject non-success HTTP responses before decoding an API body.
-pub(super) fn ensure_success_status(status: u16) -> Result<(), FetchError> {
+pub(super) fn ensure_success_status(status: u16, body: &str) -> Result<(), FetchError> {
     if (200..300).contains(&status) {
         Ok(())
     } else {
-        Err(FetchError::HttpStatus(status))
+        Err(FetchError::HttpStatus {
+            status,
+            reason: super::error_reason(body),
+        })
     }
 }
 
@@ -442,11 +456,12 @@ pub async fn authorized_json_get(
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }
 
@@ -484,11 +499,12 @@ pub async fn authorized_json_mutation(
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }
 
@@ -531,11 +547,12 @@ pub async fn post_json(url: &str, body: &Value) -> Result<Value, FetchError> {
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }
 

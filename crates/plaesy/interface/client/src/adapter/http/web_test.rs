@@ -155,9 +155,31 @@ fn tenancy_requests_use_real_authorized_mutation_routes() {
 
 #[test]
 fn validation_http_status_accepts_success_and_rejects_server_errors() {
-    assert_eq!(ensure_success_status(200), Ok(()));
-    assert_eq!(ensure_success_status(299), Ok(()));
-    assert_eq!(ensure_success_status(503), Err(FetchError::HttpStatus(503)));
+    assert_eq!(ensure_success_status(200, "{}"), Ok(()));
+    assert_eq!(ensure_success_status(299, "{}"), Ok(()));
+    assert_eq!(
+        ensure_success_status(503, ""),
+        Err(FetchError::HttpStatus {
+            status: 503,
+            reason: None,
+        })
+    );
+}
+
+#[test]
+fn gap_ux_admin_004_server_reason_is_kept_in_the_error() {
+    let error = ensure_success_status(400, r#"{"error":"tugas pemblokir ditutup"}"#).unwrap_err();
+    assert_eq!(
+        error,
+        FetchError::HttpStatus {
+            status: 400,
+            reason: Some("tugas pemblokir ditutup".to_owned()),
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "HTTP status: 400: tugas pemblokir ditutup"
+    );
 }
 
 #[test]
@@ -240,7 +262,7 @@ fn validation_http_error_status_selects_local_fallback() {
         valid: false,
         errors: vec!["local fallback".to_owned()],
     };
-    let outcome = decode_or_fallback(ensure_success_status(503).map(|()| json!({})), || {
+    let outcome = decode_or_fallback(ensure_success_status(503, "").map(|()| json!({})), || {
         fallback_report.clone()
     });
 

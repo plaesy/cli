@@ -6,6 +6,9 @@ use crate::adapter::http::web::{
     tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
     OrgSummary,
 };
+use crate::features::admin::{
+    action_block_reason, api_missing_notice, FormStatus, FORM_STYLE, ORGS_NOT_LOADED,
+};
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -279,6 +282,7 @@ fn AdminApp() -> Element {
     let mut member_user = use_signal(String::new);
     let mut member_role = use_signal(|| "member".to_owned());
     let mut workspace = use_signal(String::new);
+    let mut role_workspace = use_signal(String::new);
     let mut workspace_org = use_signal(String::new);
     let mut project_id = use_signal(String::new);
     let mut project_workspace = use_signal(String::new);
@@ -286,17 +290,21 @@ fn AdminApp() -> Element {
     let mut role_default = use_signal(|| "view".to_owned());
     let mut assign_user = use_signal(String::new);
     let mut assign_role = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut result = use_signal(|| None::<String>);
-    let mut error = use_signal(|| None::<String>);
+    // UX-ADMIN-005: each form and list action has its own busy flag, result, and error.
+    let mut create_org_status = use_signal(FormStatus::default);
+    let mut add_member_status = use_signal(FormStatus::default);
+    let mut create_workspace_status = use_signal(FormStatus::default);
+    let mut create_project_status = use_signal(FormStatus::default);
+    let mut define_role_status = use_signal(FormStatus::default);
+    let mut assign_role_status = use_signal(FormStatus::default);
     // `None` means "not loaded". It is never filled with placeholder rows.
     let mut orgs = use_signal(|| None::<Vec<OrgSummary>>);
-    let mut orgs_error = use_signal(|| None::<String>);
+    let mut orgs_load = use_signal(FormStatus::default);
     // Member list of one organization: (organization id, members). `None` is "not loaded".
     let mut members = use_signal(|| None::<(String, Vec<OrgMember>)>);
-    let mut members_error = use_signal(|| None::<String>);
+    let mut members_load = use_signal(FormStatus::default);
     rsx! {
-        style { {STYLE} }
+        style { {STYLE} {FORM_STYLE} }
         div { class: "admin-shell",
             header { class: "topbar",
                 span { class: "brand-mark", "P" }
@@ -321,6 +329,9 @@ fn AdminApp() -> Element {
                             OidcSetup::Valid(_) => "The settings are well formed, but this web client has no OIDC authorization callback, PKCE exchange, or session/logout endpoint yet. No login action is shown, and the page stays read-only until that integration exists.".to_owned(),
                         } }
                     }
+                }
+                if let Some(notice) = api_missing_notice(api.is_some()) {
+                    p { class: "status-note", role: "alert", {notice} }
                 }
                 section { class: "grid", "aria-label": "Admin capabilities and API status",
                     article { class: "card",
@@ -354,26 +365,28 @@ fn AdminApp() -> Element {
                 }
                 section { class: "admin-actions", h2 { "Organizations" }
                     p { "Lists only the organizations this account may see, from the server. Without a signed-in session nothing is loaded." }
-                    button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                        let Some(config) = api else { orgs_error.set(Some("Admin API URL is not configured.".into())); return; };
-                        busy.set(true); orgs_error.set(None);
+                    if let Some(reason) = action_block_reason(auth_ready, api.is_some()) {
+                        p { class: "action-reason", {reason} }
+                    }
+                    button { disabled: !auth_ready || api.is_none() || orgs_load().busy, onclick: move |_| {
+                        let Some(config) = api else { orgs_load.write().fail("Admin API URL is not configured."); return; };
+                        orgs_load.write().start();
                         spawn(async move {
                             let path = tenancy_list_orgs_path();
                             match authorized_json_get(config.base_url, path, token().as_deref().unwrap_or_default()).await {
                                 Ok(value) => match decode_org_list(&value) {
-                                    Ok(list) => orgs.set(Some(list)),
-                                    Err(problem) => orgs_error.set(Some(problem.to_string())),
+                                    Ok(list) => { orgs.set(Some(list)); orgs_load.write().done(); }
+                                    Err(problem) => orgs_load.write().fail(problem.to_string()),
                                 },
-                                Err(problem) => orgs_error.set(Some(problem.to_string())),
+                                Err(problem) => orgs_load.write().fail(problem.to_string()),
                             }
-                            busy.set(false);
                         });
-                    }, if busy() { "Loading…" } else { "Load organizations" } }
-                    if let Some(message) = orgs_error() {
+                    }, if orgs_load().busy { "Loading…" } else { "Load organizations" } }
+                    if let Some(message) = orgs_load().error {
                         p { role: "alert", "{message}" }
                     }
                     match orgs() {
-                        None => rsx! { p { "Not loaded. Sign in to list organizations." } },
+                        None => rsx! { p { {ORGS_NOT_LOADED} } },
                         Some(list) if list.is_empty() => rsx! { p { "No organizations are visible to this account." } },
                         Some(list) => rsx! {
                             ul { "aria-label": "Organizations",
@@ -387,22 +400,21 @@ fn AdminApp() -> Element {
                                                 li { key: "{feature}", "{feature}: {status}" }
                                             }
                                         }
-                                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: {
+                                        button { disabled: !auth_ready || api.is_none() || members_load().busy, onclick: {
                                             let org_id = org.id.clone();
                                             move |_| {
-                                                let Some(config) = api else { members_error.set(Some("Admin API URL is not configured.".into())); return; };
+                                                let Some(config) = api else { members_load.write().fail("Admin API URL is not configured."); return; };
                                                 let org_id = org_id.clone();
-                                                busy.set(true); members_error.set(None);
+                                                members_load.write().start();
                                                 spawn(async move {
                                                     let path = tenancy_list_org_members_path(&org_id);
                                                     match authorized_json_get(config.base_url, &path, token().as_deref().unwrap_or_default()).await {
                                                         Ok(value) => match decode_member_list(&value) {
-                                                            Ok(list) => members.set(Some((org_id.clone(), list))),
-                                                            Err(problem) => members_error.set(Some(problem.to_string())),
+                                                            Ok(list) => { members.set(Some((org_id.clone(), list))); members_load.write().done(); }
+                                                            Err(problem) => members_load.write().fail(problem.to_string()),
                                                         },
-                                                        Err(problem) => members_error.set(Some(problem.to_string())),
+                                                        Err(problem) => members_load.write().fail(problem.to_string()),
                                                     }
-                                                    busy.set(false);
                                                 });
                                             }
                                         }, "Show members" }
@@ -412,7 +424,7 @@ fn AdminApp() -> Element {
                         },
                     }
                 }
-                if let Some(message) = members_error() {
+                if let Some(message) = members_load().error {
                     p { role: "alert", "{message}" }
                 }
                 if let Some((org_name, list)) = members() {
@@ -426,110 +438,117 @@ fn AdminApp() -> Element {
                 }
                 section { class: "admin-actions", h2 { "Tenant administration" }
                     p { "Creates and role changes use existing authorization-checked API routes. OIDC session establishment remains unavailable; actions stay disabled until host integration supplies authenticated session." }
+                    if let Some(reason) = action_block_reason(auth_ready, api.is_some()) {
+                        p { class: "action-reason", {reason} }
+                    }
                     div { class: "admin-form",
                         h3 { "Create organization" }
                         label { "Organization ID", input { value: "{org_id}", oninput: move |event| org_id.set(event.value()) } }
                         label { "Initial admin user ID", input { value: "{admin_id}", oninput: move |event| admin_id.set(event.value()) } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
+                        button { disabled: !auth_ready || api.is_none() || create_org_status().busy, onclick: move |_| {
+                            let Some(config) = api else { create_org_status.write().fail("Admin API URL is not configured."); return; };
                             let request = tenancy_create_org_request(&org_id(), &admin_id());
-                            busy.set(true); error.set(None); result.set(None);
+                            create_org_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Organization created.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => create_org_status.write().succeed("Organization created."),
+                                    Err(problem) => create_org_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Create organization" } }
+                        }, if create_org_status().busy { "Saving…" } else { "Create organization" } }
+                        if let Some(message) = create_org_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = create_org_status().error { p { role: "alert", "{message}" } }
                     }
                     div { class: "admin-form",
                         h3 { "Add organization member" }
                         label { "Organization ID", input { value: "{member_org}", oninput: move |event| member_org.set(event.value()) } }
                         label { "User ID", input { value: "{member_user}", oninput: move |event| member_user.set(event.value()) } }
                         label { "Organization role", select { value: "{member_role}", oninput: move |event| member_role.set(event.value()), option { value: "member", "member" }, option { value: "admin", "admin" } } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
+                        button { disabled: !auth_ready || api.is_none() || add_member_status().busy, onclick: move |_| {
+                            let Some(config) = api else { add_member_status.write().fail("Admin API URL is not configured."); return; };
                             let request = tenancy_add_org_member_request(&member_org(), &member_user(), &member_role());
-                            busy.set(true); error.set(None); result.set(None);
+                            add_member_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Organization member added.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => add_member_status.write().succeed("Organization member added."),
+                                    Err(problem) => add_member_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Add member" } }
+                        }, if add_member_status().busy { "Saving…" } else { "Add member" } }
+                        if let Some(message) = add_member_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = add_member_status().error { p { role: "alert", "{message}" } }
                     }
                     div { class: "admin-form",
                         h3 { "Create workspace" }
                         label { "Workspace ID", input { value: "{workspace}", oninput: move |event| workspace.set(event.value()) } }
                         label { "Organization ID", input { value: "{workspace_org}", oninput: move |event| workspace_org.set(event.value()) } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
+                        button { disabled: !auth_ready || api.is_none() || create_workspace_status().busy, onclick: move |_| {
+                            let Some(config) = api else { create_workspace_status.write().fail("Admin API URL is not configured."); return; };
                             let request = tenancy_create_workspace_request(&workspace(), &workspace_org());
-                            busy.set(true); error.set(None); result.set(None);
+                            create_workspace_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Workspace created.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => create_workspace_status.write().succeed("Workspace created."),
+                                    Err(problem) => create_workspace_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Create workspace" } }
+                        }, if create_workspace_status().busy { "Saving…" } else { "Create workspace" } }
+                        if let Some(message) = create_workspace_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = create_workspace_status().error { p { role: "alert", "{message}" } }
                     }
                     div { class: "admin-form",
                         h3 { "Create project" }
                         label { "Project ID", input { value: "{project_id}", oninput: move |event| project_id.set(event.value()) } }
                         label { "Workspace ID", input { value: "{project_workspace}", oninput: move |event| project_workspace.set(event.value()) } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
+                        button { disabled: !auth_ready || api.is_none() || create_project_status().busy, onclick: move |_| {
+                            let Some(config) = api else { create_project_status.write().fail("Admin API URL is not configured."); return; };
                             let request = tenancy_create_project_request(&project_id(), &project_workspace());
-                            busy.set(true); error.set(None); result.set(None);
+                            create_project_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Project created.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => create_project_status.write().succeed("Project created."),
+                                    Err(problem) => create_project_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Create project" } }
+                        }, if create_project_status().busy { "Saving…" } else { "Create project" } }
+                        if let Some(message) = create_project_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = create_project_status().error { p { role: "alert", "{message}" } }
                     }
                     div { class: "admin-form",
                         h3 { "Define and assign workspace role" }
-                        label { "Workspace ID", input { value: "{workspace}", oninput: move |event| workspace.set(event.value()) } }
+                        label { "Workspace ID", input { value: "{role_workspace}", oninput: move |event| role_workspace.set(event.value()) } }
                         label { "Role name", input { value: "{role_name}", oninput: move |event| role_name.set(event.value()) } }
                         label { "Default access", select { value: "{role_default}", oninput: move |event| role_default.set(event.value()), option { value: "none", "none" }, option { value: "view", "view" }, option { value: "edit", "edit" }, option { value: "full", "full" } } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
+                        button { disabled: !auth_ready || api.is_none() || define_role_status().busy, onclick: move |_| {
+                            let Some(config) = api else { define_role_status.write().fail("Admin API URL is not configured."); return; };
                             let definition = json!({"default": role_default(), "overrides": {}});
-                            let request = tenancy_define_role_request(&workspace(), &role_name(), definition);
-                            busy.set(true); error.set(None); result.set(None);
+                            let request = tenancy_define_role_request(&role_workspace(), &role_name(), definition);
+                            define_role_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Workspace role defined.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => define_role_status.write().succeed("Workspace role defined."),
+                                    Err(problem) => define_role_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Define role" } }
+                        }, if define_role_status().busy { "Saving…" } else { "Define role" } }
+                        if let Some(message) = define_role_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = define_role_status().error { p { role: "alert", "{message}" } }
                         label { "User ID to assign", input { value: "{assign_user}", oninput: move |event| assign_user.set(event.value()) } }
                         label { "Role name to assign", input { value: "{assign_role}", oninput: move |event| assign_role.set(event.value()) } }
-                        button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
-                            let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
-                            let request = tenancy_assign_workspace_role_request(&workspace(), &assign_user(), &assign_role());
-                            busy.set(true); error.set(None); result.set(None);
+                        button { disabled: !auth_ready || api.is_none() || assign_role_status().busy, onclick: move |_| {
+                            let Some(config) = api else { assign_role_status.write().fail("Admin API URL is not configured."); return; };
+                            let request = tenancy_assign_workspace_role_request(&role_workspace(), &assign_user(), &assign_role());
+                            assign_role_status.write().start();
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
-                                    Ok(_) => result.set(Some("Workspace role assigned.".into())),
-                                    Err(problem) => error.set(Some(problem.to_string())),
+                                    Ok(_) => assign_role_status.write().succeed("Workspace role assigned."),
+                                    Err(problem) => assign_role_status.write().fail(problem.to_string()),
                                 }
-                                busy.set(false);
                             });
-                        }, if busy() { "Saving…" } else { "Assign role" } }
+                        }, if assign_role_status().busy { "Saving…" } else { "Assign role" } }
+                        if let Some(message) = assign_role_status().result { p { role: "status", "{message}" } }
+                        if let Some(message) = assign_role_status().error { p { role: "alert", "{message}" } }
                     }
-                    if let Some(message) = result() { p { role: "status", "{message}" } }
-                    if let Some(message) = error() { p { role: "alert", "{message}" } }
                 }
                 p { class: "foot", "No passwords, fake identities, or tenant data are synthesized. Membership and role changes require the real server authorization checks." }
             }
