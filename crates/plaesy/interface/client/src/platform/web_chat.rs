@@ -4,10 +4,10 @@
 //! Aturan protokol ada di `features::chat::state` dan `adapter::ws::rpc`. File ini hanya menjalankan
 //! sambungan dan menampilkan state.
 //!
-//! Batas yang diketahui: server mewajibkan `Authorization: Bearer` pada handshake, dan API WebSocket
-//! browser tidak bisa mengirim header itu. Sambungan dari browser karena itu ditolak, dan layar
-//! menampilkan status "ditolak" sampai server menerima autentikasi lain. Daftar task belum ada
-//! endpoint REST, jadi tab Task hanya menyatakan itu.
+//! Alamat WebSocket diambil dari halaman (`/v1/ws` di host yang sama). Tab Task memuat
+//! `GET /v1/tasks`. Server yang memakai tenancy mewajibkan `Authorization: Bearer` pada handshake,
+//! dan API WebSocket browser tidak bisa mengirim header itu; sambungan ke server seperti itu ditolak
+//! dan layar menampilkan status "ditolak". Server lokal (loopback tanpa tenancy) tidak memerlukan token.
 
 use crate::adapter::ws::rpc::{self, reconnect_delay};
 use crate::features::chat::state::{ChatState, Outbound, Reload, Status};
@@ -19,8 +19,67 @@ use gloo_net::websocket::{futures::WebSocket, Message};
 use gloo_timers::future::TimeoutFuture;
 use std::time::Duration;
 
-/// Alamat `ws://` atau `wss://` server, diatur saat build. Tanpa nilai ini sambungan tidak dicoba.
-const WS_URL: Option<&str> = option_env!("PLAESY_CHAT_WS_URL");
+/// Alamat `ws://` atau `wss://` override dari build (`PLAESY_CHAT_WS_URL`). Tanpa nilai ini alamat
+/// diambil dari halaman: `/v1/ws` di host tempat halaman dibuka.
+const WS_URL_OVERRIDE: Option<&str> = option_env!("PLAESY_CHAT_WS_URL");
+
+/// Origin halaman (`http://host:port`) dari `window.location`.
+fn page_origin() -> Option<String> {
+    let location = js_sys::Reflect::get(&js_sys::global(), &"location".into()).ok()?;
+    js_sys::Reflect::get(&location, &"origin".into())
+        .ok()?
+        .as_string()
+}
+
+/// Alamat WebSocket yang dipakai halaman ini.
+fn ws_url() -> Option<String> {
+    if let Some(url) = WS_URL_OVERRIDE {
+        return Some(url.to_owned());
+    }
+    let origin = page_origin()?;
+    let base = match origin.strip_prefix("https://") {
+        Some(host) => format!("wss://{host}"),
+        None => format!("ws://{}", origin.strip_prefix("http://")?),
+    };
+    Some(format!("{base}/v1/ws"))
+}
+
+/// Satu baris tabel task dari `GET /v1/tasks`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskRow {
+    pub status: String,
+    pub name: String,
+    pub title: String,
+    pub phase: String,
+}
+
+/// Memuat daftar task dari REST `GET /v1/tasks` pada origin halaman.
+async fn fetch_tasks() -> Result<Vec<TaskRow>, String> {
+    let response = gloo_net::http::Request::get("/v1/tasks")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.ok() {
+        return Err(format!("server menjawab HTTP {}", response.status()));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+    let rows = body["tasks"]
+        .as_array()
+        .ok_or("respons tidak punya daftar tasks")?;
+    Ok(rows
+        .iter()
+        .map(|task| TaskRow {
+            status: text_field(task, "status"),
+            name: text_field(task, "name"),
+            title: text_field(task, "title"),
+            phase: text_field(task, "phase"),
+        })
+        .collect())
+}
+
+fn text_field(task: &serde_json::Value, key: &str) -> String {
+    task[key].as_str().unwrap_or_default().to_owned()
+}
 
 /// Pesan yang ditampilkan saat `session.resync_required` berarti state thread harus dimuat lewat REST.
 const SNAPSHOT_UNAVAILABLE: &str =
@@ -30,18 +89,40 @@ const SNAPSHOT_UNAVAILABLE: &str =
 const MAX_FAILED_ATTEMPTS: u32 = 3;
 
 const STYLE: &str = "
-body { font-family: system-ui, sans-serif; margin: 0; }
-.chat-shell { display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
-.chat-side { border-right: 1px solid #ddd; padding: 12px; overflow: auto; }
-.chat-main { display: flex; flex-direction: column; padding: 12px; min-width: 0; }
-.chat-messages { flex: 1; overflow: auto; }
-.chat-msg { margin: 8px 0; padding: 8px; border-radius: 6px; background: #f4f4f5; }
-.chat-msg .who { font-size: 12px; color: #666; }
-.chat-status { font-size: 12px; color: #444; }
-.chat-thread.active { font-weight: 600; }
-.chat-composer { display: flex; gap: 8px; }
-.chat-composer textarea { flex: 1; min-height: 48px; }
-.chat-notice { color: #9a3412; font-size: 13px; }
+:root { --fg: #0F172A; --muted: #475569; --bg: #FFFFFF; --surface: #F1F5FD; --border: #E4ECFC; --primary: #2563EB; --danger: #DC2626; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.5; color: var(--fg); background: var(--bg); }
+button, textarea { font: inherit; }
+button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; transition: background-color 200ms ease, border-color 200ms ease; }
+button:hover:not(:disabled) { background: var(--surface); }
+button:disabled { color: var(--muted); cursor: not-allowed; }
+button[aria-pressed='true'], .chat-thread[aria-current='true'] { border-color: var(--primary); color: var(--primary); font-weight: 600; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; resize: vertical; }
+.chat-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.chat-status { font-size: 14px; color: var(--muted); }
+.chat-shell { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; height: calc(100vh - 57px); }
+.chat-side { border-right: 1px solid var(--border); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.chat-side .chat-thread { text-align: left; width: 100%; }
+.chat-main { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
+.chat-messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.chat-msg { max-width: 72ch; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+.chat-msg .who { font-size: 13px; color: var(--muted); }
+.chat-msg .chat-status { font-size: 13px; }
+.chat-composer { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.chat-composer textarea { flex: 1 1 240px; }
+.chat-notice { color: #9a3412; font-size: 14px; margin: 0; }
+.chat-tasks { width: 100%; border-collapse: collapse; font-size: 15px; }
+.chat-tasks th, .chat-tasks td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.chat-tasks th { color: var(--muted); font-weight: 600; }
+.chat-danger { color: var(--danger); }
+.chat-tasks-wrap { overflow-x: auto; }
+@media (max-width: 767px) {
+  .chat-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 57px); }
+  .chat-side { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; overflow: visible; }
+  .chat-side .chat-thread { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
 ";
 
 /// Keadaan sambungan yang ditampilkan di layar.
@@ -73,7 +154,7 @@ pub enum Command {
 /// Menjalankan `ws_url` sampai coroutine dihentikan. Setiap koneksi baru: `session.resume` untuk
 /// tiap thread, lalu `chat.send` untuk pesan yang belum diakui (lihat `ChatState::on_connected`).
 async fn run_link(
-    ws_url: &'static str,
+    ws_url: String,
     mut state: Signal<ChatState>,
     mut link: Signal<Link>,
     mut notice: Signal<Option<String>>,
@@ -82,7 +163,7 @@ async fn run_link(
     let mut failed_attempts: u32 = 0;
     loop {
         link.set(Link::Connecting);
-        let socket = match WebSocket::open(ws_url) {
+        let socket = match WebSocket::open(&ws_url) {
             Ok(socket) => socket,
             Err(error) => {
                 link.set(Link::Offline(error.to_string()));
@@ -244,7 +325,7 @@ enum Tab {
 pub fn ChatApp() -> Element {
     let mut state = use_signal(ChatState::new);
     let link = use_signal(|| {
-        if WS_URL.is_some() {
+        if ws_url().is_some() {
             Link::Connecting
         } else {
             Link::Unconfigured
@@ -256,8 +337,17 @@ pub fn ChatApp() -> Element {
     let mut tab = use_signal(|| Tab::Chat);
 
     let commands = use_coroutine(move |rx: UnboundedReceiver<Command>| async move {
-        if let Some(url) = WS_URL {
+        if let Some(url) = ws_url() {
             run_link(url, state, link, notice, rx).await;
+        }
+    });
+
+    let mut reload_tasks = use_signal(|| 0u32);
+    let tasks = use_resource(move || {
+        let generation = reload_tasks();
+        async move {
+            let _ = generation;
+            fetch_tasks().await
         }
     });
 
@@ -280,14 +370,36 @@ pub fn ChatApp() -> Element {
     rsx! {
         style { {STYLE} }
         header { class: "chat-header",
-            button { onclick: move |_| tab.set(Tab::Chat), "Chat" }
-            button { onclick: move |_| tab.set(Tab::Tasks), "Task" }
-            span { class: "chat-status", " {link_text}" }
+            button { "aria-pressed": "{tab() == Tab::Chat}", onclick: move |_| tab.set(Tab::Chat), "Chat" }
+            button { "aria-pressed": "{tab() == Tab::Tasks}", onclick: move |_| tab.set(Tab::Tasks), "Task" }
+            span { class: "chat-status", role: "status", "aria-live": "polite", " {link_text}" }
         }
         if tab() == Tab::Tasks {
             main { class: "chat-main",
                 h1 { "Task" }
-                p { "Daftar dan status task belum tersedia. Server tidak punya endpoint REST untuk task dari vault (`.plaesy/tasks`), dan klien tidak membaca vault langsung." }
+                button { onclick: move |_| reload_tasks += 1, "Muat ulang" }
+                match tasks.read_unchecked().clone() {
+                    None => rsx! { p { "Memuat daftar task..." } },
+                    Some(Err(message)) => rsx! { p { class: "chat-notice", "Daftar task gagal dimuat: {message}" } },
+                    Some(Ok(rows)) if rows.is_empty() => rsx! { p { "Belum ada task di server." } },
+                    Some(Ok(rows)) => rsx! {
+                        div { class: "chat-tasks-wrap",
+                        table { class: "chat-tasks",
+                            thead { tr { th { "Status" } th { "Nama" } th { "Judul" } th { "Fase" } } }
+                            tbody {
+                                for row in rows.iter() {
+                                    tr { key: "{row.name}",
+                                        td { "{row.status}" }
+                                        td { "{row.name}" }
+                                        td { "{row.title}" }
+                                        td { "{row.phase}" }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                    },
+                }
             }
         } else {
             div { class: "chat-shell",
@@ -305,7 +417,8 @@ pub fn ChatApp() -> Element {
                     for id in thread_ids.clone() {
                         button {
                             key: "{id}",
-                            class: if active.as_deref() == Some(id.as_str()) { "chat-thread active" } else { "chat-thread" },
+                            class: "chat-thread",
+                            "aria-current": "{active.as_deref() == Some(id.as_str())}",
                             onclick: {
                                 let click_id = id.clone();
                                 move |_| selected.set(Some(click_id.clone()))
@@ -323,7 +436,7 @@ pub fn ChatApp() -> Element {
                             } else if thread.reload == Reload::Needed {
                                 p { class: "chat-notice", "Thread perlu dimuat ulang. {SNAPSHOT_UNAVAILABLE}" }
                             }
-                            div { class: "chat-messages",
+                            div { class: "chat-messages", role: "log", "aria-live": "polite",
                                 for message in thread.messages.iter() {
                                     div { class: "chat-msg", key: "{message.client_msg_id}",
                                         div { class: "who", "Anda" }
@@ -337,10 +450,11 @@ pub fn ChatApp() -> Element {
                                 }
                             }
                             if let Some(text) = notice() {
-                                p { class: "chat-notice", "{text}" }
+                                p { class: "chat-notice", role: "alert", "{text}" }
                             }
                             div { class: "chat-composer",
                                 textarea {
+                                    "aria-label": "Tulis pesan",
                                     value: "{draft}",
                                     placeholder: "Tulis pesan",
                                     oninput: move |event| draft.set(event.value()),
