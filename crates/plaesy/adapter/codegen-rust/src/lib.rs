@@ -149,6 +149,26 @@ pub fn generate(doc: &Value) -> Result<Generated, CodegenError> {
             body.push_str(&emit(&mut ctx, module, 1, false));
         }
     }
+    // Setiap modul harus tercatat tepat sekali. Anggota kontainer yang tidak ikut dipancarkan
+    // (induknya di luar cakupan) dicatat sebagai kehilangan, tidak dibuang diam-diam.
+    let reported: BTreeSet<String> = ctx
+        .report
+        .mapped
+        .iter()
+        .map(|m| m.module.clone())
+        .chain(ctx.report.lost.iter().map(|l| l.module.clone()))
+        .collect();
+    for module in &all {
+        let id = str_field(module, "id");
+        if !reported.contains(&id) {
+            ctx.report.lost.push(Loss {
+                module: id,
+                kind: str_field(module, "kind"),
+                reason: "induk modul di luar cakupan codegen-rust, anggota ini tidak diterjemahkan"
+                    .to_owned(),
+            });
+        }
+    }
 
     let source = format!(
         "// Dibuat dari flow-ir/1 {name:?} ({doc_id}). Jangan diedit manual.\n{prelude}\n\

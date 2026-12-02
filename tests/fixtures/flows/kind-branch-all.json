@@ -1,0 +1,34 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_branch_all",
+  "version": 1,
+  "name": "kind-branch-all",
+  "inputs": {},
+  "outputs": { "status": { "type": "string" } },
+  "scope": [],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "branch_all",
+      "branches": [
+        { "modules": ["m2"], "on_error": "fail" },
+        { "modules": ["m3"], "on_error": "continue" }
+      ],
+      "parallel": false
+    },
+    {
+      "id": "m2",
+      "kind": "pass",
+      "inputs": { "a": "'x'" },
+      "outputs": { "a": { "type": "string" } }
+    },
+    {
+      "id": "m3",
+      "kind": "pass",
+      "inputs": { "b": "'y'" },
+      "outputs": { "b": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
