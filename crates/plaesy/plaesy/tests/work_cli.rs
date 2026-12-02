@@ -17,6 +17,9 @@ const DOC: &str = include_str!("../../../../docs/commands/work.md");
 const TOKEN_VAR: &str = "PLAESY_CLICKUP_TOKEN";
 const TOKEN: &str = "pk_uji_rahasia_jangan_bocor";
 
+type RequestLog = Arc<Mutex<Vec<(String, String)>>>;
+type TestServer = (String, RequestLog, JoinHandle<()>);
+
 /// Blok TOML pertama di dokumen, dengan URL dasar diganti ke loopback dan `enabled` diatur.
 fn doc_config(base: &str, enabled: bool) -> String {
     let start = DOC
@@ -31,9 +34,7 @@ fn doc_config(base: &str, enabled: bool) -> String {
 }
 
 /// Server satu koneksi per balasan. Mengembalikan baris request dan body setiap permintaan.
-fn serve(
-    replies: Vec<(u16, &'static str)>,
-) -> (String, Arc<Mutex<Vec<(String, String)>>>, JoinHandle<()>) {
+fn serve(replies: Vec<(u16, &'static str)>) -> TestServer {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let base = format!("http://{}", listener.local_addr().expect("alamat"));
     let seen = Arc::new(Mutex::new(Vec::new()));
