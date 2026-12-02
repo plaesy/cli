@@ -91,6 +91,10 @@ fn describe(issue: &LocalIssue) -> String {
         LocalIssue::UnknownSource { module, source } => {
             format!("modul {module} merujuk ke sumber tidak dikenal: {source}")
         }
+        LocalIssue::Cycle(ids) => format!(
+            "modul {} tidak bisa diurutkan karena siklus",
+            ids.join(", ")
+        ),
     }
 }
 

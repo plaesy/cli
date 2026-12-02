@@ -30,14 +30,20 @@ pub fn source_expression(module: &str, path: &str) -> Option<String> {
 /// Id kosong tidak punya modul untuk ditandai, jadi dilewati.
 #[must_use]
 pub fn flagged_modules(issues: &[LocalIssue]) -> BTreeSet<String> {
-    issues
-        .iter()
-        .filter_map(|issue| match issue {
-            LocalIssue::DuplicateId(id) => Some(id.clone()),
-            LocalIssue::UnknownSource { module, .. } => Some(module.clone()),
-            LocalIssue::EmptyId => None,
-        })
-        .collect()
+    let mut flagged = BTreeSet::new();
+    for issue in issues {
+        match issue {
+            LocalIssue::DuplicateId(id) => {
+                flagged.insert(id.clone());
+            }
+            LocalIssue::UnknownSource { module, .. } => {
+                flagged.insert(module.clone());
+            }
+            LocalIssue::Cycle(ids) => flagged.extend(ids.iter().cloned()),
+            LocalIssue::EmptyId => {}
+        }
+    }
+    flagged
 }
 
 #[cfg(test)]

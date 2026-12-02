@@ -112,13 +112,21 @@ impl Guard {
     }
 }
 
-/// Halaman daftar yang boleh tampil di navigasi untuk `guard`.
+/// Halaman daftar yang boleh tampil di navigasi untuk `guard`. Hanya halaman yang sudah punya
+/// layar kerja: `DataList` belum punya layar, jadi tab Data disembunyikan (UX-UI-002).
 #[must_use]
 pub fn nav(guard: &Guard) -> Vec<Page> {
-    [Page::FlowList, Page::DataList]
+    [Page::FlowList]
         .into_iter()
         .filter(|page| guard.allows(page))
         .collect()
+}
+
+/// Halaman awal dari path URL saat aplikasi dimuat. Reload dan tombol kembali memakai path yang
+/// sama, sehingga halaman yang dibuka sesuai URL (UX-UI-006).
+#[must_use]
+pub fn start_page(path: &str) -> Page {
+    route(path)
 }
 
 /// Path URL untuk halaman; kebalikan dari [`route`]. Setiap id dan kind di-percent-encode.

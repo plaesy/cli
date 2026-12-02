@@ -203,6 +203,12 @@ impl SearchEngine {
                 self.vector_index_ready.store(true, Ordering::Release);
             }
         }
+        self.db
+            .record_indexed_at(
+                &crate::memory::pending::vault_key(root),
+                &chrono::Utc::now().to_rfc3339(),
+            )
+            .await?;
         self.save_snapshot_locked().await;
         Ok(summary)
     }
@@ -731,6 +737,19 @@ impl SearchEngine {
                         ev.path.display()
                     );
                 }
+            }
+        }
+        if applied > 0 {
+            // A watched change counts as a sync of the vault, so the last-indexed time stays current.
+            if let Err(e) = self
+                .db
+                .record_indexed_at(
+                    &crate::memory::pending::vault_key(root),
+                    &chrono::Utc::now().to_rfc3339(),
+                )
+                .await
+            {
+                tracing::warn!("failed to record last index time: {e}");
             }
         }
         self.save_snapshot_locked().await;

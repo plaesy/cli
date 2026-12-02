@@ -6723,9 +6723,11 @@ dependencies = [
 name = "plaesy-adapter-runtime"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "plaesy-domain-workflow",
  "sha2 0.10.9",
  "tempfile",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6950,6 +6952,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ureq 2.12.1",
+ "url",
 ]
 
 [[package]]
@@ -6974,6 +6977,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tower",
+ "tower-http",
  "uuid",
 ]
 

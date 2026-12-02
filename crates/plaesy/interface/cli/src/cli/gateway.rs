@@ -20,7 +20,7 @@ pub struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Action {
-    /// Keep polling the relay for messages to one agent name and print each new one.
+    /// Watch the relay for messages to one agent name and print each new one.
     Serve(ServeArgs),
 }
 
@@ -32,7 +32,7 @@ pub struct ServeArgs {
     /// Repository whose relay database is read.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
-    /// Seconds between polls.
+    /// Fallback check interval in seconds, used when file watching is unavailable.
     #[arg(long, default_value_t = 5)]
     pub interval: u64,
 }
@@ -46,7 +46,7 @@ pub fn run(args: &Args) -> CliResult {
 fn serve_forever(serve: &ServeArgs) -> CliResult {
     let interval = Duration::from_secs(serve.interval.max(1));
     eprintln!(
-        "gateway: polling relay for {} every {}s (Ctrl+C to stop)",
+        "gateway: watching relay for {} (fallback check every {}s, Ctrl+C to stop)",
         serve.agent,
         interval.as_secs()
     );

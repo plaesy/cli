@@ -50,6 +50,7 @@ mod transaction;
 
 mod config;
 mod hnsw;
+mod index_state;
 mod links;
 mod types;
 
@@ -102,6 +103,12 @@ CREATE TABLE IF NOT EXISTS index_metadata (
 CREATE TABLE IF NOT EXISTS pending_index (
     source_path TEXT PRIMARY KEY,
     queued_at   TEXT NOT NULL
+);
+-- Created on open, so databases written before this table existed gain it without a version
+-- bump (a bump clears every document hash and would force a full re-index).
+CREATE TABLE IF NOT EXISTS vault_index_state (
+    vault           TEXT PRIMARY KEY,
+    last_indexed_at TEXT NOT NULL
 );
 ";
 
