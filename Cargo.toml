@@ -39,6 +39,8 @@ members = [
     "crates/plaesy/domain/design",
     "crates/plaesy/domain/flow",
     "crates/plaesy/domain/presentation",
+    "crates/plaesy/domain/portfolio",
+    "crates/plaesy/adapter/portfolio",
     "crates/plaesy/adapter/pptx",
     "crates/plaesy/domain/identity",
     "crates/plaesy/domain/workflow",

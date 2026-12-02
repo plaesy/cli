@@ -49,6 +49,7 @@ pub mod mcp_service;
 pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
+pub mod portfolio;
 pub mod presentation;
 pub mod output;
 pub mod principal;
@@ -203,6 +204,8 @@ pub enum Command {
     Harness(harness::Args),
     /// Import, export, and render PPTX presentations (selected workflow subset)
     Presentation(presentation::Args),
+    /// Projects, work packages, status, time, schedule, and reports (selected workflow subset)
+    Portfolio(portfolio::Args),
 }
 
 impl Command {
@@ -261,6 +264,7 @@ impl Command {
             Self::Agent(_) => "agent",
             Self::Harness(_) => "harness",
             Self::Presentation(_) => "presentation",
+            Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
             Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
@@ -389,6 +393,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Voice(args) => voice::run(&args),
         Command::Harness(args) => harness::run(&args),
         Command::Presentation(args) => presentation::run(&args),
+        Command::Portfolio(args) => portfolio::run(&args),
     }
 }
 
