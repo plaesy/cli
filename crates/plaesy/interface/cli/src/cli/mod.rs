@@ -10,6 +10,7 @@ pub mod agent_task;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
+pub mod os_automation;
 pub mod workflow;
 pub mod automation;
 pub mod chat;
@@ -111,6 +112,8 @@ pub enum Command {
     Approvals(approvals::Args),
     /// Run an investigate, build, and compare workflow from a spec file, with evidence and a verdict
     Workflow(workflow::Args),
+    /// Run one permission-gated action (read_file, write_file, list_dir) in a pinned sandbox
+    OsAutomation(os_automation::Args),
     /// Typed, structured decisions using locally managed decision models
     Decisions(decisions::Args),
     /// Show Plaesy CLI version and environment status
@@ -267,6 +270,7 @@ impl Command {
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
             Self::Workflow(_) => "workflow",
+            Self::OsAutomation(_) => "os-automation",
             Self::Dashboard(_) => "dashboard",
             Self::Version => "version",
             Self::Update(_) => "update",
@@ -413,6 +417,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
         Command::Workflow(args) => workflow::run(&args),
+        Command::OsAutomation(args) => os_automation::run(&args),
         Command::Workspace(args) => workspace::run(&args),
         Command::Worktree(args) => worktree::run(&args),
         Command::Governance(args) => governance::run(&args),

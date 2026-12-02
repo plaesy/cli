@@ -2,6 +2,7 @@
 
 pub mod governance;
 pub mod investigate;
+pub mod os_automation;
 pub mod pipeline;
 pub mod policy;
 pub mod runstore;

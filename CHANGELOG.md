@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy workflow run --spec <json>` runs an investigate, build, and compare workflow. Each stage is a bounded process that needs an approval (`exec:<program>`) and `PLAESY_EXTERNAL_EFFECTS=1`. Stage progress is logged, so a restart does not repeat a finished stage, and a non-idempotent stage interrupted by a restart is not run again. The verdict is `pass`, `fail`, or `unknown`; missing evidence is never `pass` (`docs/commands/workflow.md`).
+- `plaesy os-automation run --action <read_file|write_file|list_dir> --path <relative>` runs one filesystem action inside a sandbox that the owner pins in `.plaesy/os-automation.json`. Without the pin every action is refused. The platform and action list must match the pin, and each action needs a grant (`os.<action>`). Paths that leave the sandbox, including through symlinks, are refused, and the audit log records the action and reason but never file content (`docs/commands/os-automation.md`).
 - `plaesy operator` shows one run by its id (`show`, with `--json`), retries a run that failed, timed out, or was cancelled (`retry`), recovers a run left running or interrupted (`recover`), and reports whether the run queue can be read (`status`). Retry and recover are authorized like `run cancel` and recorded in `audit.log` with the task and run id. An unreadable or torn run log is reported as `queue unavailable`, and output is redacted. See `docs/commands/operator.md`.
 - `plaesy run submit|start|cancel` record a timestamp for each command. `plaesy operator show` reports `created_at` and `updated_at`; runs written before this show `unknown`.
 
