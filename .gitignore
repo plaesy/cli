@@ -91,3 +91,5 @@ feed.json
 questions.json
 transcript.json
 usage.json
+# Pin OS automation milik owner: state lokal, tidak boleh di-commit.
+.plaesy/os-automation.json
