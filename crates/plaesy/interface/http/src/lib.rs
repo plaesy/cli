@@ -7,6 +7,7 @@
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
+//! - `GET /v1/tasks` daftar task dari folder tasks (lihat [`tasks::tasks_router`])
 //! - `GET /v1/ws` prototipe realtime (router terpisah, lihat [`ws::ws_router`])
 //!
 //! `kind` dikirim sebagai satu segmen dengan `/` di-encode (`flow-ir%2F1`).
@@ -37,6 +38,7 @@ use uuid::Uuid;
 
 pub mod auth;
 pub mod bff;
+pub mod tasks;
 pub mod tenancy;
 pub mod ws;
 

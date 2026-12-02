@@ -16,6 +16,7 @@ pub(crate) use plaesy_common::config;
 pub(crate) use plaesy_common::files;
 pub(crate) use plaesy_common::imagegen;
 pub(crate) use plaesy_common::installer;
+pub(crate) use plaesy_common::isolation;
 pub(crate) use plaesy_common::mcpserver;
 pub(crate) use plaesy_common::projects;
 pub(crate) use plaesy_common::sessions;

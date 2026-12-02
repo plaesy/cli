@@ -12,6 +12,7 @@ members = [
     "crates/plaesy/adapter/pty",
     "crates/plaesy/adapter/relay",
     "crates/plaesy/adapter/runstore",
+    "crates/plaesy/adapter/worktree",
     "crates/plaesy/adapter/sqlite",
     "crates/plaesy/adapter/tenancy-postgres",
     "crates/plaesy/interface/http",
@@ -66,7 +67,7 @@ default-members = ["crates/plaesy/plaesy"]
 [workspace.dependencies]
 axum = { version = "0.8", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
 url = "2"
 tokio-tungstenite = "0.26"
 syn = { version = "2", features = ["full", "extra-traits", "parsing"] }

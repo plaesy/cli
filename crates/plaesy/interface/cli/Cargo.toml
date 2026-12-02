@@ -14,6 +14,7 @@ plaesy-adapter-design-ir = { path = "../../adapter/design-ir" }
 plaesy-adapter-docx = { path = "../../adapter/docx" }
 plaesy-domain-document = { path = "../../domain/document" }
 plaesy-adapter-runstore = { path = "../../adapter/runstore" }
+plaesy-adapter-worktree = { path = "../../adapter/worktree" }
 plaesy-adapter-runtime = { path = "../../adapter/runtime" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
 plaesy-adapter-codegen-js = { path = "../../adapter/codegen-js" }
@@ -27,6 +28,7 @@ rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
 plaesy-interface-http = { path = "../http" }
+tower-http = { workspace = true }
 plaesy-adapter-tenancy-postgres = { path = "../../adapter/tenancy-postgres" }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 axum = { workspace = true }
