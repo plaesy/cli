@@ -46,6 +46,11 @@ pub enum Event {
     Restart,
     /// A new attempt is queued after an interruption.
     Requeue,
+    /// Records the principal that submitted the run. Changes no state. An empty principal
+    /// marks a run from before owners were recorded (spec section 12.3).
+    Owner {
+        principal: String,
+    },
 }
 
 impl Event {
@@ -58,6 +63,7 @@ impl Event {
             Self::Cancel => "cancel".to_owned(),
             Self::Restart => "restart".to_owned(),
             Self::Requeue => "requeue".to_owned(),
+            Self::Owner { principal } => format!("owner:{principal}"),
         }
     }
 
@@ -69,7 +75,11 @@ impl Event {
             "restart" => Self::Restart,
             "requeue" => Self::Requeue,
             other => {
-                if let Some(evidence) = other.strip_prefix("complete:") {
+                if let Some(principal) = other.strip_prefix("owner:") {
+                    Self::Owner {
+                        principal: principal.to_owned(),
+                    }
+                } else if let Some(evidence) = other.strip_prefix("complete:") {
                     Self::Complete {
                         evidence: evidence.to_owned(),
                     }
@@ -94,7 +104,30 @@ pub enum TransitionError {
     EmptyReason,
     /// The run log could not be written or read.
     Log(RunLogError),
+    /// The owner is empty, or contains `|` or a newline.
+    InvalidOwner,
+    /// A run with this task and run id already has records.
+    RunExists,
 }
+
+impl std::fmt::Display for TransitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid { state, event } => {
+                write!(f, "event {event} is not allowed in state {state}")
+            }
+            Self::EmptyEvidence => write!(f, "a success must carry evidence"),
+            Self::EmptyReason => write!(f, "a failure must carry a reason"),
+            Self::Log(error) => write!(f, "{error}"),
+            Self::InvalidOwner => {
+                write!(f, "owner must be non-empty and contain no `|` or newline")
+            }
+            Self::RunExists => write!(f, "a run with this id already exists"),
+        }
+    }
+}
+
+impl std::error::Error for TransitionError {}
 
 impl From<RunLogError> for TransitionError {
     fn from(error: RunLogError) -> Self {
@@ -135,6 +168,7 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
         (RunState::Running, Event::Timeout) => Ok(RunState::TimedOut),
         (RunState::Queued | RunState::Running, Event::Cancel) => Ok(RunState::Cancelled),
         (RunState::Running, Event::Restart) => Ok(RunState::Interrupted),
+        (_, Event::Owner { .. }) => Ok(state.clone()),
         (RunState::Interrupted, Event::Requeue) => Ok(RunState::Queued),
         (RunState::Interrupted, Event::Fail { reason }) => {
             if reason.trim().is_empty() {
@@ -157,10 +191,12 @@ pub struct Run {
     pub attempt: u32,
     pub max_attempts: u32,
     pub state: RunState,
+    /// The principal that submitted the run. Empty for a run from before owners were recorded.
+    pub owner: String,
 }
 
 impl Run {
-    /// Creates a queued run at attempt 1.
+    /// Creates a queued run at attempt 1 with no owner recorded.
     #[must_use]
     pub fn new(task_id: &str, run_id: &str, max_attempts: u32) -> Self {
         Self {
@@ -169,6 +205,7 @@ impl Run {
             attempt: 1,
             max_attempts,
             state: RunState::Queued,
+            owner: String::new(),
         }
     }
 
@@ -179,8 +216,10 @@ impl Run {
     /// Returns the [`TransitionError`] from [`transition`].
     pub fn apply(&mut self, event: &Event) -> Result<(), TransitionError> {
         let next = transition(&self.state, event)?;
-        if *event == Event::Requeue {
-            self.attempt += 1;
+        match event {
+            Event::Requeue => self.attempt += 1,
+            Event::Owner { principal } => self.owner.clone_from(principal),
+            _ => {}
         }
         self.state = next;
         Ok(())
@@ -242,23 +281,7 @@ pub fn recover(
     max_attempts: u32,
 ) -> Result<Run, TransitionError> {
     check_ids(task_id, run_id)?;
-    let mut run = Run::new(task_id, run_id, max_attempts);
-    for record in log.recover()?.records {
-        let mut parts = record.splitn(4, '|');
-        let (Some(task), Some(run_name), Some(_attempt), Some(encoded)) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        if task != task_id || run_name != run_id {
-            continue;
-        }
-        let event = Event::decode(encoded).ok_or_else(|| TransitionError::Invalid {
-            state: format!("{:?}", run.state),
-            event: encoded.to_owned(),
-        })?;
-        run.apply(&event)?;
-    }
+    let mut run = replay(log, task_id, run_id, max_attempts)?;
     if run.state == RunState::Running {
         run.apply_logged(log, &Event::Restart)?;
     }
@@ -276,6 +299,96 @@ pub fn recover(
     }
     Ok(run)
 }
+
+/// Rebuilds a run from its records without writing to the log. Used by the CLI, where a run
+/// left in `Running` by an earlier command has no live executor. The restart rule of
+/// [`recover`] belongs to the long-running controller.
+///
+/// # Errors
+///
+/// Returns a [`TransitionError`] when the log cannot be read or contains an impossible sequence.
+pub fn replay(
+    log: &impl RunSink,
+    task_id: &str,
+    run_id: &str,
+    max_attempts: u32,
+) -> Result<Run, TransitionError> {
+    let mut run = Run::new(task_id, run_id, max_attempts);
+    for record in log.recover()?.records {
+        let Some((task, run_name, encoded)) = split_record(&record) else {
+            continue;
+        };
+        if task != task_id || run_name != run_id {
+            continue;
+        }
+        let event = Event::decode(encoded).ok_or_else(|| TransitionError::Invalid {
+            state: format!("{:?}", run.state),
+            event: encoded.to_owned(),
+        })?;
+        run.apply(&event)?;
+    }
+    Ok(run)
+}
+
+/// Creates a queued run owned by `owner` and writes its owner record before any state event.
+///
+/// # Errors
+///
+/// Returns [`TransitionError::InvalidOwner`] for an empty owner or one with `|` or a newline,
+/// [`TransitionError::RunExists`] when the run id already has records, or the log error.
+pub fn submit(
+    log: &impl RunSink,
+    task_id: &str,
+    run_id: &str,
+    max_attempts: u32,
+    owner: &str,
+) -> Result<Run, TransitionError> {
+    if owner.is_empty() || owner.contains(['|', '\n']) {
+        return Err(TransitionError::InvalidOwner);
+    }
+    if list_runs(log)?.iter().any(|(_, run)| run == run_id) {
+        return Err(TransitionError::RunExists);
+    }
+    let mut run = Run::new(task_id, run_id, max_attempts);
+    run.apply_logged(
+        log,
+        &Event::Owner {
+            principal: owner.to_owned(),
+        },
+    )?;
+    Ok(run)
+}
+
+/// Lists each `(task id, run id)` pair that has records, in order of first appearance.
+///
+/// # Errors
+///
+/// Returns the log error when the log cannot be read or is corrupt.
+pub fn list_runs(log: &impl RunSink) -> Result<Vec<(String, String)>, RunLogError> {
+    let mut runs: Vec<(String, String)> = Vec::new();
+    for record in log.recover()?.records {
+        if let Some((task, run, _)) = split_record(&record) {
+            if !runs.iter().any(|(t, r)| t == task && r == run) {
+                runs.push((task.to_owned(), run.to_owned()));
+            }
+        }
+    }
+    Ok(runs)
+}
+
+/// Splits one record into task id, run id, and encoded event. Returns `None` when the record
+/// does not have the four fields.
+pub(crate) fn split_record(record: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = record.splitn(4, '|');
+    let (Some(task), Some(run), Some(_attempt), Some(encoded)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    Some((task, run, encoded))
+}
+
+pub mod migrate;
 
 #[cfg(test)]
 #[path = "task_run_test.rs"]

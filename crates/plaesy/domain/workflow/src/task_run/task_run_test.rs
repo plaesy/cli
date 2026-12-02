@@ -113,3 +113,62 @@ fn task_run_replay_of_completed_run_matches_live_state() {
     let replayed = recover(&log, "task-1", "run-1", 3).unwrap();
     assert_eq!(replayed.state, run.state);
 }
+
+#[test]
+fn task_run_submit_records_owner_before_any_state_event() {
+    let log = MemoryLog::default();
+    let run = submit(&log, "task-1", "run-1", 3, "agent-1").unwrap();
+    assert_eq!(run.owner, "agent-1");
+    assert_eq!(run.state, RunState::Queued);
+    let records = log.recover().unwrap().records;
+    assert_eq!(records, vec!["task-1|run-1|1|owner:agent-1".to_owned()]);
+    let replayed = replay(&log, "task-1", "run-1", 3).unwrap();
+    assert_eq!(replayed.owner, "agent-1");
+}
+
+#[test]
+fn task_run_submit_refuses_an_existing_run_id_and_bad_owners() {
+    let log = MemoryLog::default();
+    submit(&log, "task-1", "run-1", 3, "agent-1").unwrap();
+    assert_eq!(
+        submit(&log, "task-2", "run-1", 3, "agent-2"),
+        Err(TransitionError::RunExists)
+    );
+    assert_eq!(
+        submit(&log, "task-1", "run-2", 3, ""),
+        Err(TransitionError::InvalidOwner)
+    );
+    assert_eq!(
+        submit(&log, "task-1", "run-2", 3, "a|b"),
+        Err(TransitionError::InvalidOwner)
+    );
+    // Refused submits write nothing.
+    assert_eq!(log.recover().unwrap().records.len(), 1);
+}
+
+#[test]
+fn task_run_replay_does_not_restart_a_running_run() {
+    let log = MemoryLog::default();
+    let mut run = submit(&log, "task-1", "run-1", 3, "agent-1").unwrap();
+    run.apply_logged(&log, &Event::Start).unwrap();
+    // A later CLI command reads the run: it stays Running and nothing is appended.
+    let before = log.recover().unwrap().records.len();
+    let replayed = replay(&log, "task-1", "run-1", 3).unwrap();
+    assert_eq!(replayed.state, RunState::Running);
+    assert_eq!(log.recover().unwrap().records.len(), before);
+}
+
+#[test]
+fn task_run_list_runs_returns_each_pair_once_in_order() {
+    let log = MemoryLog::default();
+    submit(&log, "task-1", "run-1", 3, "agent-1").unwrap();
+    let mut second = submit(&log, "task-2", "run-2", 3, "agent-2").unwrap();
+    second.apply_logged(&log, &Event::Start).unwrap();
+    assert_eq!(
+        list_runs(&log).unwrap(),
+        vec![
+            ("task-1".to_owned(), "run-1".to_owned()),
+            ("task-2".to_owned(), "run-2".to_owned()),
+        ]
+    );
+}
