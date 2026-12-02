@@ -16,6 +16,10 @@ use plaesy_adapter_sqlite::SqliteStore;
 use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
 use plaesy_interface_http::auth::{KeySource, Verifier};
+use plaesy_interface_http::bff::{
+    authorization_code_form, basic_auth_value, load_settings, parse_discovery,
+    parse_token_response, BffConfig, BffSetup, BffState, SignInSettings, TokenEndpoint, TokenSet,
+};
 use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
 use plaesy_interface_http::{router, SharedStore};
 use serde::Deserialize;
@@ -330,9 +334,102 @@ pub fn open_tenancy() -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> 
     Ok(Some(TenancyApp {
         store: shared,
         verifier: Arc::new(verifier),
-        // Sign-in BFF belum diaktifkan: butuh endpoint token dan nilai konfigurasi pemilik.
-        bff: None,
+        bff: build_bff_setup(),
     }))
+}
+
+/// Membangun keadaan sign-in saat startup. Gagal tertutup: pengaturan yang kurang atau tidak valid
+/// menghasilkan [`BffSetup::Disabled`], dan discovery atau JWKS yang gagal menghasilkan
+/// [`BffSetup::Unavailable`]. Keduanya menjawab `503` di rute `/auth/*`. Nama pengaturan dicatat ke
+/// stderr; nilai rahasia tidak pernah dicatat.
+fn build_bff_setup() -> BffSetup {
+    let settings = match load_settings(
+        |name| std::env::var(name).ok(),
+        |path| std::fs::read_to_string(path).map_err(|e| e.to_string()),
+    ) {
+        Ok(settings) => settings,
+        Err(problems) => {
+            let names: Vec<&str> = problems.iter().map(|p| p.name).collect();
+            eprintln!(
+                "sign-in dinonaktifkan: pengaturan kurang atau tidak valid: {}",
+                names.join(", ")
+            );
+            return BffSetup::Disabled(problems);
+        }
+    };
+    match start_bff(&settings) {
+        Ok(state) => BffSetup::Enabled(Arc::new(state)),
+        Err(reason) => {
+            eprintln!("sign-in tidak tersedia: {reason}");
+            BffSetup::Unavailable
+        }
+    }
+}
+
+/// Mengambil discovery (dari `PLAESY_OIDC_DISCOVERY_URL` bila diisi), memeriksa issuer-nya, lalu
+/// menyiapkan verifier ID token berbasis JWKS dan klien token endpoint.
+fn start_bff(settings: &SignInSettings) -> Result<BffState, String> {
+    let discovery_url = settings.discovery_url.clone().unwrap_or_else(|| {
+        format!(
+            "{}/.well-known/openid-configuration",
+            settings.issuer.trim_end_matches('/')
+        )
+    });
+    let discovery = parse_discovery(&http_get(&discovery_url)?, &settings.issuer)?;
+    let config = BffConfig::new(
+        settings.issuer.clone(),
+        settings.client_id.clone(),
+        settings.client_secret().to_owned(),
+        settings.redirect_uri.clone(),
+        discovery.authorization_endpoint.clone(),
+        settings.session_ttl,
+    )?;
+    // ID token: issuer publik, dan audience berupa client ID sesuai OIDC.
+    let jwks_uri = discovery.jwks_uri.clone();
+    let source: KeySource = Arc::new(move || http_get(&jwks_uri));
+    let id_verifier =
+        Verifier::with_source(settings.issuer.clone(), settings.client_id.clone(), source)?;
+    let tokens = Arc::new(HttpTokenEndpoint {
+        token_endpoint: discovery.token_endpoint,
+        client_id: settings.client_id.clone(),
+        client_secret: settings.client_secret().to_owned(),
+    });
+    Ok(BffState::new(config, tokens, id_verifier))
+}
+
+/// Mengambil dokumen HTTP sebagai teks. Galat hanya menyebut URL, tidak menyebut isi respons.
+fn http_get(url: &str) -> Result<String, String> {
+    ureq::get(url)
+        .call()
+        .and_then(|mut response| response.body_mut().read_to_string())
+        .map_err(|_| format!("gagal mengambil {url}"))
+}
+
+/// Klien token endpoint nyata: POST form dengan `client_secret_basic` dan `code_verifier` PKCE.
+struct HttpTokenEndpoint {
+    token_endpoint: String,
+    client_id: String,
+    client_secret: String,
+}
+
+impl TokenEndpoint for HttpTokenEndpoint {
+    fn exchange_code(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<TokenSet, String> {
+        let form = authorization_code_form(code, code_verifier, redirect_uri);
+        let text = ureq::post(&self.token_endpoint)
+            .header(
+                "Authorization",
+                basic_auth_value(&self.client_id, &self.client_secret),
+            )
+            .send_form(form)
+            .and_then(|mut response| response.body_mut().read_to_string())
+            .map_err(|_| "permintaan ke token endpoint gagal".to_owned())?;
+        parse_token_response(&text)
+    }
 }
 
 /// Mengambil JWKS dari discovery issuer. Hanya HTTPS, kecuali loopback untuk pengembangan lokal.

@@ -1,21 +1,31 @@
 //! Tes BFF terhadap issuer palsu dan kunci uji. Tidak ada tes yang menghubungi identity provider
 //! nyata, dan tes ini tidak membuktikan login nyata berfungsi.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::{to_bytes, Body};
-use axum::http::{header, HeaderMap, Request, StatusCode};
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine,
+};
 use jsonwebtoken::{encode, Algorithm, DecodingKey, EncodingKey, Header};
 use plaesy_domain_identity::tenancy::{Snapshot, Tenancy};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
-use super::{BffConfig, BffState, TokenEndpoint, CSRF_HEADER, LOGIN_TTL, SESSION_COOKIE};
-use crate::auth::Verifier;
+use super::{
+    authorization_code_form, basic_auth_value, forwarded_headers, load_settings, parse_discovery,
+    parse_token_response, proxied_api_path, BffConfig, BffSetup, BffState, Problem, SettingProblem,
+    TokenEndpoint, TokenSet, CSRF_HEADER, DEFAULT_SESSION_TTL, LOGIN_TTL, SESSION_COOKIE,
+    SETTING_AUDIENCE, SETTING_CLIENT_ID, SETTING_CLIENT_SECRET, SETTING_CLIENT_SECRET_FILE,
+    SETTING_ISSUER, SETTING_REDIRECT_URI, SETTING_SESSION_TTL_SECS,
+};
+use crate::auth::{KeySource, Verifier};
 use crate::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
 
 // Issuer palsu dan nilai uji. Bukan nilai produksi; semuanya UNKNOWN sampai pemilik mengisinya.
@@ -26,16 +36,34 @@ const CLIENT_SECRET: &str = "uji-rahasia-0123456789";
 const REDIRECT: &str = "https://admin.example.test/callback";
 const PRIVATE_PEM: &[u8] = include_bytes!("testdata/auth/private.pem");
 const PUBLIC_PEM: &[u8] = include_bytes!("testdata/auth/public.pem");
+const JWKS_INITIAL: &str = include_str!("testdata/auth/jwks.json");
 
 /// Token endpoint palsu: merekam argumen yang dikirim dan mengembalikan jawaban yang disiapkan.
 #[derive(Default)]
 struct FakeTokens {
-    reply: Mutex<Option<Result<String, String>>>,
+    reply: Mutex<Option<Result<TokenSet, String>>>,
     seen: Mutex<Vec<(String, String, String)>>,
 }
 
 impl FakeTokens {
+    /// Menyiapkan jawaban berupa `id_token`. Token akses dan token segar bernilai tetap uji.
+    /// Menyiapkan token dengan `access_token` tertentu, untuk tes yang memeriksa token akses.
+    fn answer_tokens(&self, id_token: String, access_token: &str) {
+        *self.reply.lock().unwrap() = Some(Ok(TokenSet {
+            id_token,
+            access_token: access_token.to_owned(),
+            refresh_token: None,
+            expires_in: Some(300),
+        }));
+    }
+
     fn answer(&self, reply: Result<String, String>) {
+        let reply = reply.map(|id_token| TokenSet {
+            id_token,
+            access_token: "access-uji".to_owned(),
+            refresh_token: Some("refresh-uji".to_owned()),
+            expires_in: Some(300),
+        });
         *self.reply.lock().unwrap() = Some(reply);
     }
 }
@@ -46,7 +74,7 @@ impl TokenEndpoint for FakeTokens {
         code: &str,
         code_verifier: &str,
         redirect_uri: &str,
-    ) -> Result<String, String> {
+    ) -> Result<TokenSet, String> {
         self.seen.lock().unwrap().push((
             code.to_owned(),
             code_verifier.to_owned(),
@@ -105,7 +133,7 @@ fn fixture(ttl: Duration) -> Fixture {
     let app = tenancy_router(TenancyApp {
         store,
         verifier: Arc::new(api_verifier),
-        bff: Some(bff.clone()),
+        bff: BffSetup::Enabled(bff.clone()),
     });
     Fixture { app, tokens }
 }
@@ -122,7 +150,10 @@ fn unconfigured_app() -> Router {
     tenancy_router(TenancyApp {
         store,
         verifier: Arc::new(api_verifier),
-        bff: None,
+        bff: BffSetup::Disabled(vec![SettingProblem {
+            name: SETTING_CLIENT_ID,
+            problem: Problem::Missing,
+        }]),
     })
 }
 
@@ -777,6 +808,464 @@ async fn sign_in_is_unavailable_when_not_configured() {
     ] {
         let (status, _, body) = call(&app, method, path, &[]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{method} {path}");
-        assert_eq!(body, json!({"error": "sign_in_not_configured"}));
+        assert_eq!(body["error"], "sign_in_not_configured");
+        // Respons menyebut nama pengaturan yang kurang, tanpa nilainya.
+        assert_eq!(body["settings"][0]["name"], SETTING_CLIENT_ID);
+        assert_eq!(body["settings"][0]["problem"], "missing");
     }
+}
+
+// --- Pengaturan startup ---------------------------------------------------------------------
+
+fn settings_lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    let map: HashMap<String, String> = pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect();
+    move |name| map.get(name).cloned()
+}
+
+fn full_env() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (SETTING_ISSUER, ISSUER),
+        (SETTING_CLIENT_ID, CLIENT_ID),
+        (SETTING_CLIENT_SECRET, CLIENT_SECRET),
+        (SETTING_REDIRECT_URI, REDIRECT),
+        (SETTING_AUDIENCE, "plaesy-api"),
+    ]
+}
+
+fn no_file(_: &str) -> Result<String, String> {
+    Err("tidak ada berkas".to_owned())
+}
+
+#[test]
+fn settings_name_every_missing_value_and_never_echo_one() {
+    let problems = load_settings(settings_lookup(&[]), no_file).unwrap_err();
+    let names: Vec<&str> = problems.iter().map(|p| p.name).collect();
+    assert_eq!(
+        names,
+        vec![
+            SETTING_ISSUER,
+            SETTING_CLIENT_ID,
+            SETTING_REDIRECT_URI,
+            SETTING_AUDIENCE,
+            SETTING_CLIENT_SECRET,
+        ]
+    );
+    assert!(problems.iter().all(|p| p.problem == Problem::Missing));
+}
+
+#[test]
+fn settings_flag_an_invalid_issuer_without_showing_its_value() {
+    let mut env = full_env();
+    env.retain(|(name, _)| *name != SETTING_ISSUER);
+    env.push((
+        SETTING_ISSUER,
+        "http://idp.example.test/realms/plaesy-admin",
+    ));
+    env.retain(|(name, _)| *name != SETTING_CLIENT_ID);
+    let problems = load_settings(settings_lookup(&env), no_file).unwrap_err();
+    assert!(problems.contains(&SettingProblem {
+        name: SETTING_ISSUER,
+        problem: Problem::Invalid,
+    }));
+    assert!(problems.contains(&SettingProblem {
+        name: SETTING_CLIENT_ID,
+        problem: Problem::Missing,
+    }));
+    assert_eq!(problems.len(), 2);
+    assert!(!format!("{problems:?}").contains("idp.example.test"));
+}
+
+#[test]
+fn complete_settings_load_with_the_default_session_lifetime() {
+    let settings = load_settings(settings_lookup(&full_env()), no_file).unwrap();
+    assert_eq!(settings.issuer, ISSUER);
+    assert_eq!(settings.client_id, CLIENT_ID);
+    assert_eq!(settings.audience, "plaesy-api");
+    assert_eq!(settings.session_ttl, DEFAULT_SESSION_TTL);
+    assert_eq!(settings.client_secret(), CLIENT_SECRET);
+    assert!(!format!("{settings:?}").contains(CLIENT_SECRET));
+}
+
+#[test]
+fn client_secret_comes_from_a_file_and_the_environment_value_wins() {
+    let mut env = full_env();
+    env.retain(|(name, _)| *name != SETTING_CLIENT_SECRET);
+    env.push((SETTING_CLIENT_SECRET_FILE, "/run/secrets/oidc"));
+    let from_file = |path: &str| -> Result<String, String> {
+        assert_eq!(path, "/run/secrets/oidc");
+        Ok(format!("{CLIENT_SECRET}\n"))
+    };
+    let settings = load_settings(settings_lookup(&env), from_file).unwrap();
+    assert_eq!(settings.client_secret(), CLIENT_SECRET);
+
+    env.push((SETTING_CLIENT_SECRET, "rahasia-dari-env-0123"));
+    let settings =
+        load_settings(settings_lookup(&env), |_| Err("tidak dibaca".to_owned())).unwrap();
+    assert_eq!(settings.client_secret(), "rahasia-dari-env-0123");
+}
+
+#[test]
+fn unreadable_secret_file_is_reported_by_its_setting_name() {
+    let mut env = full_env();
+    env.retain(|(name, _)| *name != SETTING_CLIENT_SECRET);
+    env.push((SETTING_CLIENT_SECRET_FILE, "/tidak/ada"));
+    let problems = load_settings(settings_lookup(&env), no_file).unwrap_err();
+    assert_eq!(
+        problems,
+        vec![SettingProblem {
+            name: SETTING_CLIENT_SECRET_FILE,
+            problem: Problem::Invalid,
+        }]
+    );
+}
+
+#[test]
+fn session_lifetime_must_be_between_one_second_and_one_day() {
+    for bad in ["0", "86401", "abc"] {
+        let mut env = full_env();
+        env.push((SETTING_SESSION_TTL_SECS, bad));
+        let problems = load_settings(settings_lookup(&env), no_file).unwrap_err();
+        assert_eq!(
+            problems,
+            vec![SettingProblem {
+                name: SETTING_SESSION_TTL_SECS,
+                problem: Problem::Invalid,
+            }],
+            "{bad}"
+        );
+    }
+    let mut env = full_env();
+    env.push((SETTING_SESSION_TTL_SECS, "600"));
+    let settings = load_settings(settings_lookup(&env), no_file).unwrap();
+    assert_eq!(settings.session_ttl, Duration::from_secs(600));
+}
+
+// --- Discovery dan respons token -------------------------------------------------------------
+
+fn discovery_doc(issuer: &str) -> String {
+    json!({
+        "issuer": issuer,
+        "authorization_endpoint": "https://auth.example.test/realms/plaesy-admin/protocol/openid-connect/auth",
+        "token_endpoint": "https://auth.example.test/realms/plaesy-admin/protocol/openid-connect/token",
+        "jwks_uri": "https://auth.example.test/realms/plaesy-admin/protocol/openid-connect/certs",
+    })
+    .to_string()
+}
+
+#[test]
+fn discovery_from_a_local_url_is_refused_when_its_issuer_is_not_the_public_one() {
+    // Diambil dari URL lokal, tetapi dokumennya mengaku issuer lain: ditolak.
+    let local_document = discovery_doc("http://127.0.0.1:8080/realms/plaesy-admin");
+    let err = parse_discovery(&local_document, ISSUER).unwrap_err();
+    assert!(err.contains("tidak sama"), "{err}");
+    // Dokumen yang sama diterima bila issuer-nya adalah issuer publik.
+    let discovery = parse_discovery(&discovery_doc(ISSUER), ISSUER).unwrap();
+    assert_eq!(
+        discovery.token_endpoint,
+        "https://auth.example.test/realms/plaesy-admin/protocol/openid-connect/token"
+    );
+}
+
+#[test]
+fn discovery_endpoints_must_be_https_and_present() {
+    let insecure = json!({
+        "issuer": ISSUER,
+        "authorization_endpoint": "https://auth.example.test/auth",
+        "token_endpoint": "http://evil.example.test/token",
+        "jwks_uri": "https://auth.example.test/certs",
+    })
+    .to_string();
+    assert!(parse_discovery(&insecure, ISSUER).is_err());
+    let missing = json!({
+        "issuer": ISSUER,
+        "authorization_endpoint": "https://auth.example.test/auth",
+        "jwks_uri": "https://auth.example.test/certs",
+    })
+    .to_string();
+    assert!(parse_discovery(&missing, ISSUER).is_err());
+}
+
+#[test]
+fn token_response_needs_id_and_access_tokens_and_never_shows_them() {
+    let set = parse_token_response(
+        r#"{"id_token":"a.b.c","access_token":"at-uji","refresh_token":"rt-uji","expires_in":300}"#,
+    )
+    .unwrap();
+    assert_eq!(set.expires_in, Some(300));
+    let shown = format!("{set:?}");
+    assert!(!shown.contains("at-uji"));
+    assert!(!shown.contains("rt-uji"));
+    assert!(!shown.contains("a.b.c"));
+    assert!(parse_token_response(r#"{"access_token":"x"}"#).is_err());
+    assert!(parse_token_response(r#"{"id_token":"a","access_token":""}"#).is_err());
+}
+
+#[test]
+fn code_exchange_carries_the_pkce_verifier_and_basic_client_auth() {
+    let form = authorization_code_form("kode-uji", "verifier-uji", REDIRECT);
+    assert!(form.contains(&("grant_type", "authorization_code")));
+    assert!(form.contains(&("code", "kode-uji")));
+    assert!(form.contains(&("code_verifier", "verifier-uji")));
+    assert!(form.contains(&("redirect_uri", REDIRECT)));
+
+    let basic = basic_auth_value(CLIENT_ID, CLIENT_SECRET);
+    let encoded = basic.strip_prefix("Basic ").unwrap();
+    assert_eq!(
+        STANDARD.decode(encoded).unwrap(),
+        format!("{CLIENT_ID}:{CLIENT_SECRET}").as_bytes()
+    );
+}
+
+// --- ID token dengan JWKS palsu ------------------------------------------------------------
+
+/// Fixture dengan verifier ID token yang memakai JWKS uji, bukan kunci langsung.
+fn jwks_fixture() -> (Router, Arc<BffState>, Arc<FakeTokens>) {
+    let config = BffConfig::new(
+        ISSUER,
+        CLIENT_ID,
+        CLIENT_SECRET,
+        REDIRECT,
+        AUTHZ,
+        Duration::from_secs(3600),
+    )
+    .unwrap();
+    let tokens = Arc::new(FakeTokens::default());
+    let source: KeySource = Arc::new(|| Ok(JWKS_INITIAL.to_owned()));
+    let id_verifier = Verifier::with_source(ISSUER, CLIENT_ID, source).unwrap();
+    let bff = Arc::new(BffState::new(config, tokens.clone(), id_verifier));
+    let store: SharedTenancy = Arc::new(Mutex::new(MemStore {
+        snapshot: Tenancy::new().snapshot(),
+    }));
+    let api_verifier = Verifier::new(
+        ISSUER,
+        "plaesy-api",
+        [("kid-1".to_owned(), Algorithm::RS256, key(PUBLIC_PEM))],
+    );
+    let app = tenancy_router(TenancyApp {
+        store,
+        verifier: Arc::new(api_verifier),
+        bff: BffSetup::Enabled(bff.clone()),
+    });
+    (app, bff, tokens)
+}
+
+#[tokio::test]
+async fn id_token_is_checked_against_the_jwks_and_tokens_stay_on_the_server() {
+    let (app, bff, tokens) = jwks_fixture();
+    let (state, nonce, _) = start_login(&app).await;
+    tokens.answer(Ok(id_token(&claims(ISSUER, CLIENT_ID, "alice", &nonce))));
+    let (status, headers, body) = call(
+        &app,
+        "GET",
+        &format!("/auth/callback?code=kode-uji&state={state}"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND, "{body}");
+
+    let session = session_value(&headers).unwrap();
+    assert!(!session.contains("access-uji"));
+    // Token akses disimpan di server, tidak di cookie dan tidak di respons.
+    assert_eq!(
+        bff.session_access_token(&session, Instant::now())
+            .as_deref(),
+        Some("access-uji")
+    );
+    assert!(!body.to_string().contains("access-uji"));
+}
+
+#[tokio::test]
+async fn id_token_from_another_issuer_is_refused_even_with_a_valid_signature() {
+    let (app, _bff, tokens) = jwks_fixture();
+    let (state, nonce, _) = start_login(&app).await;
+    let local = "http://127.0.0.1:8080/realms/plaesy-admin";
+    tokens.answer(Ok(id_token(&claims(local, CLIENT_ID, "alice", &nonce))));
+    let (status, headers, _) = call(
+        &app,
+        "GET",
+        &format!("/auth/callback?code=kode-uji&state={state}"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(session_value(&headers).is_none());
+}
+
+// --- Proxy /bff/api -------------------------------------------------------------------------
+
+/// Login penuh dengan token akses tertentu. Mengembalikan router, nilai cookie, dan token CSRF.
+async fn proxy_session(access: &str) -> (Router, String, String) {
+    let (app, _bff, tokens) = jwks_fixture();
+    let (state, nonce, _) = start_login(&app).await;
+    tokens.answer_tokens(
+        id_token(&claims(ISSUER, CLIENT_ID, "alice", &nonce)),
+        access,
+    );
+    let (status, headers, body) = call(
+        &app,
+        "GET",
+        &format!("/auth/callback?code=kode-uji&state={state}"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND, "{body}");
+    let cookie = cookie_header(&session_value(&headers).unwrap());
+    let (_, _, session) = call(&app, "GET", "/auth/session", &[("cookie", cookie.as_str())]).await;
+    let csrf = session["csrf"].as_str().unwrap().to_owned();
+    (app, cookie, csrf)
+}
+
+#[tokio::test]
+async fn proxy_forwards_the_session_bearer_to_the_api() {
+    let (app, cookie, _) = proxy_session(&access_token("alice")).await;
+    // Permintaan yang diizinkan sampai ke API: jawaban API sendiri yang kembali.
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs/org-a/members",
+        &[("cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Jawaban dari API (`unknown_scope`), bukan dari proxy (`not_found`).
+    assert_eq!(body, json!({"error": "unknown_scope"}));
+}
+
+#[tokio::test]
+async fn proxy_uses_the_session_token_and_never_the_client_authorization() {
+    // Token akses sesi tidak valid di API. Bearer yang valid dari klien tidak boleh menggantikannya.
+    let (app, cookie, _) = proxy_session("access-uji").await;
+    let client_bearer = format!("Bearer {}", access_token("alice"));
+    let (status, headers, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[
+            ("cookie", cookie.as_str()),
+            ("authorization", client_bearer.as_str()),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+    // `WWW-Authenticate` hanya dikirim oleh API, jadi 401 ini berasal dari API.
+    assert!(headers.get(header::WWW_AUTHENTICATE).is_some());
+}
+
+#[tokio::test]
+async fn proxy_refuses_paths_and_methods_outside_the_allowlist() {
+    let (app, cookie, csrf) = proxy_session(&access_token("alice")).await;
+    for (method, path) in [
+        ("GET", "/bff/api/v1/tenancy/bootstrap"),
+        ("GET", "/bff/api/v1/tenancy/orgs/org-a/members/extra"),
+        ("DELETE", "/bff/api/v1/tenancy/orgs"),
+        ("GET", "/bff/api/v1/tenancy/../orgs"),
+        ("GET", "/bff/api/v1/tenancy/orgs/"),
+        ("POST", "/bff/api/v1/tenancy/orgs/org-a/workspaces"),
+    ] {
+        let (status, _, body) = call(
+            &app,
+            method,
+            path,
+            &[("cookie", cookie.as_str()), (CSRF_HEADER, csrf.as_str())],
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        assert_eq!(body, json!({"error": "not_found"}), "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn proxy_requires_a_session_and_a_bearer_alone_is_not_enough() {
+    let (app, _bff, _tokens) = jwks_fixture();
+    let bearer = format!("Bearer {}", access_token("alice"));
+    let (status, _, body) = call(
+        &app,
+        "GET",
+        "/bff/api/v1/tenancy/orgs",
+        &[("authorization", bearer.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+}
+
+#[tokio::test]
+async fn proxy_writes_need_the_csrf_token_even_when_a_bearer_is_sent() {
+    let token = access_token("alice");
+    let (app, cookie, csrf) = proxy_session(&token).await;
+    let bearer = format!("Bearer {token}");
+    let (status, _, body) = call_json(
+        &app,
+        "POST",
+        "/bff/api/v1/tenancy/orgs",
+        &[
+            ("cookie", cookie.as_str()),
+            ("authorization", bearer.as_str()),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "csrf_failed"}));
+
+    // Dengan token CSRF yang benar, permintaan diteruskan. API menolak body kosong dengan 400.
+    let (status, _, body) = call_json(
+        &app,
+        "POST",
+        "/bff/api/v1/tenancy/orgs",
+        &[("cookie", cookie.as_str()), (CSRF_HEADER, csrf.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_ne!(body, json!({"error": "csrf_failed"}));
+}
+
+#[test]
+fn proxy_allowlist_matches_only_the_declared_method_and_shape() {
+    assert_eq!(
+        proxied_api_path(&Method::GET, "v1/tenancy/orgs"),
+        Some("/v1/tenancy/orgs".to_owned())
+    );
+    assert_eq!(
+        proxied_api_path(&Method::GET, "v1/tenancy/orgs/org-a/members"),
+        Some("/v1/tenancy/orgs/org-a/members".to_owned())
+    );
+    assert_eq!(
+        proxied_api_path(&Method::POST, "v1/tenancy/orgs/org-a/members"),
+        Some("/v1/tenancy/orgs/org-a/members".to_owned())
+    );
+    assert!(proxied_api_path(&Method::DELETE, "v1/tenancy/orgs").is_none());
+    assert!(proxied_api_path(&Method::POST, "v1/tenancy/orgs/org-a/workspaces").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/bootstrap").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/../members").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs//members").is_none());
+    assert!(proxied_api_path(&Method::GET, "v1/tenancy/orgs/a b/members").is_none());
+}
+
+#[test]
+fn forwarded_headers_keep_only_the_content_type_and_the_session_token() {
+    let mut client = HeaderMap::new();
+    client.insert(header::COOKIE, "__Host-plaesy_session=abc".parse().unwrap());
+    client.insert(header::AUTHORIZATION, "Bearer dari-klien".parse().unwrap());
+    client.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+    client.insert(CSRF_HEADER, "csrf".parse().unwrap());
+    let out = forwarded_headers(&client, "token-sesi");
+    assert_eq!(out.get(header::AUTHORIZATION).unwrap(), "Bearer token-sesi");
+    assert_eq!(out.get(header::CONTENT_TYPE).unwrap(), "application/json");
+    assert!(out.get(header::COOKIE).is_none());
+    assert!(out.get(CSRF_HEADER).is_none());
+    assert_eq!(out.len(), 2);
 }
