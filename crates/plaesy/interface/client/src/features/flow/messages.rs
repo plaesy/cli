@@ -1,0 +1,117 @@
+//! Teks antarmuka editor flow sebagai fungsi dan konstanta murni.
+//!
+//! Semua teks yang tampil di permukaan editor (palet, tombol, judul, pesan status, dan panel
+//! masalah) diambil dari modul ini, sehingga renderer web dan tes memakai sumber yang sama.
+
+use super::model::LocalIssue;
+use super::reducer::{Action, ActionError};
+
+pub const PALETTE_HEADING: &str = "PALET NODE";
+pub const INSPECTOR_HEADING: &str = "Inspektor";
+pub const ZOOM_OUT_LABEL: &str = "Perkecil";
+pub const ZOOM_IN_LABEL: &str = "Perbesar";
+pub const UNDO_LABEL: &str = "Batalkan";
+pub const REDO_LABEL: &str = "Ulangi";
+pub const VALIDATE_LABEL: &str = "Validasi";
+pub const SAVE_DRAFT_LABEL: &str = "Simpan draf";
+pub const SELECTED_HEADING: &str = "MODUL TERPILIH";
+
+/// Pesan status awal editor. Menyebut tombol simpan dengan labelnya, dan menyatakan tempat
+/// penyimpanan yang aktif.
+#[must_use]
+pub fn initial_status(server_available: bool) -> String {
+    let storage = if server_available {
+        "Tersimpan ke server HTTP"
+    } else {
+        "Tersimpan ke sesi (server tidak tersedia)"
+    };
+    format!("Perubahan baru tersimpan setelah {SAVE_DRAFT_LABEL} · {storage}")
+}
+
+/// Label palet untuk jenis modul `kind`. Jenis yang tidak dikenal memakai `kind` apa adanya.
+#[must_use]
+pub fn palette_label(kind: &str) -> &str {
+    match kind {
+        "action" => "Aksi",
+        "branch_one" => "Cabang",
+        "approval" => "Persetujuan",
+        "for_each" => "Untuk setiap",
+        "subflow" => "Subflow",
+        _ => kind,
+    }
+}
+
+/// Pesan untuk satu masalah validasi lokal.
+#[must_use]
+pub fn describe(issue: &LocalIssue) -> String {
+    match issue {
+        LocalIssue::EmptyId => "Modul belum punya id".to_owned(),
+        LocalIssue::DuplicateId(id) => format!("Id ganda: {id}"),
+        LocalIssue::UnknownSource { module, source } => {
+            format!("{module} merujuk ke {source} yang tidak dikenal")
+        }
+    }
+}
+
+/// Pesan status setelah aksi editor berhasil.
+#[must_use]
+pub fn action_message(action: &Action) -> String {
+    match action {
+        Action::AddModule(module) => format!("Modul {} ditambahkan", module.id),
+        Action::RemoveModule(id) => format!("Modul {id} dihapus"),
+        Action::RenameModule { from, to } => format!("Modul {from} diganti menjadi {to}"),
+        Action::Connect { to, input, .. } => format!("Input {input} di {to} diubah"),
+    }
+}
+
+/// Pesan status ketika aksi editor ditolak.
+#[must_use]
+pub fn error_message(error: &ActionError) -> String {
+    match error {
+        ActionError::NotFound(id) => format!("Modul {id} tidak ditemukan"),
+        ActionError::AlreadyExists(id) => format!("Id {id} sudah dipakai"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gap_ux_ui_001_teks_editor_satu_bahasa_indonesia() {
+        assert_eq!(PALETTE_HEADING, "PALET NODE");
+        assert_eq!(INSPECTOR_HEADING, "Inspektor");
+        assert_eq!(ZOOM_OUT_LABEL, "Perkecil");
+        assert_eq!(ZOOM_IN_LABEL, "Perbesar");
+        assert_eq!(UNDO_LABEL, "Batalkan");
+        assert_eq!(REDO_LABEL, "Ulangi");
+        assert_eq!(VALIDATE_LABEL, "Validasi");
+        assert_eq!(SAVE_DRAFT_LABEL, "Simpan draf");
+        assert_eq!(SELECTED_HEADING, "MODUL TERPILIH");
+        assert_eq!(
+            initial_status(false),
+            "Perubahan baru tersimpan setelah Simpan draf · Tersimpan ke sesi (server tidak tersedia)"
+        );
+        assert_eq!(palette_label("action"), "Aksi");
+        assert_eq!(palette_label("branch_one"), "Cabang");
+        assert_eq!(palette_label("approval"), "Persetujuan");
+        assert_eq!(palette_label("for_each"), "Untuk setiap");
+        assert_eq!(palette_label("subflow"), "Subflow");
+        assert_eq!(describe(&LocalIssue::EmptyId), "Modul belum punya id");
+        assert_eq!(
+            describe(&LocalIssue::DuplicateId("m1".into())),
+            "Id ganda: m1"
+        );
+        assert_eq!(
+            error_message(&ActionError::NotFound("m9".into())),
+            "Modul m9 tidak ditemukan"
+        );
+        assert_eq!(
+            describe(&LocalIssue::UnknownSource {
+                module: "m2".into(),
+                source: "m9".into()
+            }),
+            "m2 merujuk ke m9 yang tidak dikenal"
+        );
+    }
+}

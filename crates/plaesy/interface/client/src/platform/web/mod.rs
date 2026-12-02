@@ -9,10 +9,13 @@ use crate::adapter::http::document_path;
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
 use crate::features::flow::layout::{layout, Position};
-use crate::features::flow::model::{
-    edges, modules_from_flow_json, next_module_id, validate, LocalIssue, ModuleView,
+use crate::features::flow::messages::{
+    self as msg, action_message, describe, error_message, initial_status, palette_label,
 };
-use crate::features::flow::reducer::{apply as apply_action, selection_after, Action, ActionError};
+use crate::features::flow::model::{
+    edges, modules_from_flow_json, next_module_id, validate, ModuleView,
+};
+use crate::features::flow::reducer::{apply as apply_action, selection_after, Action};
 use crate::features::flow::services::{self, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
@@ -254,7 +257,7 @@ impl Editor {
             Some(snap) => {
                 let current = (self.modules)();
                 self.redo.write().push(current);
-                self.restore(snap, "Undo");
+                self.restore(snap, msg::UNDO_LABEL);
             }
             None => self.status.set("Tidak ada yang bisa di-undo".to_owned()),
         }
@@ -266,7 +269,7 @@ impl Editor {
             Some(snap) => {
                 let current = (self.modules)();
                 self.history.write().push(current);
-                self.restore(snap, "Redo");
+                self.restore(snap, msg::REDO_LABEL);
             }
             None => self.status.set("Tidak ada yang bisa di-redo".to_owned()),
         }
@@ -315,11 +318,6 @@ fn FlowWorkspace(
     flow: LoadedFlow,
     server_available: bool,
 ) -> Element {
-    let storage_note = if server_available {
-        "Tersimpan ke server HTTP"
-    } else {
-        "Tersimpan ke sesi (server tidak tersedia)"
-    };
     let editor = Editor {
         modules: use_signal(|| flow.modules.clone()),
         original: use_signal(|| flow.original.clone()),
@@ -327,9 +325,7 @@ fn FlowWorkspace(
         viewport: use_signal(Viewport::default),
         history: use_signal(Vec::new),
         redo: use_signal(Vec::new),
-        status: use_signal(move || {
-            format!("Perubahan baru tersimpan setelah Save draft · {storage_note}")
-        }),
+        status: use_signal(move || initial_status(server_available)),
         connect_input: use_signal(String::new),
         connect_module: use_signal(String::new),
         connect_path: use_signal(String::new),
@@ -368,17 +364,17 @@ fn FlowWorkspace(
 
     rsx! { div { class: "workspace",
         aside { class: "palette",
-            div { class: "eyebrow", "NODE PALETTE" }
-            for (label, kind, color) in [
-                ("Action", "action", "#7BA7FF"),
-                ("Branch", "branch_one", "#C6A9FF"),
-                ("Approval", "approval", "#F7C879"),
-                ("For each", "for_each", "#71E6C1"),
-                ("Subflow", "subflow", "#F29D9D"),
+            div { class: "eyebrow", "{msg::PALETTE_HEADING}" }
+            for (kind, color) in [
+                ("action", "#7BA7FF"),
+                ("branch_one", "#C6A9FF"),
+                ("approval", "#F7C879"),
+                ("for_each", "#71E6C1"),
+                ("subflow", "#F29D9D"),
             ] {
                 button { class: "palette-item", onclick: move |_| editor.add_module(kind),
                     span { class: "palette-dot", style: "background:{color}" }
-                    span { "{label}" }
+                    span { "{palette_label(kind)}" }
                 }
             }
             div { class: "palette-separator" }
@@ -391,14 +387,14 @@ fn FlowWorkspace(
                 div { h1 { "{title}" }, p { "{module_count} modul · {edge_count} alur" } }
                 div { class: "top-actions",
                     div { class: "zoom-controls",
-                        button { "aria-label": "Zoom out", onclick: move |_| editor.zoom_by(1.0 / 1.1), "−" }
+                        button { "aria-label": msg::ZOOM_OUT_LABEL, onclick: move |_| editor.zoom_by(1.0 / 1.1), "−" }
                         span { "{zoom_percent}%" }
-                        button { "aria-label": "Zoom in", onclick: move |_| editor.zoom_by(1.1), "+" }
+                        button { "aria-label": msg::ZOOM_IN_LABEL, onclick: move |_| editor.zoom_by(1.1), "+" }
                     }
-                    button { class: "button button-save", onclick: move |_| editor.undo_step(), "Undo" }
-                    button { class: "button button-save", onclick: move |_| editor.redo_step(), "Redo" }
-                    button { class: "button button-validate", onclick: move |_| editor.check(), "Validate" }
-                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "Save draft" }
+                    button { class: "button button-save", onclick: move |_| editor.undo_step(), "{msg::UNDO_LABEL}" }
+                    button { class: "button button-save", onclick: move |_| editor.redo_step(), "{msg::REDO_LABEL}" }
+                    button { class: "button button-validate", onclick: move |_| editor.check(), "{msg::VALIDATE_LABEL}" }
+                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "{msg::SAVE_DRAFT_LABEL}" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",
@@ -430,9 +426,9 @@ fn FlowWorkspace(
             div { class: "status-line", "{status}" }
         }
         aside { class: "inspector",
-            h2 { "Inspector" }
+            h2 { "{msg::INSPECTOR_HEADING}" }
             div { class: "inspector-divider" }
-            div { class: "eyebrow", "SELECTED MODULE" }
+            div { class: "eyebrow", "{msg::SELECTED_HEADING}" }
             if let Some(module) = selected_module {
                 {inspector(module, editor, &candidates)}
             } else {
@@ -529,22 +525,6 @@ fn Field(label: &'static str, value: String) -> Element {
     rsx! { div { class: "field", span { class: "field-label", "{label}" }, div { class: "field-value", "{value}" } } }
 }
 
-fn action_message(action: &Action) -> String {
-    match action {
-        Action::AddModule(module) => format!("Modul {} ditambahkan", module.id),
-        Action::RemoveModule(id) => format!("Modul {id} dihapus"),
-        Action::RenameModule { from, to } => format!("Modul {from} diganti menjadi {to}"),
-        Action::Connect { to, input, .. } => format!("Input {input} di {to} diubah"),
-    }
-}
-
-fn error_message(error: &ActionError) -> String {
-    match error {
-        ActionError::NotFound(id) => format!("Modul {id} tidak ditemukan"),
-        ActionError::AlreadyExists(id) => format!("Id {id} sudah dipakai"),
-    }
-}
-
 fn fallback_positions(ids: &[String]) -> BTreeMap<String, Position> {
     ids.iter()
         .enumerate()
@@ -594,16 +574,6 @@ fn kind_color(kind: &str) -> &'static str {
         _ => "#9EB0C1",
     }
 }
-fn describe(issue: &LocalIssue) -> String {
-    match issue {
-        LocalIssue::EmptyId => "Module has no id".to_owned(),
-        LocalIssue::DuplicateId(id) => format!("Duplicate id: {id}"),
-        LocalIssue::UnknownSource { module, source } => {
-            format!("{module} references unknown {source}")
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
@@ -612,18 +582,6 @@ mod tests {
     #[test]
     fn seed_flow_id_mengambil_id_dari_fixture() {
         assert_eq!(seed_flow_id(), "flw_01J9Z3K8");
-    }
-
-    #[test]
-    fn error_message_menurut_variasi_galat() {
-        assert_eq!(
-            error_message(&ActionError::NotFound("m9".into())),
-            "Modul m9 tidak ditemukan"
-        );
-        assert_eq!(
-            error_message(&ActionError::AlreadyExists("m1".into())),
-            "Id m1 sudah dipakai"
-        );
     }
 
     #[test]
@@ -669,22 +627,6 @@ mod tests {
         assert_eq!(kind_color("action"), "#7BA7FF");
         assert_eq!(kind_color("approval"), "#F7C879");
         assert_eq!(kind_color("tidak_dikenal"), "#9EB0C1");
-    }
-
-    #[test]
-    fn describe_menurut_variasi_masalah() {
-        assert_eq!(describe(&LocalIssue::EmptyId), "Module has no id");
-        assert_eq!(
-            describe(&LocalIssue::DuplicateId("m1".into())),
-            "Duplicate id: m1"
-        );
-        assert_eq!(
-            describe(&LocalIssue::UnknownSource {
-                module: "m2".into(),
-                source: "m9".into()
-            }),
-            "m2 references unknown m9"
-        );
     }
 
     #[test]
