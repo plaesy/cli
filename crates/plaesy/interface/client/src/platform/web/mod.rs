@@ -432,7 +432,7 @@ fn FlowWorkspace(
                     }
                 }
             }
-            div { class: "status-line", "{status}" }
+            div { class: "status-line", role: msg::STATUS_LINE_ROLE, "aria-live": msg::STATUS_LINE_LIVE, "{status}" }
         }
         aside { class: "inspector",
             h2 { "{msg::INSPECTOR_HEADING}" }

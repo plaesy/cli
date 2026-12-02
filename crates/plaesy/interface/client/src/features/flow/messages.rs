@@ -15,6 +15,10 @@ pub const REDO_LABEL: &str = "Ulangi";
 pub const VALIDATE_LABEL: &str = "Validasi";
 pub const SAVE_DRAFT_LABEL: &str = "Simpan draf";
 pub const SELECTED_HEADING: &str = "MODUL TERPILIH";
+/// Atribut ARIA untuk baris status. Nilainya dipakai renderer agar pesan aksi diumumkan ke
+/// teknologi bantu (UX-UI-003).
+pub const STATUS_LINE_ROLE: &str = "status";
+pub const STATUS_LINE_LIVE: &str = "polite";
 
 /// Pesan status awal editor. Menyebut tombol simpan dengan labelnya, dan menyatakan tempat
 /// penyimpanan yang aktif.
@@ -76,6 +80,12 @@ pub fn error_message(error: &ActionError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gap_ux_ui_003_baris_status_diumumkan_ke_teknologi_bantu() {
+        assert_eq!(STATUS_LINE_ROLE, "status");
+        assert_eq!(STATUS_LINE_LIVE, "polite");
+    }
 
     #[test]
     fn gap_ux_ui_001_teks_editor_satu_bahasa_indonesia() {
