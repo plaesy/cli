@@ -1,4 +1,4 @@
-//! Uji konformansi: contoh resmi lolos, fixture negatif gagal. Berkas dari `docs/adr/`.
+//! Uji konformansi: contoh resmi lolos, fixture negatif gagal. Berkas di `tests/fixtures/`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use serde_json::Value;
 
 fn load(rel: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs/adr")
+        .join("tests/fixtures")
         .join(rel);
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("gagal membaca {}: {e}", path.display()));
