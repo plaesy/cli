@@ -68,6 +68,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy server` serves the realtime WebSocket (`GET /v1/ws`, JSON-RPC 2.0) and the task list (`GET /v1/tasks`, read from `--tasks-dir`, default `.plaesy/tasks`). On a loopback bind without tenancy, the WebSocket does not need a bearer token and accepts only the server's own origins (`127.0.0.1` and `localhost` on the bind port, plus `cors_origins`). `--web-dir` serves a built web app at `/`.
 - `plaesy run exec` starts a queued run and executes it through the deterministic fake adapter, recording the outcome in `.plaesy/runs.log`. A success stores its evidence under `.plaesy/evidence/<sha256>` before it records `complete`. `plaesy run list` and `plaesy run show` read the log (`--json` for both). See [run](docs/commands/run.md).
 - End-to-end checks for the authenticated agent relay (`plaesy agent serve`) over real HTTP: authenticated sends, idempotent retry, forged-sender and cross-agent refusal, claim and acknowledgement, restart durability, and token revocation. See [agent relay](docs/commands/agent.md).
 - `plaesy design validate|render|edit` works on `design-ir/1` documents: validated, undoable edits; deterministic SVG render; atomic save (`docs/commands/design-and-doc.md`).

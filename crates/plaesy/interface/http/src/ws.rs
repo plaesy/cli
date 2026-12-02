@@ -68,7 +68,9 @@ pub const ERR_CANCELLED: i64 = -32800;
 /// Keadaan bersama endpoint WebSocket.
 #[derive(Clone)]
 pub struct WsApp {
-    verifier: Arc<Verifier>,
+    /// `None` berarti mode lokal: token tidak diperiksa. Hanya dipakai bila server tidak punya
+    /// autentikasi (loopback, tanpa tenancy). Origin tetap diperiksa.
+    verifier: Option<Arc<Verifier>>,
     allowed_origins: Arc<[String]>,
     chunk_delay: Duration,
     heartbeat: Duration,
@@ -80,6 +82,18 @@ impl WsApp {
     /// Daftar kosong berarti semua origin ditolak.
     #[must_use]
     pub fn new(verifier: Arc<Verifier>, allowed_origins: Vec<String>) -> Self {
+        Self::with_verifier(Some(verifier), allowed_origins)
+    }
+
+    /// Mode lokal tanpa token: hanya origin yang diperiksa. Dipakai `plaesy server` di loopback
+    /// saat tidak ada tenancy, karena browser tidak bisa mengirim header `Authorization` di
+    /// handshake WebSocket.
+    #[must_use]
+    pub fn local(allowed_origins: Vec<String>) -> Self {
+        Self::with_verifier(None, allowed_origins)
+    }
+
+    fn with_verifier(verifier: Option<Arc<Verifier>>, allowed_origins: Vec<String>) -> Self {
         Self {
             verifier,
             allowed_origins: allowed_origins.into(),
@@ -139,7 +153,11 @@ fn authorize(app: &WsApp, headers: &HeaderMap) -> Result<(), Box<Response>> {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or("");
-    if app.verifier.verify(token).is_err() {
+    let token_ok = match &app.verifier {
+        Some(verifier) => verifier.verify(token).is_ok(),
+        None => true,
+    };
+    if !token_ok {
         return Err(Box::new(
             (
                 StatusCode::UNAUTHORIZED,

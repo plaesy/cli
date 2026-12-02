@@ -20,7 +20,10 @@ use plaesy_interface_http::bff::{
     authorization_code_form, basic_auth_value, load_settings, parse_discovery,
     parse_token_response, BffConfig, BffSetup, BffState, SignInSettings, TokenEndpoint, TokenSet,
 };
+use plaesy_interface_http::tasks::tasks_router;
 use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
+use plaesy_interface_http::ws::{ws_router, WsApp};
+use tower_http::services::ServeDir;
 use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
@@ -32,6 +35,8 @@ use super::CliResult;
 pub const DEFAULT_BIND: &str = "127.0.0.1:8790";
 /// Default document database, relative to the working directory.
 pub const DEFAULT_DB: &str = ".plaesy/server.sqlite";
+/// Default task folder for `GET /v1/tasks`, relative to the working directory.
+pub const DEFAULT_TASKS_DIR: &str = ".plaesy/tasks";
 /// Prefix for environment overrides, for example `PLAESY_SERVER_BIND`.
 const ENV_PREFIX: &str = "PLAESY_SERVER_";
 /// Authentication is not implemented yet (slice 3 and 4). Until it is, non-loopback binds stay refused.
@@ -49,6 +54,12 @@ pub struct Args {
     /// SQLite database file that holds the documents
     #[arg(long)]
     pub db: Option<PathBuf>,
+    /// Task folder that `GET /v1/tasks` lists (default `.plaesy/tasks`)
+    #[arg(long)]
+    pub tasks_dir: Option<PathBuf>,
+    /// Folder with the built web app, served at `/` (for example the output of `dx build`)
+    #[arg(long)]
+    pub web_dir: Option<PathBuf>,
 }
 
 impl Args {
@@ -56,6 +67,8 @@ impl Args {
         Layer {
             bind: self.bind.clone(),
             db: self.db.clone(),
+            tasks_dir: self.tasks_dir.clone(),
+            web_dir: self.web_dir.clone(),
             ..Layer::default()
         }
     }
@@ -67,6 +80,8 @@ impl Args {
 pub struct Layer {
     pub bind: Option<String>,
     pub db: Option<PathBuf>,
+    pub tasks_dir: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
     pub allow_non_loopback: Option<bool>,
     pub tls_terminated_upstream: Option<bool>,
     pub cors_origins: Option<Vec<String>>,
@@ -79,6 +94,8 @@ impl Layer {
         Layer {
             bind: higher.bind.or(self.bind),
             db: higher.db.or(self.db),
+            tasks_dir: higher.tasks_dir.or(self.tasks_dir),
+            web_dir: higher.web_dir.or(self.web_dir),
             allow_non_loopback: higher.allow_non_loopback.or(self.allow_non_loopback),
             tls_terminated_upstream: higher
                 .tls_terminated_upstream
@@ -108,6 +125,8 @@ pub enum ConfigError {
 pub struct ServerConfig {
     pub bind: SocketAddr,
     pub db: PathBuf,
+    pub tasks_dir: PathBuf,
+    pub web_dir: Option<PathBuf>,
     pub allow_non_loopback: bool,
     pub tls_terminated_upstream: bool,
     pub cors_origins: Vec<String>,
@@ -129,6 +148,8 @@ pub fn layer_from_env(get: impl Fn(&str) -> Option<String>) -> Result<Layer, Con
     Ok(Layer {
         bind: read("BIND").map(|(_, value)| value),
         db: read("DB").map(|(_, value)| PathBuf::from(value)),
+        tasks_dir: read("TASKS_DIR").map(|(_, value)| PathBuf::from(value)),
+        web_dir: read("WEB_DIR").map(|(_, value)| PathBuf::from(value)),
         allow_non_loopback: flag(read("ALLOW_NON_LOOPBACK"))?,
         tls_terminated_upstream: flag(read("TLS_TERMINATED_UPSTREAM"))?,
         cors_origins: read("CORS_ORIGINS").map(|(_, value)| {
@@ -168,6 +189,10 @@ pub fn resolve(file: Layer, env: Layer, flags: Layer) -> Result<ServerConfig, Co
     Ok(ServerConfig {
         bind,
         db: merged.db.unwrap_or_else(|| PathBuf::from(DEFAULT_DB)),
+        tasks_dir: merged
+            .tasks_dir
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_TASKS_DIR)),
+        web_dir: merged.web_dir,
         allow_non_loopback: merged.allow_non_loopback.unwrap_or(false),
         tls_terminated_upstream: merged.tls_terminated_upstream.unwrap_or(false),
         cors_origins,
@@ -223,7 +248,9 @@ pub fn run(args: &Args) -> CliResult {
 
 async fn run_until_shutdown(config: ServerConfig, tenancy: Option<TenancyApp>) -> CliResult {
     let store = open_store(&config.db)?;
+    let ws_verifier = tenancy.as_ref().map(|state| state.verifier.clone());
     let app = build_app(store, tenancy, &config.cors_origins);
+    let app = with_local_routes(app, &config, ws_verifier);
     match tls_paths() {
         Some((cert, key)) => {
             let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
@@ -268,6 +295,34 @@ fn build_app(
     match tenancy {
         Some(state) => router_with_cors(store, cors_origins).merge(tenancy_router(state)),
         None => router_with_cors(store, cors_origins),
+    }
+}
+
+/// Menambahkan rute lokal: WebSocket realtime, daftar task, dan halaman web (bila `web_dir` diisi).
+/// WebSocket hanya dipasang di loopback. Tanpa tenancy ia berjalan tanpa token dan hanya memeriksa
+/// origin; origin yang diizinkan adalah alamat bind server dan `cors_origins`.
+fn with_local_routes(
+    app: axum::Router,
+    config: &ServerConfig,
+    ws_verifier: Option<Arc<plaesy_interface_http::auth::Verifier>>,
+) -> axum::Router {
+    let port = config.bind.port();
+    let mut origins = vec![
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ];
+    origins.extend(config.cors_origins.iter().cloned());
+    let mut app = app.merge(tasks_router(config.tasks_dir.clone()));
+    if config.bind.ip().is_loopback() {
+        let ws = match ws_verifier {
+            Some(verifier) => WsApp::new(verifier, origins),
+            None => WsApp::local(origins),
+        };
+        app = app.merge(ws_router(ws));
+    }
+    match &config.web_dir {
+        Some(dir) => app.fallback_service(ServeDir::new(dir)),
+        None => app,
     }
 }
 

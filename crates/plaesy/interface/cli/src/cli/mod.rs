@@ -10,6 +10,7 @@ pub mod agent_task;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
+pub mod workflow;
 pub mod automation;
 pub mod chat;
 pub mod chat_agents;
@@ -107,6 +108,8 @@ pub enum Command {
     Advisor(advisor::Args),
     /// Approve, revoke, or check persisted approvals for external actions
     Approvals(approvals::Args),
+    /// Run an investigate, build, and compare workflow from a spec file, with evidence and a verdict
+    Workflow(workflow::Args),
     /// Typed, structured decisions using locally managed decision models
     Decisions(decisions::Args),
     /// Show Plaesy CLI version and environment status
@@ -260,6 +263,7 @@ impl Command {
             Self::Automation(_) => "automation",
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
+            Self::Workflow(_) => "workflow",
             Self::Dashboard(_) => "dashboard",
             Self::Version => "version",
             Self::Update(_) => "update",
@@ -403,6 +407,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Files(args) => files::run(&args),
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
+        Command::Workflow(args) => workflow::run(&args),
         Command::Workspace(args) => workspace::run(&args),
         Command::Worktree(args) => worktree::run(&args),
         Command::Governance(args) => governance::run(&args),

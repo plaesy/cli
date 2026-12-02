@@ -28,6 +28,7 @@ rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
 plaesy-interface-http = { path = "../http" }
+tower-http = { workspace = true }
 plaesy-adapter-tenancy-postgres = { path = "../../adapter/tenancy-postgres" }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 axum = { workspace = true }
