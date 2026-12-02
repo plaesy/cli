@@ -88,6 +88,8 @@ pub enum TasksCommand {
     Run(super::tasks_run::Args),
     /// Run each task's checklist and record the results; passing tasks move to review
     Validate(super::tasks_validate::Args),
+    /// Set each task's frontmatter status from the status folder that holds it
+    Repair,
 }
 
 /// The tasks folder of the project above the working directory (see `tasks_location`).
@@ -388,6 +390,17 @@ pub fn run(args: &Args) -> CliResult {
         TasksCommand::Run(run_args) => super::tasks_run::run(run_args, &spec),
         TasksCommand::Validate(validate_args) => {
             super::tasks_validate::run(validate_args, &args.spec)
+        }
+        TasksCommand::Repair => {
+            let loc = super::common::tasks_location()?;
+            let repaired = tasks::repair_statuses(&loc.tasks_dir)?;
+            if repaired.is_empty() {
+                println!("[OK] every frontmatter status matches its folder");
+            }
+            for name in &repaired {
+                println!("  [fixed] {name}: frontmatter status set from its folder");
+            }
+            Ok(())
         }
     }
 }
