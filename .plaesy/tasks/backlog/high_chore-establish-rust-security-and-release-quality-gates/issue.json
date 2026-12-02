@@ -1,7 +1,0 @@
-{
-  "id": "high_chore-establish-rust-security-and-release-quality-gates",
-  "type": "task",
-  "labels": [
-    "lane-E"
-  ]
-}
