@@ -200,9 +200,12 @@ where
 }
 
 fn blocked_reason(detail: &str) -> String {
+    // Penyebab yang dipastikan hanya galat WebSocket. Jika server aktif dan menolak dengan 401,
+    // kemungkinan besar penyebabnya: browser tidak bisa mengirim header Authorization.
     format!(
-        "Sambungan ditolak sebelum terhubung ({detail}). Browser tidak bisa mengirim header \
-         Authorization, sedangkan server mewajibkan Bearer di handshake /v1/ws."
+        "Sambungan ke /v1/ws gagal sebelum terhubung ({detail}). Jika server aktif, \
+         penyebab yang sudah diketahui: browser tidak bisa mengirim header Authorization, \
+         sedangkan server mewajibkan Bearer di handshake."
     )
 }
 
