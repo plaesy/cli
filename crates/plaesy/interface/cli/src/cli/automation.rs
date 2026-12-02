@@ -29,6 +29,9 @@ use crate::memory::schedule::{is_due, parse_every};
 pub const PROMPT_MAX_BYTES: usize = 4096;
 /// Longest automation name, in characters.
 const NAME_MAX_CHARS: usize = 64;
+/// A skipped pass whose lock has been held longer than this gets steps to find and stop the
+/// running process. Shorter holds are normal and only need waiting.
+const STUCK_AFTER: StdDuration = StdDuration::from_secs(5 * 60);
 const LOCK_FILE: &str = ".run-due.lock";
 const RUNS_SUFFIX: &str = ".runs.jsonl";
 
@@ -673,10 +676,16 @@ pub fn skipped_message(held: &LockHeld) -> String {
         Some(age) => format!("held for {}", format_age(age)),
         None => "age unknown".to_owned(),
     };
-    format!(
-        "run-due skipped: lock {} is {held_for} by another pass that is still running. Wait for it to finish, then run again. If it has run far longer than a pass takes, stop that `plaesy automation run-due` process; the lock is released when it exits.",
+    let mut message = format!(
+        "run-due skipped: lock {} is {held_for} by another pass that is still running. Wait for it to finish, then run again.",
         held.path.display()
-    )
+    );
+    if held.age.is_none_or(|age| age > STUCK_AFTER) {
+        message.push_str(
+            " If it has been held for more than five minutes, find the process whose command line contains `automation run-due` (PowerShell: `Get-CimInstance Win32_Process | Where-Object CommandLine -like '*automation run-due*'`; Unix: `pgrep -af 'automation run-due'`) and stop it. The lock is released when that process exits.",
+        );
+    }
+    message
 }
 
 /// A short age such as `42s`, `2m 5s`, or `25h 0m`.

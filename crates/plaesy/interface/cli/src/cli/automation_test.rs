@@ -457,21 +457,34 @@ fn list_sorts_by_name_and_ignores_lock_and_history_files() {
 }
 
 #[test]
-fn the_skipped_message_gives_the_lock_age_and_how_to_clear_it() {
-    // Regression for UX-AUTOMATION-001: "skipped" alone left the user with no way forward.
+fn gap_ux_automation_001() {
+    // UX-AUTOMATION-001: a skipped pass must give the lock's age, its path, and a next step.
+    // The old message said only "another pass is active", with no age, path, or way forward.
     let path = PathBuf::from("store").join(LOCK_FILE);
-    let held = LockHeld {
+    let recent = skipped_message(&LockHeld {
         path: path.clone(),
         age: Some(StdDuration::from_secs(125)),
-    };
-    let message = skipped_message(&held);
-    assert!(message.contains(&path.display().to_string()), "{message}");
-    assert!(message.contains("held for 2m 5s"), "{message}");
-    assert!(message.contains("Wait for it to finish"), "{message}");
-    assert!(!message.contains("24 hours"), "{message}");
+    });
+    assert!(recent.contains(&path.display().to_string()), "{recent}");
+    assert!(recent.contains("held for 2m 5s"), "{recent}");
+    assert!(recent.contains("Wait for it to finish"), "{recent}");
+    assert!(
+        !recent.contains("Get-CimInstance"),
+        "a lock held for a few minutes gets no stop steps: {recent}"
+    );
+
+    let stuck = skipped_message(&LockHeld {
+        path: path.clone(),
+        age: Some(StdDuration::from_secs(6 * 60)),
+    });
+    assert!(stuck.contains("held for 6m 0s"), "{stuck}");
+    assert!(stuck.contains(&path.display().to_string()), "{stuck}");
+    assert!(stuck.contains("automation run-due"), "{stuck}");
+    assert!(stuck.contains("stop it"), "{stuck}");
 
     let unknown = skipped_message(&LockHeld { path, age: None });
     assert!(unknown.contains("age unknown"), "{unknown}");
+    assert!(unknown.contains("stop it"), "{unknown}");
 }
 
 #[test]
