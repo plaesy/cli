@@ -207,10 +207,39 @@ async fn raw_request(app: axum::Router, request: &str) -> String {
         .await
         .expect("connect");
     stream.write_all(request.as_bytes()).await.expect("write");
-    let mut response = String::new();
-    stream.read_to_string(&mut response).await.expect("read");
+    // Server boleh membiarkan koneksi terbuka (keep-alive) setelah 401, jadi jangan menunggu EOF:
+    // baca sampai respons lengkap, EOF, atau jeda 5 detik.
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut chunk))
+            .await;
+        match read {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(n)) => buffer.extend_from_slice(&chunk[..n]),
+        }
+        if response_complete(&buffer) {
+            break;
+        }
+    }
     server.abort();
-    response
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// `true` ketika header sudah lengkap dan, bila ada `Content-Length`, badan sudah sepanjang itu.
+fn response_complete(buffer: &[u8]) -> bool {
+    let Some(end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&buffer[..end]).to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .and_then(|value| value.trim().parse::<usize>().ok());
+    match length {
+        Some(length) => buffer.len() >= end + 4 + length,
+        None => true,
+    }
 }
 
 #[tokio::test]
