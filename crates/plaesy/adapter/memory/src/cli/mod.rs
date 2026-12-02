@@ -368,6 +368,23 @@ async fn run(cli: Cli) -> Result<()> {
         }
         return Ok(());
     }
+    if let Command::Pending { json } = &cli.command {
+        // Read-only and model-free: open the database directly, without a search engine.
+        require_dir(&config.watch_dir)?;
+        let db = crate::memory::storage::Database::new(config.database.clone()).await?;
+        let report = crate::memory::pending::pending_report(
+            &db,
+            &config.watch_dir,
+            &config.search.exclude_dirs,
+        )
+        .await?;
+        if *json {
+            print_json(&report);
+        } else {
+            print!("{}", crate::memory::pending::render_text(&report));
+        }
+        return Ok(());
+    }
     if let Command::Fingerprint { path } = &cli.command {
         let hash = crate::memory::search::fingerprint_note_in_root(&config.watch_dir, path)?;
         println!("{hash}  {}", path.display());

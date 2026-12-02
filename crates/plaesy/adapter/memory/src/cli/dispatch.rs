@@ -13,7 +13,8 @@ pub(super) async fn dispatch(
         | Command::Token { .. }
         | Command::Onboard { .. }
         | Command::CodeFind { .. }
-        | Command::CodeAudit { .. } => {
+        | Command::CodeAudit { .. }
+        | Command::Pending { .. } => {
             unreachable!("handled above")
         }
         Command::Schedule { mode } => {
@@ -510,6 +511,29 @@ pub(super) async fn dispatch(
                     "off (keyword-only)"
                 }
             );
+            match crate::memory::pending::pending_report(
+                &engine.database(),
+                &config.watch_dir,
+                &config.search.exclude_dirs,
+            )
+            .await
+            {
+                Ok(p) => {
+                    println!(
+                        "last indexed: {}",
+                        p.last_indexed_at.as_deref().unwrap_or("never")
+                    );
+                    println!(
+                        "pending:    {} (new {}, changed {}, deleted {}, outbox {})",
+                        p.pending_total(),
+                        p.new.len(),
+                        p.changed.len(),
+                        p.deleted.len(),
+                        p.outbox.len()
+                    );
+                }
+                Err(e) => println!("pending:    unavailable ({e})"),
+            }
         }
         Command::Watch { dir } => {
             let root = dir.unwrap_or_else(|| config.watch_dir.clone());
