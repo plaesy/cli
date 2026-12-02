@@ -110,6 +110,21 @@ fn shell_nav_lists_only_allowed_pages() {
 }
 
 #[test]
+fn gap_ux_ui_006_halaman_awal_mengikuti_url() {
+    assert_eq!(start_page("/data"), Page::DataList);
+    assert_eq!(
+        start_page("/flows/flw_1"),
+        Page::FlowEditor("flw_1".to_owned())
+    );
+    assert_eq!(start_page("/"), Page::FlowList);
+    let halaman = Page::Document {
+        kind: "flow-ir/1".to_owned(),
+        id: "x".to_owned(),
+    };
+    assert_eq!(start_page(&path_for(&halaman)), halaman);
+}
+
+#[test]
 fn gap_ux_ui_002_tab_data_tidak_tampil_tanpa_halaman() {
     let semua_izin = Guard::new(&["flow:read", "data:read", "documents:read"]);
     let tab: Vec<Page> = nav(&semua_izin);

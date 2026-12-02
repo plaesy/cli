@@ -20,7 +20,7 @@ use crate::features::flow::services::{self, list_flows, load_request, FLOW_KIND}
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
-use crate::shell::{breadcrumb, nav, Guard, Page};
+use crate::shell::{breadcrumb, nav, path_for, route, start_page, Guard, Page};
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -36,7 +36,28 @@ pub fn run() {
 fn App() -> Element {
     // Penyimpanan sesi diisi dengan dokumen contoh sekali saat aplikasi dimuat.
     let store = use_hook(|| Rc::new(seeded_store()));
-    let mut page = use_signal(|| Page::FlowEditor(seed_flow_id()));
+    // Halaman awal mengikuti path di bilah alamat, sehingga reload membuka halaman yang sama.
+    let mut page = use_signal(|| start_page(&current_path()));
+    // Setiap perubahan halaman dicatat di riwayat browser, kecuali URL sudah sesuai.
+    use_effect(move || {
+        let current = page();
+        if matches!(current, Page::NotFound) {
+            return;
+        }
+        let target = path_for(&current);
+        if current_path() != target {
+            push_path(&target);
+        }
+    });
+    // Tombol kembali dan maju mengubah URL. Halaman mengikuti path yang baru.
+    use_future(move || async move {
+        let mut popped = dioxus::document::eval(
+            "window.addEventListener('popstate', () => dioxus.send(window.location.pathname));",
+        );
+        while let Ok(path) = popped.recv::<String>().await {
+            page.set(route(&path));
+        }
+    });
     // Server availability diperiksa sekali saat aplikasi dimuat.
     let server_available = use_hook(check_server_available);
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
@@ -87,6 +108,21 @@ fn App() -> Element {
             }
             {content}
         }
+    }
+}
+
+/// Path di bilah alamat browser. Bila tidak bisa dibaca, dipakai "/".
+fn current_path() -> String {
+    js_sys::eval("window.location.pathname")
+        .ok()
+        .and_then(|value| value.as_string())
+        .unwrap_or_else(|| "/".to_owned())
+}
+
+/// Menambah entri riwayat browser untuk `path`. Path di-encode sebagai literal JavaScript.
+fn push_path(path: &str) {
+    if let Ok(literal) = serde_json::to_string(path) {
+        let _ = js_sys::eval(&format!("history.pushState(null, '', {literal})"));
     }
 }
 

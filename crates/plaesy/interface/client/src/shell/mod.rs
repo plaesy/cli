@@ -122,6 +122,13 @@ pub fn nav(guard: &Guard) -> Vec<Page> {
         .collect()
 }
 
+/// Halaman awal dari path URL saat aplikasi dimuat. Reload dan tombol kembali memakai path yang
+/// sama, sehingga halaman yang dibuka sesuai URL (UX-UI-006).
+#[must_use]
+pub fn start_page(path: &str) -> Page {
+    route(path)
+}
+
 /// Path URL untuk halaman; kebalikan dari [`route`]. Setiap id dan kind di-percent-encode.
 #[must_use]
 pub fn path_for(page: &Page) -> String {
