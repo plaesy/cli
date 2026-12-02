@@ -1,6 +1,7 @@
 //! Fitur klien (ADR 0011). Setiap fitur berisi `model` (view tanpa I/O), `state` (reducer),
 //! dan `services` (membangun request lewat trait `ApiClient` milik fitur ini).
 
+pub mod admin;
 pub mod chat;
 pub mod data;
 pub mod flow;

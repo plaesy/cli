@@ -6,6 +6,7 @@ use crate::adapter::http::web::{
     tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
     OrgSummary,
 };
+use crate::features::admin::ORGS_NOT_LOADED;
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -373,7 +374,7 @@ fn AdminApp() -> Element {
                         p { role: "alert", "{message}" }
                     }
                     match orgs() {
-                        None => rsx! { p { "Not loaded. Sign in to list organizations." } },
+                        None => rsx! { p { {ORGS_NOT_LOADED} } },
                         Some(list) if list.is_empty() => rsx! { p { "No organizations are visible to this account." } },
                         Some(list) => rsx! {
                             ul { "aria-label": "Organizations",

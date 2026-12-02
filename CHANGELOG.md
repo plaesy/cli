@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web admin page no longer tells the reader to sign in before the organization list. The not-loaded message says the list loads once an admin session is configured, since the page offers no sign-in step.
 - The web admin page shows the server's reason when a request is refused. A non-success response keeps the `error` text from its body, so the message reads `HTTP status: 400: <reason>` instead of only the status code.
 - The web flow editor's Connect form drops the source it had for the previous module when another module is selected, and refuses a source that is an output of the target module itself (`m1.invoice.id` for `m1`), reporting it instead of storing a self loop.
 - Run and audit logs recover after an interrupted write. An append that followed an incomplete final line no longer merges into it, so the next `recover` keeps every complete record. Task and run ids that contain `|` or a newline are refused before anything is written, instead of silently losing the run's history on recovery. A container user written as `00`, `+0`, `-0`, or `0x0` (and the same forms in the gid part) is refused like `0`, so the container cannot run as root. A native or container run that times out returns on time even when a child process it started still holds the output pipes open.
