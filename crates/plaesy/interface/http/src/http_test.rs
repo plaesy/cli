@@ -88,8 +88,9 @@ async fn http_control_character_in_id_is_bad_request() {
 }
 
 fn example(folder: &str, name: &str) -> Value {
+    // Salinan contoh ADR milik crate ini. Sumber aslinya ada di vault `.plaesy`.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs/adr/examples")
+        .join("src/testdata/examples")
         .join(folder)
         .join(name);
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
