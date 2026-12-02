@@ -1,0 +1,27 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_while",
+  "version": 1,
+  "name": "kind-while",
+  "inputs": {},
+  "outputs": { "status": { "type": "string" } },
+  "scope": [],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "while",
+      "condition": "m1.result.pending == true",
+      "modules": ["m2"],
+      "max_iterations": 1000,
+      "max_duration_secs": 3600
+    },
+    {
+      "id": "m2",
+      "kind": "pass",
+      "inputs": { "status": "'polling'" },
+      "outputs": { "status": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}

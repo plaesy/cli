@@ -21,7 +21,6 @@ use axum::{
     body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderValue, Method, StatusCode},
-
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -86,12 +85,11 @@ pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
                 .allow_methods([Method::POST])
                 .allow_headers([header::CONTENT_TYPE]),
         )
-        // Middleware dipasang dari dalam ke luar: request_id paling luar
-        // (keluar pertama, kembali terakhir), lalu timeout, lalu body limit.
-        .layer(middleware::from_fn(request_id_middleware))
-
-        .layer(middleware::from_fn(timeout_middleware))
+        // Middleware dipasang dari dalam ke luar (layer terakhir paling luar): request_id
+        // paling luar agar setiap respons, termasuk 413 dari body limit, membawa X-Request-ID.
         .layer(middleware::from_fn(body_limit_middleware))
+        .layer(middleware::from_fn(timeout_middleware))
+        .layer(middleware::from_fn(request_id_middleware))
 }
 
 /// Menyiapkan tugas pemblokir (sinkron) di luar runtime async agar panggilan

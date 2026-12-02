@@ -1032,3 +1032,40 @@ fn opening_a_database_with_the_old_id_key_moves_to_sender_and_id_keys() {
     let mut store = MessageStore::open(&path).unwrap();
     store.send("old-1", "gamma", "beta", "new").unwrap();
 }
+
+#[test]
+fn gap_ftr_relay_001_release_returns_a_held_claim_to_the_queue() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send("rel-1", "a", "b", "payload").unwrap();
+    let claimed = store.claim_next("b", 300).unwrap().unwrap();
+    let token = claimed.lease_owner.unwrap();
+    assert_eq!(
+        store
+            .release_claim("a", "rel-1", "b", &token, "consumer exited")
+            .unwrap(),
+        Some(MessageStatus::Pending)
+    );
+    let again = store
+        .claim_next("b", 300)
+        .unwrap()
+        .expect("released message is claimable before the lease would expire");
+    assert_eq!(again.id, "rel-1");
+    assert_eq!(again.attempts, 2);
+}
+
+#[test]
+fn gap_ftr_relay_002_purge_removes_only_acknowledged_messages_past_the_age() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send("pur-1", "a", "b", "done").unwrap();
+    store.send("pur-2", "a", "b", "pending").unwrap();
+    assert!(store.acknowledge("a", "pur-1", "b").unwrap());
+    let removed = store
+        .purge_completed(std::time::Duration::from_secs(0))
+        .unwrap();
+    assert_eq!(removed, 1);
+    assert!(store.find("a", "pur-1").unwrap().is_none());
+    assert_eq!(
+        store.find("a", "pur-2").unwrap().unwrap().status,
+        MessageStatus::Pending
+    );
+}

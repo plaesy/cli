@@ -78,7 +78,8 @@ fn gap_bug_gateway_001_control_characters_in_id_sender_and_body_are_escaped() {
     }];
     let out = render_incoming(&items);
     assert!(
-        !out.chars().any(|c| c.is_control() && c != '\n' && c != '\t'),
+        !out.chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
         "{out:?}"
     );
     assert_eq!(
@@ -99,14 +100,22 @@ fn incoming_from_chat_a(id: &str) -> Incoming {
 fn gap_ux_gateway_002_messages_waiting_at_start_are_not_marked_as_new() {
     let mut poll = Poll::default();
     let waiting = vec![incoming_from_chat_a("a2a-1"), incoming_from_chat_a("a2a-2")];
-    let first = poll.accept(waiting.clone()).expect("waiting messages are shown");
+    let first = poll
+        .accept(waiting.clone())
+        .expect("waiting messages are shown");
     assert!(first.starts_with("[pesan sebelumnya]\n"), "{first}");
     assert_eq!(poll.accept(waiting), None, "shown once, not again");
     let later = poll
-        .accept(vec![incoming_from_chat_a("a2a-1"), incoming_from_chat_a("a2a-3")])
+        .accept(vec![
+            incoming_from_chat_a("a2a-1"),
+            incoming_from_chat_a("a2a-3"),
+        ])
         .expect("the new message is shown");
     assert!(later.starts_with("[pesan baru]\n"), "{later}");
-    assert!(later.contains("a2a-3 from") && !later.contains("a2a-1 from"), "{later}");
+    assert!(
+        later.contains("a2a-3 from") && !later.contains("a2a-1 from"),
+        "{later}"
+    );
 }
 
 #[test]
@@ -125,7 +134,9 @@ fn gap_bug_gateway_003_relay_error_is_reported_not_swallowed() {
     .expect("no write error");
     assert!(shown.is_empty(), "{shown:?}");
     assert!(
-        reported.iter().any(|p| p.contains("file is not a database")),
+        reported
+            .iter()
+            .any(|p| p.contains("file is not a database")),
         "{reported:?}"
     );
 }
@@ -146,11 +157,19 @@ fn gap_ux_gateway_001_failed_polling_and_recovery_are_each_reported_once() {
             .expect("no write error");
         poll.handle(locked(), &mut show, &mut report)
             .expect("no write error");
-        poll.handle(Ok(vec![incoming_from_chat_a("a2a-9")]), &mut show, &mut report)
-            .expect("no write error");
+        poll.handle(
+            Ok(vec![incoming_from_chat_a("a2a-9")]),
+            &mut show,
+            &mut report,
+        )
+        .expect("no write error");
     }
     assert_eq!(reported.len(), 2, "{reported:?}");
     assert!(reported[0].contains("database is locked"), "{reported:?}");
     assert!(reported[1].contains("readable again"), "{reported:?}");
-    assert_eq!(shown.len(), 1, "the message that arrives after recovery is shown");
+    assert_eq!(
+        shown.len(),
+        1,
+        "the message that arrives after recovery is shown"
+    );
 }

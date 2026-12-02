@@ -1,0 +1,22 @@
+[package]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Adapter manajemen kerja eksternal (ClickUp, Jira, OpenProject). Membaca item dan mengirim status tugas yang ditautkan secara eksplisit (ADR 0014)."
+
+[dependencies]
+plaesy-service = { path = "../../service" }
+plaesy-domain-identity = { path = "../../domain/identity" }
+base64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+plaesy-adapter-http-client = { path = "../http-client" }
+
+[lints]
+workspace = true

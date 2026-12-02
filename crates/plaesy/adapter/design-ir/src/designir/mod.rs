@@ -16,7 +16,9 @@
 pub mod codegen;
 pub mod css;
 pub mod dioxus_codegen;
+pub mod edit;
 pub mod lenient;
+pub mod render;
 pub mod roundtrip;
 pub mod validate;
 

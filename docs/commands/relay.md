@@ -62,6 +62,17 @@ The supervisor's local OS lock is still useful to avoid redundant polling on the
 
 A successful `send` still means only that the queue accepted the message, not that `wait` is running or the recipient is online.
 
+## Release a held claim and purge acknowledged messages
+
+```sh
+plaesy relay release --id <message-id> --from <sender-agent> --agent <recipient-agent> --lease-token <lease-token> [--error <text>]
+plaesy relay purge --older-than <age>
+```
+
+`release` gives back a message that a consumer claimed but will not finish, so it is offered again at once instead of after the lease expires. It needs the lease token that `claim` returned; a stale or wrong token releases nothing. The release counts as a failed attempt, so after the last allowed attempt the message is marked failed. `--error` stores a reason with the message (at most 1024 UTF-8 bytes).
+
+`purge` deletes acknowledged messages whose acknowledgment is older than `<age>`: a whole number above zero followed by `s`, `m`, `h` or `d`, for example `30d`. Pending and failed messages are kept. A purged ID is no longer deduplicated, so choose an age longer than any sender's retry window.
+
 ## Storage and scope
 
 By default, messages are stored in `.plaesy/relay.sqlite`; `--db <path>` selects another database file. Treat the database as private project data. When opening a previous database explicitly, Relay migrates its legacy table to the Relay schema while preserving queued messages. Sender and recipient IDs are caller-supplied, not authenticated; anyone who can invoke the CLI can claim another agent's ID, and anyone with access to the database can read or alter queued messages. The local prototype trusts processes under the same OS user and must not be exposed as a network service. It does not provide shared identity/authentication, project ACLs, remote delivery, live session injection, agent discovery, task assignment/acceptance, retention/dead-letter management, or multi-device synchronization. Do not interpret a successful send as proof that the recipient is online or has read the message.

@@ -65,6 +65,62 @@ enum Action {
         #[arg(long = "lease-token")]
         lease_token: Option<String>,
     },
+    /// Release a claim you hold, so the message is offered again at once.
+    ///
+    /// Use it when a consumer gives up on a claimed message instead of waiting for the lease to
+    /// expire. The release counts as a failed attempt: after the last allowed attempt the message
+    /// is marked failed, the same as a release made by the consumer itself.
+    Release {
+        #[arg(long)]
+        id: String,
+        /// Sender of the message. IDs are unique per sender, so it is required.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        agent: String,
+        /// Opaque lease token returned by `claim`; a stale token releases nothing.
+        #[arg(long = "lease-token")]
+        lease_token: String,
+        /// Reason stored with the message (at most 1024 UTF-8 bytes).
+        #[arg(long, default_value = "released by operator")]
+        error: String,
+    },
+    /// Delete acknowledged messages older than a period, such as 30d, 12h, 90m or 45s.
+    ///
+    /// Only done messages are removed; pending and failed messages are kept. A purged ID is no
+    /// longer deduplicated, so choose a period longer than any sender's retry window.
+    Purge {
+        /// Age cutoff: a whole number above zero followed by s, m, h or d.
+        #[arg(long = "older-than")]
+        older_than: String,
+    },
+}
+
+/// Parses an age such as `30d`, `12h`, `90m` or `45s`. The number must be a whole number above zero.
+fn parse_age(text: &str) -> Result<std::time::Duration, String> {
+    let usage = || {
+        format!(
+            "invalid age {text:?}: use a whole number above zero and s, m, h or d, for example 30d"
+        )
+    };
+    let unit = text.chars().last().ok_or_else(usage)?;
+    let digits = &text[..text.len() - unit.len_utf8()];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(usage());
+    }
+    let amount: u64 = digits.parse().map_err(|_| usage())?;
+    let seconds_per_unit: u64 = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3_600,
+        'd' => 86_400,
+        _ => return Err(usage()),
+    };
+    let seconds = amount.checked_mul(seconds_per_unit).ok_or_else(usage)?;
+    if seconds == 0 {
+        return Err(usage());
+    }
+    Ok(std::time::Duration::from_secs(seconds))
 }
 
 /// Execute the direct-message CLI action.
@@ -142,6 +198,29 @@ pub fn run(args: &Args) -> CliResult {
             }
             println!("acknowledged {id}");
         }
+        Action::Release {
+            id,
+            from,
+            agent,
+            lease_token,
+            error,
+        } => {
+            let Some(status) = store.release_claim(from, id, agent, lease_token, error)? else {
+                return Err(
+                    "message is missing, not claimed by this agent, or lease token is stale".into(),
+                );
+            };
+            println!("released {id} ({status:?})");
+        }
+        Action::Purge { older_than } => {
+            let age = parse_age(older_than)?;
+            let removed = store.purge_completed(age)?;
+            println!("purged {removed} acknowledged message(s)");
+        }
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "relay_test.rs"]
+mod relay_test;

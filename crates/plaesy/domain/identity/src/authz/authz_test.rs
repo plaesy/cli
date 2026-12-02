@@ -249,3 +249,69 @@ fn identity_policy_unknown_principal_is_denied() {
     );
     assert_eq!(result, Err(Denial::UnknownPrincipal));
 }
+
+#[test]
+fn gap_ftr_authz_001_tool_request_is_decided_and_recorded() {
+    let (store, id) = setup();
+    let mut log = AuditLog::new();
+    let project = ProjectId::new("project-a");
+    let action = Action::ToolRequest {
+        tool: "shell".into(),
+    };
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &action),
+        Err(Denial::NoGrant)
+    );
+    assert_eq!(log.events().len(), 1);
+    assert_eq!(log.events()[0].action, "tool:shell");
+    assert!(!log.events()[0].allowed);
+}
+
+#[test]
+fn gap_ftr_authz_002_every_decision_is_kept_with_its_verdict() {
+    let (mut store, id) = setup();
+    store.grant(&id, "shell").unwrap();
+    let project = ProjectId::new("project-a");
+    let mut log = AuditLog::new();
+    let shell = Action::ToolRequest {
+        tool: "shell".into(),
+    };
+    let git = Action::ToolRequest { tool: "git".into() };
+    assert_eq!(check(&store, &mut log, &id, &project, &shell), Ok(()));
+    assert_eq!(
+        check(&store, &mut log, &id, &project, &git),
+        Err(Denial::NoGrant)
+    );
+
+    // Both decisions are kept, in order, with the verdict and reason the durable log stores.
+    let events = log.events();
+    assert_eq!(events.len(), 2);
+    assert!(events[0].allowed);
+    assert_eq!(events[0].reason, None);
+    assert!(!events[1].allowed);
+    assert_eq!(events[1].reason, Some("no_grant"));
+}
+
+#[test]
+fn gap_ftr_authz_003_start_and_cancel_need_run_owner_or_role() {
+    let mut store = IdentityStore::new();
+    let project = ProjectId::new("project-a");
+    let owner = PrincipalId::new("agent-1");
+    let other = PrincipalId::new("agent-2");
+    store.register(owner.clone(), project.clone()).unwrap();
+    store.register(other.clone(), project.clone()).unwrap();
+    let mut log = AuditLog::new();
+
+    assert_eq!(
+        check(&store, &mut log, &other, &project, &cancel("agent-1")),
+        Err(Denial::NotRunOwner)
+    );
+    assert_eq!(
+        check(&store, &mut log, &other, &project, &start("agent-1")),
+        Err(Denial::NotRunOwner)
+    );
+    assert_eq!(
+        check(&store, &mut log, &owner, &project, &cancel("agent-1")),
+        Ok(())
+    );
+}

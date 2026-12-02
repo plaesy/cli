@@ -1,0 +1,41 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_branch_one",
+  "version": 1,
+  "name": "kind-branch-one",
+  "inputs": { "invoice_id": { "type": "string" } },
+  "outputs": { "status": { "type": "string" } },
+  "scope": ["billing:read"],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "action",
+      "operation": "billing.get_invoice",
+      "inputs": { "id": "flow.input.invoice_id" },
+      "outputs": { "invoice": { "type": "object" } },
+      "on_error": "fail"
+    },
+    {
+      "id": "m2",
+      "kind": "branch_one",
+      "branches": [
+        { "when": "m1.invoice.status == 'draft'", "modules": ["m3"] }
+      ],
+      "default": ["m4"]
+    },
+    {
+      "id": "m3",
+      "kind": "pass",
+      "inputs": { "status": "'draft'" },
+      "outputs": { "status": { "type": "string" } }
+    },
+    {
+      "id": "m4",
+      "kind": "pass",
+      "inputs": { "status": "'other'" },
+      "outputs": { "status": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
