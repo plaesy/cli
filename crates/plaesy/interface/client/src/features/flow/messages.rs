@@ -26,11 +26,23 @@ pub const STATUS_LINE_LIVE: &str = "polite";
 #[must_use]
 pub fn initial_status(server_available: bool) -> String {
     let storage = if server_available {
-        "Tersimpan ke server HTTP"
+        SAVED_TO_SERVER
     } else {
         "Tersimpan ke sesi (server tidak tersedia)"
     };
     format!("Perubahan baru tersimpan setelah {SAVE_DRAFT_LABEL} · {storage}")
+}
+
+/// Pesan setelah draf tersimpan di server HTTP.
+pub const SAVED_TO_SERVER: &str = "Tersimpan ke server HTTP";
+/// Pesan setelah server menolak atau tidak menjawab simpan. Draf tetap ada di penyimpanan sesi.
+pub const SAVE_TO_SERVER_FAILED: &str = "Gagal menyimpan ke server; draf tetap ada di sesi ini";
+
+/// Apakah editor memakai server HTTP sebagai penyimpanan. Itu hanya bila API dikonfigurasi dan
+/// server menjawab probe saat aplikasi dimuat. Tanpa salah satunya, penyimpanan sesi dipakai.
+#[must_use]
+pub fn use_http_store(api_configured: bool, server_answered: bool) -> bool {
+    api_configured && server_answered
 }
 
 /// Label palet untuk jenis modul `kind`. Jenis yang tidak dikenal memakai `kind` apa adanya.
@@ -161,5 +173,17 @@ mod tests {
             }),
             "m2 merujuk ke m9 yang tidak dikenal"
         );
+    }
+
+    #[test]
+    fn gap_bug_ui_001_editor_uses_http_store_when_the_probe_answers() {
+        assert!(use_http_store(true, true));
+        assert!(!use_http_store(true, false), "no server answered the probe");
+        assert!(!use_http_store(false, true), "no API URL is configured");
+        let status = initial_status(use_http_store(true, true));
+        assert!(status.ends_with(SAVED_TO_SERVER), "{status}");
+        assert!(!status.contains("tidak tersedia"), "{status}");
+        let fallback = initial_status(use_http_store(true, false));
+        assert!(fallback.contains("server tidak tersedia"), "{fallback}");
     }
 }

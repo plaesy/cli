@@ -6,7 +6,9 @@
 //! atau fallback ke MemoryStore.
 
 use crate::adapter::http::document_path;
-use crate::adapter::http::web::{configured_api_base_url, validate_document};
+use crate::adapter::http::web::{
+    configured_api_base_url, get_json, is_server_available, put_json, validate_document,
+};
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
 use crate::features::flow::layout::{
@@ -14,6 +16,7 @@ use crate::features::flow::layout::{
 };
 use crate::features::flow::messages::{
     self as msg, action_message, describe, error_message, initial_status, palette_label,
+    use_http_store,
 };
 use crate::features::flow::model::{
     edges, modules_from_flow_json, next_module_id, validate, ModuleView,
@@ -61,8 +64,28 @@ fn App() -> Element {
             page.set(route(&path));
         }
     });
-    // Server availability diperiksa sekali saat aplikasi dimuat.
-    let server_available = use_hook(check_server_available);
+    // Jawaban probe: `Some(true)` bila server dipakai sebagai penyimpanan. Diisi sekali.
+    let mut probe = use_signal(|| None::<bool>);
+    let probe_store = store.clone();
+    use_future(move || {
+        let store = probe_store.clone();
+        async move {
+            let configured = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL"));
+            let answered = match &configured {
+                Some(base_url) => is_server_available(base_url).await,
+                None => false,
+            };
+            if let (true, Some(base_url)) = (answered, &configured) {
+                load_seed_from_server(base_url, &store).await;
+            }
+            probe.set(Some(use_http_store(configured.is_some(), answered)));
+        }
+    });
+    // Server diperiksa sekali saat aplikasi dimuat. Bila server menjawab, draf disimpan ke server
+    // dan flow contoh dimuat dari sana. Sebelum jawaban probe, halaman belum menampilkan editor.
+    let Some(server_available) = probe() else {
+        return rsx! { main { class: "error-page", h1 { "Memeriksa server" } } };
+    };
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
     // Tab navigasi hanya untuk halaman yang punya layar, dan labelnya berasal dari breadcrumb.
     let tabs: Vec<(Page, String)> = nav(&guard)
@@ -129,12 +152,14 @@ fn push_path(path: &str) {
     }
 }
 
-/// Memeriksa apakah server HTTP tersedia (non-blocking dengan fallback).
-fn check_server_available() -> bool {
-    // Implementasi sederhana: cek availability secara async di background.
-    // Untuk S2b MVP, selalu return false dulu (fallback ke MemoryStore).
-    // Implementasi penuh memerlukan use_future atau effect untuk async check.
-    false
+/// Menyalin flow contoh dari server ke penyimpanan sesi, bila server punya salinannya. Kalau
+/// server belum punya, flow contoh tetap dari fixture dan disimpan ke server saat draf disimpan.
+async fn load_seed_from_server(base_url: &str, store: &MemoryStore) {
+    let id = seed_flow_id();
+    let url = format!("{base_url}{}", services::flow_path(&id));
+    if let Ok(document) = get_json(&url).await {
+        let _ = services::save(store, &id, &document.to_string());
+    }
 }
 
 /// Id flow dari dokumen contoh. Dipakai sebagai halaman pertama.
@@ -377,18 +402,41 @@ impl Editor {
         });
     }
 
-    fn save(mut self, store: &MemoryStore, flow_id: &str) {
+    fn save(mut self, store: &MemoryStore, flow_id: &str, server_available: bool) {
         let document = patch_document(&(self.original)(), &(self.modules)());
         let body = document.to_string();
         match services::save(store, flow_id, &body) {
             Ok(_) => {
-                self.original.set(document);
-                self.status.set(
-                    "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)".to_owned(),
-                );
+                self.original.set(document.clone());
+                if server_available {
+                    self.save_to_server(flow_id, document);
+                } else {
+                    self.status.set(
+                        "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)"
+                            .to_owned(),
+                    );
+                }
             }
             Err(error) => self.status.set(format!("Gagal menyimpan: {error}")),
         }
+    }
+
+    /// Mengirim draf ke server HTTP. Status diperbarui setelah jawaban server datang.
+    fn save_to_server(mut self, flow_id: &str, document: Value) {
+        let Some(base_url) = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL")) else {
+            self.status.set(msg::SAVE_TO_SERVER_FAILED.to_owned());
+            return;
+        };
+        let url = format!("{base_url}{}", services::flow_path(flow_id));
+        self.status.set("Menyimpan ke server HTTP…".to_owned());
+        let mut status = self.status;
+        spawn(async move {
+            let message = match put_json(&url, &document).await {
+                Ok(code) if (200..300).contains(&code) => msg::SAVED_TO_SERVER,
+                _ => msg::SAVE_TO_SERVER_FAILED,
+            };
+            status.set(message.to_owned());
+        });
     }
 }
 
@@ -500,7 +548,7 @@ fn FlowWorkspace(
                         #[cfg(not(feature = "web"))]
                         editor.check();
                     }, "{msg::VALIDATE_LABEL}" }
-                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "{msg::SAVE_DRAFT_LABEL}" }
+                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, server_available), "{msg::SAVE_DRAFT_LABEL}" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",
