@@ -16,7 +16,7 @@ use crate::features::flow::model::{
     edges, modules_from_flow_json, next_module_id, validate, ModuleView,
 };
 use crate::features::flow::reducer::{apply as apply_action, selection_after, Action};
-use crate::features::flow::services::{self, load_request, FLOW_KIND};
+use crate::features::flow::services::{self, list_flows, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
@@ -115,22 +115,20 @@ fn seeded_store() -> MemoryStore {
 #[component]
 fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
     let prefix = document_path(FLOW_KIND, "");
-    let flows: Vec<(String, String)> = store
+    let ids: Vec<String> = store
         .paths_with_prefix(&prefix)
         .iter()
-        .filter_map(|path| {
-            let id = path.strip_prefix(prefix.as_str())?.to_owned();
-            let text = store.send(load_request(&id)).ok()?;
-            let name = modules_from_flow_json(&text).map_or_else(|_| id.clone(), |(name, _)| name);
-            Some((id, name))
-        })
+        .filter_map(|path| path.strip_prefix(prefix.as_str()).map(str::to_owned))
         .collect();
-    let count = flows.len();
+    let listing = list_flows(&*store, &ids);
+    let count_line = msg::flow_count_line(listing.readable.len(), listing.unreadable.len());
+    let flows = listing.readable;
+    let unreadable = listing.unreadable;
     rsx! {
         main { class: "canvas-panel list-page",
-            div { class: "canvas-header", div { h1 { "Flow" }, p { "{count} flow tersimpan di sesi ini" } } }
+            div { class: "canvas-header", div { h1 { "Flow" }, p { "{count_line}" } } }
             div { class: "list-body",
-                if flows.is_empty() {
+                if flows.is_empty() && unreadable.is_empty() {
                     p { class: "empty-inspector", "Belum ada flow." }
                 } else {
                     ul { class: "flow-list", "aria-label": "Daftar flow",
@@ -140,6 +138,12 @@ fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
                                     span { "{name}" }
                                     small { class: "library-path", "{id}" }
                                 }
+                            }
+                        }
+                        for id in unreadable {
+                            li { class: "flow-unreadable", style: "padding:12px 14px;border-radius:8px;background:#3A2A2E;color:#F6C9CE;font-size:12px",
+                                strong { "{id}" }
+                                small { " · {msg::UNREADABLE_FLOW_NOTE}" }
                             }
                         }
                     }

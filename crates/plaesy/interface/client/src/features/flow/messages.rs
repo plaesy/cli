@@ -57,6 +57,19 @@ pub fn describe(issue: &LocalIssue) -> String {
     }
 }
 
+/// Baris jumlah di header daftar flow. Flow yang tidak bisa dibaca disebut terpisah.
+#[must_use]
+pub fn flow_count_line(readable: usize, unreadable: usize) -> String {
+    if unreadable == 0 {
+        format!("{readable} flow tersimpan di sesi ini")
+    } else {
+        format!("{readable} flow tersimpan di sesi ini · {unreadable} tidak bisa dibaca")
+    }
+}
+
+/// Keterangan untuk flow yang ada di daftar tetapi tidak bisa dibaca.
+pub const UNREADABLE_FLOW_NOTE: &str = "Tidak bisa dibaca: dokumen rusak atau tidak bisa dimuat";
+
 /// Pesan status setelah aksi editor berhasil.
 #[must_use]
 pub fn action_message(action: &Action) -> String {
@@ -98,6 +111,10 @@ mod tests {
         assert_eq!(VALIDATE_LABEL, "Validasi");
         assert_eq!(SAVE_DRAFT_LABEL, "Simpan draf");
         assert_eq!(SELECTED_HEADING, "MODUL TERPILIH");
+        assert_eq!(
+            flow_count_line(1, 1),
+            "1 flow tersimpan di sesi ini · 1 tidak bisa dibaca"
+        );
         assert_eq!(
             initial_status(false),
             "Perubahan baru tersimpan setelah Simpan draf · Tersimpan ke sesi (server tidak tersedia)"
