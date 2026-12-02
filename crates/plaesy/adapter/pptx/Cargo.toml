@@ -1,0 +1,18 @@
+[package]
+name = "plaesy-adapter-pptx"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy adapter PPTX: baca dan tulis .pptx untuk model deck (subset teks, judul, layout, tema, catatan) dengan batas ZIP dan laporan bagian yang tidak didukung."
+
+[dependencies]
+plaesy-domain-presentation = { path = "../../domain/presentation" }
+quick-xml = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
