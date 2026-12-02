@@ -8,6 +8,7 @@
 //! the person, not for the chat.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -186,11 +187,19 @@ pub const LISTEN_INTERVAL: Duration = Duration::from_secs(5);
 /// Starts a background listener for `agent`. It polls the relay and passes each new message to
 /// `show`, once. Messages are shown, never acted on. The thread ends with the process; relay errors
 /// are ignored, so a missing relay only stops the listener, not the chat.
-pub fn spawn_listener<F>(repo: PathBuf, agent: String, interval: Duration, mut show: F)
+///
+/// The returned handle yields an error when `show` fails (for example, stdout is closed), and the
+/// thread ends there. The caller decides what that means.
+pub fn spawn_listener<F>(
+    repo: PathBuf,
+    agent: String,
+    interval: Duration,
+    mut show: F,
+) -> thread::JoinHandle<io::Result<()>>
 where
-    F: FnMut(&str) + Send + 'static,
+    F: FnMut(&str) -> io::Result<()> + Send + 'static,
 {
-    thread::spawn(move || {
+    thread::spawn(move || -> io::Result<()> {
         let (wake_tx, wake_rx) = mpsc::channel::<()>();
         // Wake on any write to the repository's `.plaesy` folder, where the relay database lives.
         // If the watcher cannot start (for example the folder does not exist yet), the loop falls
@@ -205,7 +214,7 @@ where
         })
         .ok();
         let mut poll = Poll::default();
-        poll.show_new(&repo, &agent, &mut show);
+        poll.show_new(&repo, &agent, &mut show)?;
         loop {
             match wake_rx.recv_timeout(interval) {
                 Ok(()) => {
@@ -216,9 +225,9 @@ where
                 // The watcher is gone; keep checking on the interval instead of spinning.
                 Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(interval),
             }
-            poll.show_new(&repo, &agent, &mut show);
+            poll.show_new(&repo, &agent, &mut show)?;
         }
-    });
+    })
 }
 
 /// What one listener has already shown. Messages waiting when it starts are shown under their own
@@ -251,16 +260,17 @@ impl Poll {
     }
 
     /// Reads the inbox once and passes the messages not seen before to `show`.
-    fn show_new<F>(&mut self, repo: &Path, agent: &str, show: &mut F)
+    fn show_new<F>(&mut self, repo: &Path, agent: &str, show: &mut F) -> io::Result<()>
     where
-        F: FnMut(&str),
+        F: FnMut(&str) -> io::Result<()>,
     {
         let fetched = run_relay(repo, &inbox_args(agent))
             .ok()
             .and_then(|raw| parse_inbox(&raw).ok());
         if let Some(text) = fetched.and_then(|items| self.accept(items)) {
-            show(&text);
+            show(&text)?;
         }
+        Ok(())
     }
 }
 

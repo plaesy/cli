@@ -2140,6 +2140,7 @@ pub fn run(args: &Args) -> CliResult {
                 chat_agents::LISTEN_INTERVAL,
                 move |text| {
                     let _ = log.send(format!("\n{text}\n"));
+                    Ok(())
                 },
             );
             let open = |next: &str| open_provider(&cfg, next, confirm, &getenv);
@@ -2165,7 +2166,10 @@ pub fn run(args: &Args) -> CliResult {
         settings.repo.clone(),
         settings.agent_name.clone(),
         chat_agents::LISTEN_INTERVAL,
-        |text| eprintln!("\n{text}"),
+        |text| {
+            eprintln!("\n{text}");
+            Ok(())
+        },
     );
     let stdin = io::stdin();
     let mut stdout = io::stdout();

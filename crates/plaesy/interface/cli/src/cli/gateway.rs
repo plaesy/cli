@@ -5,8 +5,8 @@
 //! person still decides what to do. The gateway opens no network port; it only reads the local
 //! relay database of the repository.
 
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::thread;
 use std::time::Duration;
 
 use super::chat_agents;
@@ -50,12 +50,25 @@ fn serve_forever(serve: &ServeArgs) -> CliResult {
         serve.agent,
         interval.as_secs()
     );
-    chat_agents::spawn_listener(serve.path.clone(), serve.agent.clone(), interval, |text| {
-        println!("{}", terminal_safe(text));
-    });
-    loop {
-        thread::park();
+    let listener = chat_agents::spawn_listener(
+        serve.path.clone(),
+        serve.agent.clone(),
+        interval,
+        |text| write_line(&mut io::stdout().lock(), &terminal_safe(text)),
+    );
+    // The listener runs until it fails. A closed stdout or a panic ends it, and the gateway exits
+    // with that error instead of parking forever.
+    match listener.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => Err(format!("gateway: stopped, stdout could not be written: {err}").into()),
+        Err(_) => Err("gateway: stopped, the listener thread panicked".into()),
     }
+}
+
+/// Writes one line and flushes it. A write error, such as a closed pipe, is returned to the caller.
+fn write_line(out: &mut impl Write, text: &str) -> io::Result<()> {
+    writeln!(out, "{text}")?;
+    out.flush()
 }
 
 /// Makes relay text safe to print. Line feeds and tabs are kept. Every other control character

@@ -56,3 +56,24 @@ fn ordinary_text_including_unicode_is_unchanged() {
     let text = "Selamat pagi, résumé ✓ 👋 — 日本語";
     assert_eq!(terminal_safe(text), text);
 }
+
+/// A writer whose pipe is closed, as after `plaesy gateway serve | head -1` exits.
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn gap_bug_gateway_002_closed_stdout_is_an_error_not_a_silent_park() {
+    assert!(write_line(&mut ClosedPipe, "pesan").is_err());
+    let mut buf = Vec::new();
+    write_line(&mut buf, "halo").expect("write to a buffer");
+    assert_eq!(buf, b"halo\n");
+}
