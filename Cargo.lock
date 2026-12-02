@@ -6911,6 +6911,7 @@ dependencies = [
  "plaesy-adapter-model-openai-tools",
  "plaesy-adapter-relay",
  "plaesy-adapter-runstore",
+ "plaesy-adapter-runtime",
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
  "plaesy-analysis",
