@@ -387,6 +387,36 @@ plaesy memory stats
 ```
 
 Index metadata: document count, chunk count, index size, last sync, coverage %, cold-start time.
+Also prints the last-indexed time of the vault and the pending count (new, changed, deleted; see
+`pending`). The pending check hashes every vault file, so it is slower on large vaults.
+
+---
+
+### pending
+
+```bash
+plaesy memory pending [--json]
+plaesy memory --db <path> pending
+```
+
+Read-only. Lists the work that a sync has not done yet, from two sources:
+
+- `outbox`: index work queued when a note was published (the `pending_index` table), which a sync
+  replays. A crash between publishing a note and indexing it leaves an entry here.
+- the vault compared with the index database: `new` (no stored document), `changed` (content hash
+  differs, or no stored hash), and `deleted` (stored document whose file is gone or now excluded).
+
+The `pending` total counts each distinct path once, so it can be smaller than the sum of the lists.
+Output starts with the vault path, the database path that was read, and the time of the last
+completed sync of that vault (`never` if none). Empty files and forgotten notes are counted under
+`skipped`, not as pending. Files that could not be read are listed under `unreadable`.
+
+The comparison uses content hashes only, not modification times: a touched file with the same
+content is not pending. Nothing is written to the index and no sync is started. Run `plaesy memory
+index` (or `watch`) to bring the index up to date.
+
+The last-sync time is stored per vault in the `vault_index_state` table of the index database. It is
+set when `index` completes and after each `watch` update.
 
 ---
 
@@ -488,6 +518,18 @@ Wikilink graph: resolved paths and line numbers.
 ```
 
 Index size, coverage %, cold-start time, last sync.
+
+---
+
+### memory_pending
+
+```json
+{"method": "tools/call", "params": {"name": "memory_pending", "arguments": {}}}
+```
+
+Read-only. Returns the same report as `plaesy memory pending`: vault path, database path, last sync
+time, and the `new`, `changed`, `deleted`, `outbox`, and `unreadable` lists. The structured result carries the
+same fields; the text result is the human-readable form.
 
 ---
 
