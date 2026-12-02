@@ -18,7 +18,9 @@ pub mod convert;
 pub mod css;
 pub mod dioxus_codegen;
 pub mod dioxus_managed;
+pub mod edit;
 pub mod lenient;
+pub mod render;
 pub mod roundtrip;
 pub mod validate;
 

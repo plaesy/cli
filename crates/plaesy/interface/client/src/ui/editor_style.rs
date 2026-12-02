@@ -8,6 +8,11 @@ pub const EXTRA_STYLE: &str = r#"
 .flow-edges{padding:14px 26px 18px;border-top:1px solid #344254}.flow-edges h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
 .edge-list{margin:10px 0 0;padding-left:18px;font-size:12px;color:#CFDBEA;line-height:1.7}
 .button-danger{background:#4A2A2F;color:#F6C9CE;margin-top:8px}
+.codegen-panel{padding:14px 26px 18px;border-top:1px solid #344254}.codegen-panel h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
+.codegen-summary{margin:10px 0 0;font-size:12px;color:#CFDBEA}.codegen-losses{margin:8px 0 0;padding-left:18px;font-size:12px;color:#F7C879;line-height:1.6}
+.codegen-source{margin:10px 0 0;max-height:360px;overflow:auto;padding:12px 14px;border-radius:8px;background:#0F1A28;color:#CFDBEA;font:12px/1.5 Consolas,monospace;white-space:pre}
+.canvas-viewport{user-select:none}.module-card{cursor:grab}
+.module-card:focus-visible,.codegen-source:focus-visible,.codegen-losses:focus-visible{outline:2px solid #9CC4FF;outline-offset:2px}
 .field-input{width:100%;height:42px;padding:0 15px;border-radius:6px;background:#233247;color:#E9EEF7;border:1px solid #344254;font:inherit;font-size:13px}
 .validation-card h2{margin:0 0 8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#A9E2D2;font-weight:600}
 .module-card.flagged{outline:2px solid #F26D6D;outline-offset:2px}

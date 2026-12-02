@@ -1,0 +1,19 @@
+[package]
+name = "plaesy-adapter-portfolio"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy adapter portfolio: penyimpanan JSON berskema, impor JSON dan CSV paket kerja dengan laporan konflik, dan ekspor."
+
+[dependencies]
+chrono = { workspace = true }
+plaesy-domain-portfolio = { path = "../../domain/portfolio" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

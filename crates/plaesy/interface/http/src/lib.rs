@@ -7,6 +7,7 @@
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
+//! - `GET /v1/tasks` daftar task dari folder tasks (lihat [`tasks::tasks_router`])
 //! - `GET /v1/ws` prototipe realtime (router terpisah, lihat [`ws::ws_router`])
 //!
 //! `kind` dikirim sebagai satu segmen dengan `/` di-encode (`flow-ir%2F1`).
@@ -20,7 +21,6 @@ use axum::{
     body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderValue, Method, StatusCode},
-
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -38,6 +38,7 @@ use uuid::Uuid;
 
 pub mod auth;
 pub mod bff;
+pub mod tasks;
 pub mod tenancy;
 pub mod ws;
 
@@ -84,12 +85,11 @@ pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
                 .allow_methods([Method::POST])
                 .allow_headers([header::CONTENT_TYPE]),
         )
-        // Middleware dipasang dari dalam ke luar: request_id paling luar
-        // (keluar pertama, kembali terakhir), lalu timeout, lalu body limit.
-        .layer(middleware::from_fn(request_id_middleware))
-
-        .layer(middleware::from_fn(timeout_middleware))
+        // Middleware dipasang dari dalam ke luar (layer terakhir paling luar): request_id
+        // paling luar agar setiap respons, termasuk 413 dari body limit, membawa X-Request-ID.
         .layer(middleware::from_fn(body_limit_middleware))
+        .layer(middleware::from_fn(timeout_middleware))
+        .layer(middleware::from_fn(request_id_middleware))
 }
 
 /// Menyiapkan tugas pemblokir (sinkron) di luar runtime async agar panggilan

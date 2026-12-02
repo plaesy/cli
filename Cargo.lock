@@ -3837,6 +3837,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6553,6 +6559,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-docx"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-document",
+ "quick-xml",
+ "serde_json",
+ "thiserror 1.0.69",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "plaesy-adapter-http-client"
 version = "0.0.1"
 dependencies = [
@@ -6686,6 +6703,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "plaesy-domain-portfolio",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "plaesy-adapter-pptx"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-presentation",
+ "quick-xml",
+ "serde_json",
+ "thiserror 1.0.69",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "plaesy-adapter-pty"
 version = "0.0.1"
 dependencies = [
@@ -6757,6 +6797,19 @@ version = "0.0.1"
 dependencies = [
  "plaesy-domain-identity",
  "postgres",
+]
+
+[[package]]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "plaesy-adapter-http-client",
+ "plaesy-domain-identity",
+ "plaesy-service",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -6855,6 +6908,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-domain-document"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-domain-flow"
 version = "0.0.1"
 dependencies = [
@@ -6868,6 +6929,25 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "plaesy-domain-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "plaesy-domain-presentation"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -6903,21 +6983,31 @@ dependencies = [
  "notify",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
+ "plaesy-adapter-design-ir",
+ "plaesy-adapter-docx",
+ "plaesy-adapter-http-client",
  "plaesy-adapter-import-code-python",
  "plaesy-adapter-import-code-rust",
  "plaesy-adapter-import-sql",
  "plaesy-adapter-memory",
  "plaesy-adapter-model-ollama",
  "plaesy-adapter-model-openai-tools",
+ "plaesy-adapter-portfolio",
+ "plaesy-adapter-pptx",
  "plaesy-adapter-relay",
  "plaesy-adapter-runstore",
+ "plaesy-adapter-runtime",
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
+ "plaesy-adapter-work-management",
  "plaesy-analysis",
  "plaesy-common",
  "plaesy-designlint",
  "plaesy-domain-api",
+ "plaesy-domain-document",
  "plaesy-domain-identity",
+ "plaesy-domain-portfolio",
+ "plaesy-domain-presentation",
  "plaesy-domain-workflow",
  "plaesy-interface-acp",
  "plaesy-interface-http",
@@ -6933,6 +7023,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "toml",
+ "tower-http",
  "ureq 3.5.0",
 ]
 
@@ -6948,6 +7039,7 @@ dependencies = [
  "gloo-timers",
  "js-sys",
  "keyring",
+ "plaesy-adapter-codegen-rust",
  "playwright-rs",
  "serde_json",
  "tokio",
@@ -6969,6 +7061,7 @@ dependencies = [
  "plaesy-domain-api",
  "plaesy-domain-identity",
  "plaesy-service",
+ "plaesy-tasks",
  "ring",
  "serde",
  "serde_json",
@@ -9875,10 +9968,19 @@ checksum = "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
+ "futures-core",
  "futures-util",
  "http",
  "http-body",
+ "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
+ "tokio",
+ "tokio-util",
  "tower",
  "tower-layer",
  "tower-service",
