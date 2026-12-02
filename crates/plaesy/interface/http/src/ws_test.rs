@@ -772,6 +772,50 @@ fn forwarder_reports_resync_when_subscriber_lags_behind_live_buffer() {
 }
 
 #[test]
+fn buffer_evicts_oldest_events_when_byte_limit_is_reached() {
+    // Batas event tidak tercapai, tetapi batas byte tercapai: event lama harus dibuang.
+    let logs = Logs::new(Limits {
+        max_events: 500,
+        max_bytes: 300,
+    });
+    let (oldest_replay, recent_replay) = logs.with_thread("bytes-t", |log| {
+        for _ in 0..5 {
+            log.publish(Limits { max_events: 500, max_bytes: 300 }, |seq| {
+                event(
+                    "chat.delta",
+                    json!({ "thread_id": "bytes-t", "seq": seq, "client_msg_id": "c", "delta": "x".repeat(60) }),
+                )
+            });
+        }
+        (log.replay_after(0).is_some(), log.replay_after(log.latest() - 1).is_some())
+    });
+    assert!(
+        !oldest_replay,
+        "seq 1 must be gone once the byte limit is reached"
+    );
+    assert!(recent_replay, "the newest event must stay in the buffer");
+}
+
+#[test]
+fn defaults_match_spec_limits_and_heartbeat() {
+    let limits = Limits::default();
+    assert_eq!(limits.max_events, 500);
+    assert_eq!(limits.max_bytes, 1024 * 1024);
+    assert_eq!(HEARTBEAT_INTERVAL, Duration::from_secs(20));
+
+    let key = DecodingKey::from_rsa_pem(PUBLIC_PEM).unwrap();
+    let verifier = Verifier::new(
+        ISSUER,
+        AUDIENCE,
+        [("kid-1".to_owned(), Algorithm::RS256, key)],
+    );
+    let app = WsApp::new(Arc::new(verifier), vec![ORIGIN.to_owned()]);
+    assert_eq!(app.heartbeat, HEARTBEAT_INTERVAL);
+    assert_eq!(app.logs.limits().max_events, 500);
+    assert_eq!(app.logs.limits().max_bytes, 1024 * 1024);
+}
+
+#[test]
 fn reconnect_delay_grows_exponentially_with_jitter_and_cap() {
     let base = Duration::from_millis(100);
     let max = Duration::from_secs(2);
