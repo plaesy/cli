@@ -172,3 +172,25 @@ fn task_run_list_runs_returns_each_pair_once_in_order() {
         ]
     );
 }
+
+/// Regresi BUG-RUN-003: id tugas atau run yang mengandung `|` atau baris baru ditolak sebelum
+/// ditulis ke log, dan pemulihan tidak membaca catatan yang rusak sebagai run yang belum mulai.
+#[test]
+fn gap_bug_run_003() {
+    let log = MemoryLog::default();
+    for (task, run) in [("t|1", "r1"), ("t", "r|1"), ("t\n1", "r1"), ("t", "r\n1")] {
+        let mut item = Run::new(task, run, 3);
+        assert_eq!(
+            item.apply_logged(&log, &Event::Start),
+            Err(TransitionError::Log(RunLogError::InvalidPayload)),
+            "task {task:?} run {run:?}"
+        );
+        assert_eq!(item.state, RunState::Queued);
+        assert_eq!(
+            recover(&log, task, run, 3),
+            Err(TransitionError::Log(RunLogError::InvalidPayload)),
+            "task {task:?} run {run:?}"
+        );
+    }
+    assert!(log.recover().unwrap().records.is_empty());
+}

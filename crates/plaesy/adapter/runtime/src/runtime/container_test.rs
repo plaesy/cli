@@ -402,3 +402,15 @@ fn bounded_runtime_container_live_cancel_stops_run() {
     assert_eq!(adapter.execute("task-live-3", &cancel), Outcome::Cancelled);
     let _ = canceller.join();
 }
+
+/// Regresi BUG-RUN-004: setiap penulisan uid 0 (desimal, dengan nol di depan, dengan tanda `+`,
+/// atau dalam bentuk `uid:gid`) ditolak sebagai user root.
+#[test]
+fn gap_bug_run_004() {
+    for user in ["00", "000", "+0", "00:1000", "1000:00", "1000:+0"] {
+        let mut spec = sample_spec();
+        spec.user = user.to_owned();
+        let error = spec.docker_args().unwrap_err();
+        assert_eq!(error.field, "user", "user {user:?} harus ditolak");
+    }
+}

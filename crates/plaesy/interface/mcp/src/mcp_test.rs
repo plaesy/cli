@@ -243,3 +243,30 @@ fn mcp_serve_over_limit_line_gets_parse_error_and_keeps_serving() {
     assert_eq!(lines[1]["id"], 2);
     assert!(lines[1].get("result").is_some());
 }
+
+/// Regresi BUG-MCP-001: baris stdin yang melebihi `MAX_LINE_BYTES` dibalas galat walaupun isinya
+/// JSON valid, dan permintaan berikutnya tetap dilayani.
+#[test]
+fn gap_bug_mcp_001() {
+    let (_dir, store) = store();
+    let input = format!(
+        "{}\n{}\n",
+        padded_request(1, MAX_LINE_BYTES + 1),
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
+    );
+    let mut output = Vec::new();
+    serve(&store, input.as_bytes(), &mut output).unwrap();
+    let lines: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("setiap baris stdout harus JSON"))
+        .collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "baris besar harus dibalas sekali dengan galat"
+    );
+    assert!(lines[0]["id"].is_null());
+    assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
+    assert_eq!(lines[1]["id"], 2);
+}
