@@ -1,0 +1,28 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_action",
+  "version": 1,
+  "name": "kind-action",
+  "inputs": { "invoice_id": { "type": "string" } },
+  "outputs": { "status": { "type": "string" } },
+  "scope": ["billing:read"],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "action",
+      "operation": "billing.get_invoice",
+      "inputs": { "id": "flow.input.invoice_id" },
+      "outputs": { "invoice": { "type": "object" } },
+      "timeout_secs": 30,
+      "on_error": "fail"
+    },
+    {
+      "id": "m2",
+      "kind": "pass",
+      "inputs": { "status": "m1.invoice.status" },
+      "outputs": { "status": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}

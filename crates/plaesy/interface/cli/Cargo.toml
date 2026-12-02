@@ -30,6 +30,8 @@ plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }
 plaesy-adapter-memory = { path = "../../adapter/memory" }
 plaesy-adapter-pptx = { path = "../../adapter/pptx" }
+plaesy-adapter-portfolio = { path = "../../adapter/portfolio" }
+plaesy-domain-portfolio = { path = "../../domain/portfolio" }
 plaesy-domain-presentation = { path = "../../domain/presentation" }
 plaesy-adapter-relay = { path = "../../adapter/relay" }
 plaesy-adapter-work-management = { path = "../../adapter/work-management" }

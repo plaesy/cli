@@ -1,0 +1,22 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_subflow",
+  "version": 1,
+  "name": "kind-subflow",
+  "inputs": { "invoice_id": { "type": "string" } },
+  "outputs": { "status": { "type": "string" } },
+  "scope": ["billing:read"],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "subflow",
+      "flow_id": "flw_01J9Z3K8",
+      "flow_version": 3,
+      "inputs": { "invoice_id": "flow.input.invoice_id" },
+      "outputs": { "status": { "type": "string" } },
+      "on_error": "fail"
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
