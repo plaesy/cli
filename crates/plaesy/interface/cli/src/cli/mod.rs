@@ -51,6 +51,8 @@ pub mod mcp_service;
 pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
+pub mod portfolio;
+pub mod presentation;
 pub mod output;
 pub mod principal;
 pub mod project_authz;
@@ -74,6 +76,7 @@ pub mod tasks_run;
 pub mod tasks_time;
 pub mod tasks_validate;
 pub mod telemetry;
+pub mod work;
 pub mod triage;
 pub mod trim;
 pub mod validate;
@@ -194,6 +197,8 @@ pub enum Command {
     Onboard(memory::OnboardArgs),
     /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/review/done/blocked/archive)
     Tasks(tasks::Args),
+    /// Manual links and status push to ClickUp, Jira, or OpenProject (opt-in; see docs/commands/work.md)
+    Work(work::Args),
     /// Run a saved agent prompt on a cron or interval schedule; queued by `automation run-due`, not for /goal chat sessions
     Automation(automation::Args),
     /// Export the task list or the delegate run summary as Markdown or CSV
@@ -206,6 +211,10 @@ pub enum Command {
     Voice(voice::Args),
     /// List the agent harnesses and check which are installed on PATH
     Harness(harness::Args),
+    /// Import, export, and render PPTX presentations (selected workflow subset)
+    Presentation(presentation::Args),
+    /// Projects, work packages, status, time, schedule, and reports (selected workflow subset)
+    Portfolio(portfolio::Args),
 }
 
 impl Command {
@@ -241,6 +250,7 @@ impl Command {
             Self::Sessions(_) => "sessions",
             Self::Memory(_) => "memory",
             Self::Tasks(_) => "tasks",
+            Self::Work(_) => "work",
             Self::Automation(_) => "automation",
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
@@ -265,6 +275,8 @@ impl Command {
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
             Self::Harness(_) => "harness",
+            Self::Presentation(_) => "presentation",
+            Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
             Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
@@ -388,12 +400,15 @@ fn dispatch(command: Command) -> CliResult {
         Command::Memory(args) => memory::run(&args),
         Command::Onboard(args) => memory::run_onboard(&args),
         Command::Tasks(args) => tasks::run(&args),
+        Command::Work(args) => work::run(&args),
         Command::Automation(args) => automation::run(&args),
         Command::Export(args) => export::run(&args),
         Command::Validate(args) => validate::run(&args),
         Command::Telemetry(args) => telemetry::run(&args),
         Command::Voice(args) => voice::run(&args),
         Command::Harness(args) => harness::run(&args),
+        Command::Presentation(args) => presentation::run(&args),
+        Command::Portfolio(args) => portfolio::run(&args),
     }
 }
 

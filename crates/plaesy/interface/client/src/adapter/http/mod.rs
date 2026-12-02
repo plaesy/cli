@@ -13,6 +13,17 @@ pub mod web;
 #[path = "web_test.rs"]
 mod web_test;
 
+/// Reason from a `{"error": "..."}` error body. `None` when the body has no non-empty string.
+#[must_use]
+pub fn error_reason(body: &str) -> Option<String> {
+    serde_json::from_str::<Value>(body)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .filter(|reason| !reason.trim().is_empty())
+        .map(str::to_owned)
+}
+
 /// Satu permintaan HTTP yang akan dikirim.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {

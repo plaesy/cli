@@ -102,3 +102,14 @@ fn http_transport_failure_is_reported() {
         ClientError::Transport("koneksi putus".to_owned())
     );
 }
+
+#[test]
+fn gap_ux_admin_004_error_reason_is_read_from_body() {
+    // UX-ADMIN-004: the server explains a refused request in `{"error": ...}`. Keep that reason.
+    assert_eq!(
+        error_reason(r#"{"error":"tugas pemblokir ditutup"}"#),
+        Some("tugas pemblokir ditutup".to_owned())
+    );
+    assert_eq!(error_reason("bukan json"), None);
+    assert_eq!(error_reason(r#"{"error":""}"#), None);
+}

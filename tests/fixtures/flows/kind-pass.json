@@ -1,0 +1,19 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_pass",
+  "version": 1,
+  "name": "kind-pass",
+  "inputs": {},
+  "outputs": { "status": { "type": "string" } },
+  "scope": [],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "pass",
+      "inputs": { "status": "'skipped'" },
+      "outputs": { "status": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
