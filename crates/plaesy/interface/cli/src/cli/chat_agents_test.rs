@@ -68,3 +68,21 @@ fn inbox_json_parses_and_renders_with_depth() {
     assert!(parse_inbox("bukan json").is_err());
     assert_eq!(render_incoming(&[]), "no messages");
 }
+
+#[test]
+fn gap_bug_gateway_001_control_characters_in_id_sender_and_body_are_escaped() {
+    let items = vec![Incoming {
+        id: "a2a-\u{1b}[2J".to_owned(),
+        sender: "chat-\rFAKE".to_owned(),
+        body: encode(1, "\u{1b}]52;c;aGVsbG8=\u{7}"),
+    }];
+    let out = render_incoming(&items);
+    assert!(
+        !out.chars().any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "{out:?}"
+    );
+    assert_eq!(
+        out,
+        "a2a-\u{1b}[2J from chat-\u{d}FAKE (depth 1): \u{1b}]52;c;aGVsbG8=\u{7}"
+    );
+}
