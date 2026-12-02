@@ -4,14 +4,6 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
-### Added
-
-- `plaesy worktree` runs parallel coding sessions on git worktrees. `create`, `list`, `changes [--max-paths]`, `integrate`, `remove [--force]`, and `prune`. Integration applies a file only when the main checkout still matches the session's starting commit; otherwise the main file is kept and the session version goes to `.plaesy/workspace/recovery/<id>/`. See `docs/commands/worktree.md`.
-- `plaesy governance` records task assignment (an unknown assignee is `blocked`, never given to another worker), run admission under an idempotency key, structured handoffs, and the review shape (same card or downstream review task). See `docs/commands/governance.md`.
-- `plaesy files base <path>` prints the digest of a file, and `plaesy files write <path> --base <digest> --from <file>` writes it only if the digest still matches. A stale base leaves the file unchanged, keeps the proposed content under `.plaesy/presence/proposals/`, and exits non-zero. A lock that is not acquired within `--lock-timeout-ms` writes nothing. Covered by unit tests in `plaesy-common` (`isolation_*`) and by separate-process tests (`isolation_cli`). Claims stay advisory (`docs/commands/files.md`).
-- `plaesy work` links a task to one ClickUp, Jira Cloud, or OpenProject item (`link`, `unlink`), reads the linked container (`list`), and pushes a task's status through the configured status map (`push`). It is off unless the config sets `enabled = true`, and the token comes only from the environment variable named in the config. See `docs/commands/work.md`.
-- New adapter crate `plaesy-adapter-work-management` reads work items and pushes status changes to ClickUp (API v2), Jira Cloud (REST v3), and OpenProject (API v3). The adapter is off unless `enabled = true` is set, so no request is sent by default. Only tasks linked manually to an external item can be updated, and only to a status listed in the configured status map; an unmapped status is refused without a request. Tokens come from an environment variable named in the config and are redacted from errors. See ADR 0014.
-
 ### Fixed
 
 - The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
@@ -68,6 +60,12 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 - Detect additional provider-formatted credentials during memory hygiene without exposing matched values.
 
 ### Added
+
+- `plaesy worktree` runs parallel coding sessions on git worktrees. `create`, `list`, `changes [--max-paths]`, `integrate`, `remove [--force]`, and `prune`. Integration applies a file only when the main checkout still matches the session's starting commit; otherwise the main file is kept and the session version goes to `.plaesy/workspace/recovery/<id>/`. See `docs/commands/worktree.md`.
+- `plaesy governance` records task assignment (an unknown assignee is `blocked`, never given to another worker), run admission under an idempotency key, structured handoffs, and the review shape (same card or downstream review task). See `docs/commands/governance.md`.
+- `plaesy files base <path>` prints the digest of a file, and `plaesy files write <path> --base <digest> --from <file>` writes it only if the digest still matches. A stale base leaves the file unchanged, keeps the proposed content under `.plaesy/presence/proposals/`, and exits non-zero. A lock that is not acquired within `--lock-timeout-ms` writes nothing. Covered by unit tests in `plaesy-common` (`isolation_*`) and by separate-process tests (`isolation_cli`). Claims stay advisory (`docs/commands/files.md`).
+- `plaesy work` links a task to one ClickUp, Jira Cloud, or OpenProject item (`link`, `unlink`), reads the linked container (`list`), and pushes a task's status through the configured status map (`push`). It is off unless the config sets `enabled = true`, and the token comes only from the environment variable named in the config. See `docs/commands/work.md`.
+- New adapter crate `plaesy-adapter-work-management` reads work items and pushes status changes to ClickUp (API v2), Jira Cloud (REST v3), and OpenProject (API v3). The adapter is off unless `enabled = true` is set, so no request is sent by default. Only tasks linked manually to an external item can be updated, and only to a status listed in the configured status map; an unmapped status is refused without a request. Tokens come from an environment variable named in the config and are redacted from errors. See ADR 0014.
 
 - `plaesy server` serves the realtime WebSocket (`GET /v1/ws`, JSON-RPC 2.0) and the task list (`GET /v1/tasks`, read from `--tasks-dir`, default `.plaesy/tasks`). On a loopback bind without tenancy, the WebSocket does not need a bearer token and accepts only the server's own origins (`127.0.0.1` and `localhost` on the bind port, plus `cors_origins`). `--web-dir` serves a built web app at `/`.
 - `plaesy run exec` starts a queued run and executes it through the deterministic fake adapter, recording the outcome in `.plaesy/runs.log`. A success stores its evidence under `.plaesy/evidence/<sha256>` before it records `complete`. `plaesy run list` and `plaesy run show` read the log (`--json` for both). See [run](docs/commands/run.md).
