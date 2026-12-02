@@ -1,0 +1,16 @@
+[package]
+name = "plaesy-domain-presentation"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy domain presentation: model deck, slide, dan catatan, batas ukuran, dan render outline. Tanpa I/O."
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }
