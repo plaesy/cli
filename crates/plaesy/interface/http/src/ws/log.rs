@@ -41,6 +41,17 @@ pub struct Event {
     pub line: Arc<str>,
 }
 
+/// Keadaan thread untuk `GET /v1/chat/threads/{id}`.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    /// Seq event terakhir. `0` bila belum ada event.
+    pub latest: u64,
+    /// Event yang masih ada di buffer, urut seq.
+    pub events: Vec<Event>,
+    /// `true` bila sebagian event sudah keluar dari buffer, sehingga `events` tidak lengkap.
+    pub truncated: bool,
+}
+
 /// Hasil akhir sebuah `chat.send`, disimpan untuk idempotensi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -126,6 +137,12 @@ impl ThreadLog {
         )
     }
 
+    /// Seluruh event yang ada di buffer, urut seq. Tidak menyaring apa pun.
+    #[must_use]
+    pub fn buffered(&self) -> Vec<Event> {
+        self.events.iter().cloned().collect()
+    }
+
     /// Berlangganan event baru. Dipanggil di bawah kunci yang sama dengan `replay_after`,
     /// sehingga replay dan langganan tidak tumpang tindih dan tidak ada celah.
     #[must_use]
@@ -199,6 +216,31 @@ impl Logs {
             .entry(thread_id.to_owned())
             .or_insert_with(ThreadLog::new);
         f(log)
+    }
+
+    /// Daftar thread yang sudah dikenal beserta seq terakhirnya, diurutkan menurut id. Membaca
+    /// saja: tidak membuat thread baru.
+    #[must_use]
+    pub fn summaries(&self) -> Vec<(String, u64)> {
+        let threads = self.lock();
+        let mut summaries: Vec<(String, u64)> = threads
+            .iter()
+            .map(|(id, log)| (id.clone(), log.latest()))
+            .collect();
+        summaries.sort();
+        summaries
+    }
+
+    /// Keadaan satu thread untuk dibaca klien. `None` bila thread belum pernah dipakai. Membaca
+    /// saja: tidak membuat thread baru.
+    #[must_use]
+    pub fn snapshot(&self, thread_id: &str) -> Option<Snapshot> {
+        let threads = self.lock();
+        threads.get(thread_id).map(|log| Snapshot {
+            latest: log.latest(),
+            events: log.buffered(),
+            truncated: log.replay_after(0).is_none(),
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, ThreadLog>> {

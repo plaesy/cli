@@ -7061,7 +7061,6 @@ dependencies = [
  "plaesy-domain-api",
  "plaesy-domain-identity",
  "plaesy-service",
- "plaesy-tasks",
  "ring",
  "serde",
  "serde_json",

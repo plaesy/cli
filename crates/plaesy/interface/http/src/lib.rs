@@ -7,8 +7,9 @@
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
-//! - `GET /v1/tasks` daftar task dari folder tasks (lihat [`tasks::tasks_router`])
-//! - `GET /v1/ws` prototipe realtime (router terpisah, lihat [`ws::ws_router`])
+//! - `GET /v1/ws` realtime JSON-RPC (router terpisah, lihat [`ws::ws_router`])
+//! - `GET /v1/status`, `GET /v1/chat/threads[/{id}]`, `GET /v1/tasks` (router terpisah, lihat
+//!   [`api::api_router`]); semua memerlukan bearer token
 //!
 //! `kind` dikirim sebagai satu segmen dengan `/` di-encode (`flow-ir%2F1`).
 //!
@@ -36,9 +37,9 @@ use tokio::time::timeout;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+pub mod api;
 pub mod auth;
 pub mod bff;
-pub mod tasks;
 pub mod tenancy;
 pub mod ws;
 
@@ -85,8 +86,8 @@ pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
                 .allow_methods([Method::POST])
                 .allow_headers([header::CONTENT_TYPE]),
         )
-        // Middleware dipasang dari dalam ke luar (layer terakhir paling luar): request_id
-        // paling luar agar setiap respons, termasuk 413 dari body limit, membawa X-Request-ID.
+        // Layer terakhir adalah yang terluar: request_id paling luar (keluar pertama, kembali
+        // terakhir), lalu timeout, lalu body limit. Urutan ini menjaga X-Request-ID di respons 413.
         .layer(middleware::from_fn(body_limit_middleware))
         .layer(middleware::from_fn(timeout_middleware))
         .layer(middleware::from_fn(request_id_middleware))
@@ -152,7 +153,7 @@ async fn body_limit_middleware(request: Request, next: Next) -> Response {
 }
 
 /// Middleware: membatalkan permintaan yang melebihi timeout dengan `503`.
-async fn timeout_middleware(request: Request, next: Next) -> Response {
+pub(crate) async fn timeout_middleware(request: Request, next: Next) -> Response {
     match timeout(REQUEST_TIMEOUT, next.run(request)).await {
         Ok(response) => response,
         Err(_) => (
