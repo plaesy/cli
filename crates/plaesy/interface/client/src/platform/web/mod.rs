@@ -211,6 +211,11 @@ impl Editor {
     }
 
     fn select(mut self, id: String) {
+        // BUG-UI-002: the connect draft belongs to the module it was typed for. A source left
+        // over from another module could equal the newly selected target.
+        self.connect_input.set(String::new());
+        self.connect_module.set(String::new());
+        self.connect_path.set(String::new());
         self.status.set(format!("Dipilih {id}"));
         self.selected.set(Some(id));
     }
@@ -489,6 +494,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
     let operation = operation_label(module);
     let inputs = input_summary(module);
     let connect_input = (editor.connect_input)();
+    let connect_module = (editor.connect_module)();
     let connect_path = (editor.connect_path)();
     rsx! {
         div { class: "selected-module",
@@ -508,7 +514,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
             input { id: "connect-input", class: "field-input", placeholder: "nama input", "aria-label": "Nama input", value: "{connect_input}",
                 oninput: move |event| editor.set_connect_input(event.value()),
             }
-            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber",
+            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber", value: "{connect_module}",
                 onchange: move |event| editor.set_connect_module(event.value()),
                 option { value: "", "Pilih modul sumber" }
                 for candidate in candidates.iter() {
@@ -542,6 +548,9 @@ fn error_message(error: &ActionError) -> String {
     match error {
         ActionError::NotFound(id) => format!("Modul {id} tidak ditemukan"),
         ActionError::AlreadyExists(id) => format!("Id {id} sudah dipakai"),
+        ActionError::SelfReference(id) => {
+            format!("Modul {id} tidak bisa disambung ke dirinya sendiri")
+        }
     }
 }
 

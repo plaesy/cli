@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web flow editor's Connect form drops the source it had for the previous module when another module is selected, and refuses a source that is an output of the target module itself (`m1.invoice.id` for `m1`), reporting it instead of storing a self loop.
 - Run and audit logs recover after an interrupted write. An append that followed an incomplete final line no longer merges into it, so the next `recover` keeps every complete record. Task and run ids that contain `|` or a newline are refused before anything is written, instead of silently losing the run's history on recovery. A container user written as `00`, `+0`, `-0`, or `0x0` (and the same forms in the gid part) is refused like `0`, so the container cannot run as root. A native or container run that times out returns on time even when a child process it started still holds the output pipes open.
 - `web_fetch` in `plaesy chat --web` no longer follows HTTP redirects. A redirect reply is returned as `status=3xx` with an empty body, so a redirect cannot reach a host that the URL check never saw.
 - `plaesy gateway serve` prints control characters in relay messages (escape sequences, carriage returns, C1 controls) as visible `\u{..}` text instead of sending them to the terminal. Line breaks and tabs are kept.
