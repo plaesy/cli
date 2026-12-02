@@ -2142,6 +2142,7 @@ pub fn run(args: &Args) -> CliResult {
                     let _ = log.send(format!("\n{text}\n"));
                     Ok(())
                 },
+                |_| {},
             );
             let open = |next: &str| open_provider(&cfg, next, confirm, &getenv);
             let record_vault = vault.clone();
@@ -2170,6 +2171,7 @@ pub fn run(args: &Args) -> CliResult {
             eprintln!("\n{text}");
             Ok(())
         },
+        |_| {},
     );
     let stdin = io::stdin();
     let mut stdout = io::stdout();

@@ -55,6 +55,7 @@ fn serve_forever(serve: &ServeArgs) -> CliResult {
         serve.agent.clone(),
         interval,
         |text| write_line(&mut io::stdout().lock(), &terminal_safe(text)),
+        |problem| eprintln!("gateway: {problem}"),
     );
     // The listener runs until it fails. A closed stdout or a panic ends it, and the gateway exits
     // with that error instead of parking forever.

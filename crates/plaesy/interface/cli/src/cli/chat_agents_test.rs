@@ -108,3 +108,24 @@ fn gap_ux_gateway_002_messages_waiting_at_start_are_not_marked_as_new() {
     assert!(later.starts_with("[pesan baru]\n"), "{later}");
     assert!(later.contains("a2a-3 from") && !later.contains("a2a-1 from"), "{later}");
 }
+
+#[test]
+fn gap_bug_gateway_003_relay_error_is_reported_not_swallowed() {
+    let mut poll = Poll::default();
+    let mut shown: Vec<String> = Vec::new();
+    let mut reported: Vec<String> = Vec::new();
+    poll.handle(
+        Err("file is not a database".to_owned()),
+        &mut |text: &str| {
+            shown.push(text.to_owned());
+            Ok(())
+        },
+        &mut |problem: &str| reported.push(problem.to_owned()),
+    )
+    .expect("no write error");
+    assert!(shown.is_empty(), "{shown:?}");
+    assert!(
+        reported.iter().any(|p| p.contains("file is not a database")),
+        "{reported:?}"
+    );
+}
