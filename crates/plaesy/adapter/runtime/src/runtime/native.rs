@@ -20,7 +20,57 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Environment variables copied from the parent process. Everything else is cleared.
-const ENV_ALLOWLIST: &[&str] = &["PATH", "SYSTEMROOT", "TEMP", "TMP"];
+pub const ENV_ALLOWLIST: &[&str] = &["PATH", "SYSTEMROOT", "TEMP", "TMP"];
+
+/// What a bounded run produced. `exit_code` is `None` when the process ended without one,
+/// and a run that was stopped by its deadline or by cancel has no exit code to report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// Exit code of the direct child, when it has one.
+    pub exit_code: Option<i32>,
+    /// True when the child exited with status 0.
+    pub success: bool,
+    /// Standard output, capped at the run's output limit.
+    pub stdout: Vec<u8>,
+    /// True when the deadline passed before the run finished.
+    pub timed_out: bool,
+    /// True when cancel was requested before the run finished.
+    pub cancelled: bool,
+}
+
+impl Captured {
+    fn stopped(timed_out: bool, cancelled: bool) -> Self {
+        Self {
+            exit_code: None,
+            success: false,
+            stdout: Vec::new(),
+            timed_out,
+            cancelled,
+        }
+    }
+
+    /// Maps the captured run to the adapter outcome.
+    #[must_use]
+    pub fn into_outcome(self) -> Outcome {
+        if self.cancelled {
+            return Outcome::Cancelled;
+        }
+        if self.timed_out {
+            return Outcome::TimedOut;
+        }
+        if self.success {
+            return Outcome::Succeeded {
+                evidence: format!(
+                    "exit=0 stdout_sha256={}",
+                    hex(&Sha256::digest(&self.stdout))
+                ),
+            };
+        }
+        Outcome::Failed {
+            reason: format!("exit_code={}", self.exit_code.unwrap_or(-1)),
+        }
+    }
+}
 
 /// Runs one allowlisted program as a bounded child process.
 #[derive(Debug, Clone)]
@@ -68,6 +118,37 @@ impl NativeProcessAdapter {
         self.max_output_bytes = max;
         self
     }
+
+    /// Runs the program under the same gates as [`ExecutionAdapter::execute`] and returns the
+    /// exit code and captured stdout, so a caller can compare the output.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal reason (`external_effects_disabled`, `program_not_allowed`) or a
+    /// spawn, process-tree, or wait failure. Nothing is started when the error is a refusal.
+    pub fn run_captured(&self, cancel: &CancelFlag) -> Result<Captured, String> {
+        if cancel.is_cancelled() {
+            return Ok(Captured::stopped(false, true));
+        }
+        if !self.external_effects_enabled {
+            return Err("external_effects_disabled".to_owned());
+        }
+        if !is_allowed(&self.allowlist, &self.program) {
+            return Err("program_not_allowed".to_owned());
+        }
+
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .current_dir(&self.work_dir)
+            .env_clear();
+        for name in ENV_ALLOWLIST {
+            if let Ok(value) = std::env::var(name) {
+                command.env(name, value);
+            }
+        }
+        run_bounded_captured(command, self.timeout, cancel, self.max_output_bytes)
+    }
 }
 
 fn read_capped(reader: Option<impl Read>, cap: usize) -> Vec<u8> {
@@ -102,31 +183,10 @@ impl ExecutionAdapter for NativeProcessAdapter {
     }
 
     fn execute(&mut self, _task_id: &str, cancel: &CancelFlag) -> Outcome {
-        if cancel.is_cancelled() {
-            return Outcome::Cancelled;
+        match self.run_captured(cancel) {
+            Ok(captured) => captured.into_outcome(),
+            Err(reason) => Outcome::Failed { reason },
         }
-        if !self.external_effects_enabled {
-            return Outcome::Failed {
-                reason: "external_effects_disabled".to_owned(),
-            };
-        }
-        if !is_allowed(&self.allowlist, &self.program) {
-            return Outcome::Failed {
-                reason: "program_not_allowed".to_owned(),
-            };
-        }
-
-        let mut command = Command::new(&self.program);
-        command
-            .args(&self.args)
-            .current_dir(&self.work_dir)
-            .env_clear();
-        for name in ENV_ALLOWLIST {
-            if let Ok(value) = std::env::var(name) {
-                command.env(name, value);
-            }
-        }
-        run_bounded(command, self.timeout, cancel, self.max_output_bytes)
     }
 }
 
@@ -139,31 +199,40 @@ impl ExecutionAdapter for NativeProcessAdapter {
 /// holds the pipes cannot delay the return. Shared with the containerized adapter so both
 /// kill and collect the same way.
 pub(super) fn run_bounded(
-    mut command: Command,
+    command: Command,
     timeout: Duration,
     cancel: &CancelFlag,
     cap: usize,
 ) -> Outcome {
+    match run_bounded_captured(command, timeout, cancel, cap) {
+        Ok(captured) => captured.into_outcome(),
+        Err(reason) => Outcome::Failed { reason },
+    }
+}
+
+/// The same bounded run as [`run_bounded`], returning the captured result instead of an
+/// outcome.
+///
+/// # Errors
+///
+/// Returns a spawn, process-tree, or wait failure as the reason. A stopped run is `Ok`.
+pub(super) fn run_bounded_captured(
+    mut command: Command,
+    timeout: Duration,
+    cancel: &CancelFlag,
+    cap: usize,
+) -> Result<Captured, String> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     tree::configure(&mut command);
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            return Outcome::Failed {
-                reason: format!("spawn_failed: {error}"),
-            };
-        }
-    };
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("spawn_failed: {error}"))?;
     let process_tree = match ProcessTree::attach(&mut child) {
         Ok(process_tree) => process_tree,
-        Err(error) => {
-            return Outcome::Failed {
-                reason: format!("tree_failed: {error}"),
-            };
-        }
+        Err(error) => return Err(format!("tree_failed: {error}")),
     };
 
     let (stdout_tx, stdout_rx) = mpsc::channel();
@@ -190,9 +259,7 @@ pub(super) fn run_bounded(
                 Ok(None) => {}
                 Err(_) => {
                     process_tree.kill(&mut child);
-                    return Outcome::Failed {
-                        reason: "wait_failed".to_owned(),
-                    };
+                    return Err("wait_failed".to_owned());
                 }
             }
         }
@@ -207,26 +274,25 @@ pub(super) fn run_bounded(
         }
         if cancel.is_cancelled() {
             process_tree.kill(&mut child);
-            return Outcome::Cancelled;
+            return Ok(Captured::stopped(false, true));
         }
         if Instant::now() >= deadline {
             process_tree.kill(&mut child);
-            return Outcome::TimedOut;
+            return Ok(Captured::stopped(true, false));
         }
         thread::sleep(Duration::from_millis(5));
     }
 
     let stdout = stdout.unwrap_or_default();
     match exit {
-        Some(status) if status.success() => Outcome::Succeeded {
-            evidence: format!("exit=0 stdout_sha256={}", hex(&Sha256::digest(&stdout))),
-        },
-        Some(status) => Outcome::Failed {
-            reason: format!("exit_code={}", status.code().unwrap_or(-1)),
-        },
-        None => Outcome::Failed {
-            reason: "wait_failed".to_owned(),
-        },
+        Some(status) => Ok(Captured {
+            exit_code: status.code(),
+            success: status.success(),
+            stdout,
+            timed_out: false,
+            cancelled: false,
+        }),
+        None => Err("wait_failed".to_owned()),
     }
 }
 

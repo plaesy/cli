@@ -10,6 +10,7 @@ pub mod agent_task;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
+pub mod workflow;
 pub mod automation;
 pub mod chat;
 pub mod chat_agents;
@@ -40,6 +41,7 @@ pub mod doctor;
 pub mod export;
 pub mod files;
 pub mod gateway;
+pub mod governance;
 pub mod harness;
 pub mod images;
 pub mod import_cmd;
@@ -51,6 +53,7 @@ pub mod mcp_service;
 pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
+pub mod operator;
 pub mod output;
 pub mod portfolio;
 pub mod presentation;
@@ -82,6 +85,7 @@ pub mod validate;
 pub mod voice;
 pub mod work;
 pub mod workspace;
+pub mod worktree;
 
 use clap::{Parser, Subcommand};
 
@@ -105,6 +109,8 @@ pub enum Command {
     Advisor(advisor::Args),
     /// Approve, revoke, or check persisted approvals for external actions
     Approvals(approvals::Args),
+    /// Run an investigate, build, and compare workflow from a spec file, with evidence and a verdict
+    Workflow(workflow::Args),
     /// Typed, structured decisions using locally managed decision models
     Decisions(decisions::Args),
     /// Show Plaesy CLI version and environment status
@@ -179,6 +185,8 @@ pub enum Command {
     Audit(audit::Args),
     /// Queue, start, and cancel runs, with authorization checked on each command
     Run(run::Args),
+    /// Show one run by id, retry or recover it, and check whether the run queue is available
+    Operator(operator::Args),
     /// Register principals in this project and set their roles
     Principal(principal::Args),
     /// Scan local agent and harness configuration for security hazards
@@ -189,6 +197,10 @@ pub enum Command {
     Projects(projects::Args),
     /// Group registered projects into named workspaces
     Workspace(workspace::Args),
+    /// Isolated git worktree sessions for parallel coding: create, check changes, integrate, remove
+    Worktree(worktree::Args),
+    /// Assign tasks, admit runs under idempotency keys, record handoffs and review shapes
+    Governance(governance::Args),
     /// Report and inspect self-declared agent session state
     Sessions(sessions::Args),
     /// Manage the local Markdown memory index and notes
@@ -254,6 +266,7 @@ impl Command {
             Self::Automation(_) => "automation",
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
+            Self::Workflow(_) => "workflow",
             Self::Dashboard(_) => "dashboard",
             Self::Version => "version",
             Self::Update(_) => "update",
@@ -265,9 +278,12 @@ impl Command {
             Self::Acp(_) => "acp",
             Self::Audit(_) => "audit",
             Self::Run(_) => "run",
+            Self::Operator(_) => "operator",
             Self::Principal(_) => "principal",
             Self::Security(_) => "security",
             Self::Workspace(_) => "workspace",
+            Self::Worktree(_) => "worktree",
+            Self::Governance(_) => "governance",
             Self::Onboard(_) => "onboard",
             Self::Export(_) => "export",
             Self::Voice(_) => "voice",
@@ -390,12 +406,16 @@ fn dispatch(command: Command) -> CliResult {
         Command::Relay(args) => relay::run(&args),
         Command::Audit(args) => audit::run(&args),
         Command::Run(args) => run::run(&args),
+        Command::Operator(args) => operator::run(&args),
         Command::Principal(args) => principal::run(&args),
         Command::Security(args) => security::run(&args),
         Command::Files(args) => files::run(&args),
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
+        Command::Workflow(args) => workflow::run(&args),
         Command::Workspace(args) => workspace::run(&args),
+        Command::Worktree(args) => worktree::run(&args),
+        Command::Governance(args) => governance::run(&args),
         Command::Sessions(args) => sessions::run(&args),
         Command::Memory(args) => memory::run(&args),
         Command::Onboard(args) => memory::run_onboard(&args),

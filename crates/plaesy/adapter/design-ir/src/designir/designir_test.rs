@@ -10,8 +10,9 @@ use super::DesignError;
 
 fn adr(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs")
-        .join("adr")
+        .join("tests")
+        .join("fixtures")
+        .join("design")
         .join(relative)
 }
 

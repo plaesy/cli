@@ -37,7 +37,7 @@ Attempts are limited to 3 per run. This is the proposed default in the spec, own
 
 ## Files
 
-- `.plaesy/runs.log`: run records. Opening it adds an owner record to runs from before owners were recorded. A log that ends in a torn record is refused until repaired.
+- `.plaesy/runs.log`: run records. Opening it adds an owner record to runs from before owners were recorded. A log that ends in a torn record is refused until repaired. Each submit, start, and cancel also writes a timestamp record, so `plaesy operator show` can report `created_at` and `updated_at`. Runs written before timestamps have none.
 - `.plaesy/identity.json`: principals and roles.
 - `.plaesy/audit.log`: every decision.
 - `.plaesy/evidence/<sha256>`: the bytes of each successful run's evidence. A read re-checks the hash.
