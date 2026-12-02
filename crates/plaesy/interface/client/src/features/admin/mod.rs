@@ -79,6 +79,28 @@ mod tests {
     }
 
     #[test]
+    fn gap_bug_admin_001_role_form_has_its_own_workspace_field() {
+        // Signal dibaca dari sumber halaman: membutuhkan runtime Dioxus untuk diuji langsung.
+        // Setiap input menulis ke satu signal saja. Form buat workspace memakai `workspace`,
+        // form role memakai `role_workspace`.
+        let source = include_str!("../../platform/web_admin.rs");
+        assert_eq!(
+            source
+                .matches("|event| workspace.set(event.value())")
+                .count(),
+            1,
+            "more than one input writes the shared workspace signal"
+        );
+        assert_eq!(
+            source
+                .matches("|event| role_workspace.set(event.value())")
+                .count(),
+            1,
+            "role form has no workspace field of its own"
+        );
+    }
+
+    #[test]
     fn gap_ux_admin_001_disabled_actions_say_why() {
         assert_eq!(action_block_reason(false, true), Some(NO_SESSION_REASON));
         assert_eq!(action_block_reason(false, false), Some(NO_SESSION_REASON));

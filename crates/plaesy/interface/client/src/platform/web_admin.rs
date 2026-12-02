@@ -282,6 +282,7 @@ fn AdminApp() -> Element {
     let mut member_user = use_signal(String::new);
     let mut member_role = use_signal(|| "member".to_owned());
     let mut workspace = use_signal(String::new);
+    let mut role_workspace = use_signal(String::new);
     let mut workspace_org = use_signal(String::new);
     let mut project_id = use_signal(String::new);
     let mut project_workspace = use_signal(String::new);
@@ -509,13 +510,13 @@ fn AdminApp() -> Element {
                     }
                     div { class: "admin-form",
                         h3 { "Define and assign workspace role" }
-                        label { "Workspace ID", input { value: "{workspace}", oninput: move |event| workspace.set(event.value()) } }
+                        label { "Workspace ID", input { value: "{role_workspace}", oninput: move |event| role_workspace.set(event.value()) } }
                         label { "Role name", input { value: "{role_name}", oninput: move |event| role_name.set(event.value()) } }
                         label { "Default access", select { value: "{role_default}", oninput: move |event| role_default.set(event.value()), option { value: "none", "none" }, option { value: "view", "view" }, option { value: "edit", "edit" }, option { value: "full", "full" } } }
                         button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
                             let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
                             let definition = json!({"default": role_default(), "overrides": {}});
-                            let request = tenancy_define_role_request(&workspace(), &role_name(), definition);
+                            let request = tenancy_define_role_request(&role_workspace(), &role_name(), definition);
                             busy.set(true); error.set(None); result.set(None);
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
@@ -529,7 +530,7 @@ fn AdminApp() -> Element {
                         label { "Role name to assign", input { value: "{assign_role}", oninput: move |event| assign_role.set(event.value()) } }
                         button { disabled: !auth_ready || api.is_none() || busy(), onclick: move |_| {
                             let Some(config) = api else { error.set(Some("Admin API URL is not configured.".into())); return; };
-                            let request = tenancy_assign_workspace_role_request(&workspace(), &assign_user(), &assign_role());
+                            let request = tenancy_assign_workspace_role_request(&role_workspace(), &assign_user(), &assign_role());
                             busy.set(true); error.set(None); result.set(None);
                             spawn(async move {
                                 match authorized_json_mutation(config.base_url, &request, token().as_deref().unwrap_or_default()).await {
