@@ -226,3 +226,47 @@ async fn http_body_too_large_is_413() {
     let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+/// Permintaan tanpa header Content-Length (misalnya chunked): panjang body tidak diketahui
+/// dari header, sehingga batas harus dihitung dari byte yang benar-benar dibaca.
+fn request_without_content_length(method: &str, uri: &str, body: String) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+/// BUG-HTTP-001: body tanpa Content-Length yang melebihi batas harus ditolak dengan 413.
+#[tokio::test]
+async fn http_body_without_content_length_over_limit_is_rejected() {
+    let (_dir, app) = app();
+    let body = json!({ "blob": "x".repeat(MAX_BODY_BYTES as usize) }).to_string();
+    let response = app
+        .clone()
+        .oneshot(request_without_content_length(
+            "PUT",
+            "/v1/documents/flow-ir%2F1/besar",
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn http_body_without_content_length_under_limit_is_accepted() {
+    let (_dir, app) = app();
+    let body = json!({ "name": "kecil" }).to_string();
+    let response = app
+        .clone()
+        .oneshot(request_without_content_length(
+            "PUT",
+            "/v1/documents/flow-ir%2F1/kecil",
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}

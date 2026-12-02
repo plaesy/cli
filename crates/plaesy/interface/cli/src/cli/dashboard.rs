@@ -75,11 +75,11 @@ pub struct UsageSummary {
 /// No project root is found, the task or usage files cannot be read, or the output cannot be written.
 pub fn run(args: &Args) -> CliResult {
     let start = env::current_dir()?.join(&args.path);
-    let root = tasks::find_project_root(&start).map_err(DashboardError::from)?;
-    let tasks_dir = tasks::tasks_dir(&root);
-    let refs = tasks::list_all_tasks(&tasks_dir).map_err(DashboardError::from)?;
+    let loc = tasks::location::locate(&start).map_err(DashboardError::from)?;
+    let root = loc.repo_root;
+    let refs = tasks::list_all_tasks(&loc.tasks_dir).map_err(DashboardError::from)?;
 
-    let analysis = root.join(".plaesy").join("analysis");
+    let analysis = loc.plaesy_dir.join("analysis");
     let usage_path = usage::usage_path(&analysis);
     let records = usage::read(&usage_path).map_err(|source| DashboardError::Usage {
         path: usage_path.clone(),

@@ -44,12 +44,48 @@ impl ProjectId {
     }
 }
 
+/// Project role of a principal (spec section 12.1). A principal holds at most one role.
+///
+/// `Owner` and `Operator` both control runs in their project. Only `Owner` may manage roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Starts and cancels any run in the project, and manages roles.
+    Owner,
+    /// Starts and cancels any run in the project.
+    Operator,
+}
+
+impl Role {
+    /// Stable lowercase name used in files and on the command line.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Operator => "operator",
+        }
+    }
+
+    /// Parses `owner` or `operator`. Any other text returns `None`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "owner" => Some(Self::Owner),
+            "operator" => Some(Self::Operator),
+            _ => None,
+        }
+    }
+}
+
 /// One agent principal, bound to one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Principal {
     project: ProjectId,
     grants: BTreeSet<String>,
     revoked: BTreeSet<String>,
+    // Files written before roles existed have no `role` key; they read as no role.
+    #[serde(default)]
+    role: Option<Role>,
 }
 
 impl Principal {
@@ -57,6 +93,12 @@ impl Principal {
     #[must_use]
     pub fn project(&self) -> &ProjectId {
         &self.project
+    }
+
+    /// Returns the project role, or `None` when the principal has no role.
+    #[must_use]
+    pub fn role(&self) -> Option<Role> {
+        self.role
     }
 
     /// Returns true when the tool is currently granted.
@@ -120,9 +162,32 @@ impl IdentityStore {
                 project,
                 grants: BTreeSet::new(),
                 revoked: BTreeSet::new(),
+                role: None,
             },
         );
         Ok(())
+    }
+
+    /// Sets or clears the project role of a principal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IdentityError::Unknown`] when the principal does not exist.
+    pub fn set_role(&mut self, id: &PrincipalId, role: Option<Role>) -> Result<(), IdentityError> {
+        let principal = self
+            .principals
+            .get_mut(id)
+            .ok_or_else(|| IdentityError::Unknown(id.clone()))?;
+        principal.role = role;
+        Ok(())
+    }
+
+    /// Returns true when some principal of `project` holds the owner role.
+    #[must_use]
+    pub fn has_owner(&self, project: &ProjectId) -> bool {
+        self.principals
+            .values()
+            .any(|p| p.project() == project && p.role() == Some(Role::Owner))
     }
 
     /// Grants a tool to a principal. A previous revocation of the same tool is cleared.

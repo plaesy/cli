@@ -221,10 +221,24 @@ fn is_container_name(name: &str) -> bool {
 fn is_non_root_user(user: &str) -> bool {
     let mut parts = user.split(':');
     let uid = parts.next().unwrap_or_default();
-    if uid.is_empty() || uid == "0" || uid == "root" {
+    if uid.is_empty() || is_numeric_zero(uid) || uid == "root" {
         return false;
     }
-    parts.all(|part| !part.is_empty() && part != "0" && part != "root")
+    parts.all(|part| !part.is_empty() && !is_numeric_zero(part) && part != "root")
+}
+
+/// True for any spelling of the number zero that a container runtime would parse as uid 0:
+/// `0`, `00`, `+0`, `-0`, and the `0x`, `0o`, `0b` prefixed forms of zero.
+fn is_numeric_zero(part: &str) -> bool {
+    let unsigned = part
+        .strip_prefix(['+', '-'])
+        .unwrap_or(part)
+        .to_ascii_lowercase();
+    let digits = ["0x", "0o", "0b"]
+        .iter()
+        .find_map(|prefix| unsigned.strip_prefix(prefix))
+        .unwrap_or(&unsigned);
+    !digits.is_empty() && digits.bytes().all(|byte| byte == b'0')
 }
 
 /// Accepts a positive integer with an optional `b`, `k`, `m`, or `g` suffix.

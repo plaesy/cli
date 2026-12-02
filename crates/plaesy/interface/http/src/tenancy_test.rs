@@ -41,6 +41,7 @@ fn app() -> Router {
     tenancy_router(TenancyApp {
         store: shared,
         verifier: Arc::new(verifier),
+        bff: None,
     })
 }
 
@@ -158,6 +159,86 @@ async fn seeded() -> Router {
     .await;
     assert_eq!(s, StatusCode::OK);
     app
+}
+
+/// Seeded tenancy plus a second tenant `org-b` (admin bob), so isolation is actually exercised.
+async fn seeded_with_org_b() -> Router {
+    let app = seeded().await;
+    let (s, _) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/orgs",
+        Some("root"),
+        Some(json!({"id": "org-b", "admin": "bob"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    app
+}
+
+#[tokio::test]
+async fn organization_list_scopes_each_caller_to_their_tenants() {
+    let app = seeded_with_org_b().await;
+
+    // Super admin sees every tenant, with no membership role in either.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([
+            {"id": "org-a", "your_role": null, "features": {"reports": "active", "tasks": "active"}},
+            {"id": "org-b", "your_role": null, "features": {}}
+        ])
+    );
+
+    // Tenant admin sees only their own tenant.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"id": "org-a", "your_role": "admin", "features": {"reports": "active", "tasks": "active"}}])
+    );
+
+    // Plain member sees only their tenant, with the member role.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("carol"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"id": "org-a", "your_role": "member", "features": {"reports": "active", "tasks": "active"}}])
+    );
+
+    // Validly signed user with no membership gets an empty list, not an error.
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", Some("outsider"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+
+    // The list never includes member lists or other members' user ids.
+    let (_, alice_body) = send(&app, "GET", "/v1/tenancy/orgs", Some("alice"), None).await;
+    assert!(!alice_body.to_string().contains("members"));
+    assert!(!alice_body.to_string().contains("carol"));
+    let (_, root_body) = send(&app, "GET", "/v1/tenancy/orgs", Some("root"), None).await;
+    assert!(!root_body.to_string().contains("carol"));
+}
+
+#[tokio::test]
+async fn organization_list_rejects_missing_or_forged_token() {
+    let app = app();
+    let (status, body) = send(&app, "GET", "/v1/tenancy/orgs", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body, json!({"error": "unauthorized"}));
+
+    let request = Request::builder()
+        .method("GET")
+        .uri("/v1/tenancy/orgs")
+        .header("authorization", "Bearer abc.def.ghi")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.headers().get("www-authenticate").unwrap(),
+        "Bearer"
+    );
 }
 
 #[tokio::test]
@@ -293,4 +374,169 @@ async fn unknown_role_and_bad_level_are_bad_requests() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Permintaan ke rute tenancy dengan body `len` byte. `content_length` mengirim header
+/// Content-Length bila `Some`; `None` membuat permintaan tanpa header itu (chunked).
+async fn post_body_of_len(app: &Router, len: usize, content_length: Option<usize>) -> StatusCode {
+    let body = json!({ "id": "org-a", "admin": "alice", "pad": "x".repeat(len) }).to_string();
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/v1/tenancy/orgs")
+        .header("content-type", "application/json");
+    if let Some(length) = content_length {
+        builder = builder.header("content-length", length.to_string());
+    }
+    let request = builder.body(Body::from(body)).unwrap();
+    app.clone().oneshot(request).await.unwrap().status()
+}
+
+/// BUG (gap tenancy): body di atas `MAX_BODY_BYTES` ditolak 413 sebelum autentikasi, dengan
+/// atau tanpa Content-Length.
+#[tokio::test]
+async fn tenancy_body_over_limit_is_413_with_or_without_content_length() {
+    let app = app();
+    let over = crate::MAX_BODY_BYTES as usize;
+    assert_eq!(
+        post_body_of_len(&app, over, None).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let declared = over + 64;
+    assert_eq!(
+        post_body_of_len(&app, declared, Some(declared)).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+/// Body di bawah batas lolos ke handler, dengan atau tanpa Content-Length. Tanpa token,
+/// jawabannya 401 dari handler, bukan 413.
+#[tokio::test]
+async fn tenancy_body_under_limit_reaches_handler() {
+    let app = app();
+    let under = 1024;
+    assert_eq!(
+        post_body_of_len(&app, under, None).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        post_body_of_len(&app, under, Some(under + 40)).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn member_roster_is_full_for_every_org_member_and_super_admin() {
+    let app = seeded_with_org_b().await;
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/orgs/org-a/members",
+        Some("alice"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"user": "alice", "role": "admin"}, {"user": "carol", "role": "member"}])
+    );
+
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/orgs/org-a/members",
+        Some("root"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().map(Vec::len), Some(2));
+
+    // Owner decision: an ordinary member of the organization also sees the full list.
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/orgs/org-a/members",
+        Some("carol"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{"user": "alice", "role": "admin"}, {"user": "carol", "role": "member"}])
+    );
+}
+
+#[tokio::test]
+async fn outsiders_and_missing_scopes_get_the_same_not_found() {
+    let app = seeded_with_org_b().await;
+    // bob administers org-b, not org-a; outsider belongs to nothing.
+    for (path, actor) in [
+        ("/v1/tenancy/orgs/org-a/members", "bob"),
+        ("/v1/tenancy/orgs/org-a/members", "outsider"),
+        ("/v1/tenancy/orgs/org-a/workspaces", "bob"),
+        ("/v1/tenancy/orgs/org-a/workspaces", "outsider"),
+        ("/v1/tenancy/workspaces/w1/projects", "bob"),
+        ("/v1/tenancy/workspaces/w1/projects", "outsider"),
+        ("/v1/tenancy/orgs/org-x/members", "alice"),
+        ("/v1/tenancy/orgs/org-x/workspaces", "alice"),
+        ("/v1/tenancy/workspaces/w9/projects", "alice"),
+    ] {
+        let (status, body) = send(&app, "GET", path, Some(actor), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{actor} on {path}");
+        assert_eq!(body, json!({"error": "unknown_scope"}), "{actor} on {path}");
+    }
+}
+
+#[tokio::test]
+async fn workspaces_and_projects_are_listed_for_tenant_members_only() {
+    let app = seeded_with_org_b().await;
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/orgs/org-a/workspaces",
+        Some("carol"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([{"id": "w1", "org": "org-a"}]));
+
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/workspaces/w1/projects",
+        Some("carol"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([{"id": "p1", "workspace": "w1"}]));
+
+    // org-b has no workspace here, so bob's own tenant lists nothing from org-a.
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/v1/tenancy/orgs/org-b/workspaces",
+        Some("bob"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
+}
+
+#[tokio::test]
+async fn new_read_routes_reject_missing_token() {
+    let app = seeded_with_org_b().await;
+    for path in [
+        "/v1/tenancy/orgs/org-a/members",
+        "/v1/tenancy/orgs/org-a/workspaces",
+        "/v1/tenancy/workspaces/w1/projects",
+    ] {
+        let (status, body) = send(&app, "GET", path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+        assert_eq!(body, json!({"error": "unauthorized"}));
+    }
 }

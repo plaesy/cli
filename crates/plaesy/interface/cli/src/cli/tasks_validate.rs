@@ -1,21 +1,26 @@
-//! `plaesy tasks validate`: runs each task's checklist, records the results, and moves finished
-//! tasks to done.
+//! `plaesy tasks validate`: checks each task's format and completeness (`task.md`, `issue.json`,
+//! `contracts.json`). With `--run` it also runs each checklist, records the results, and moves a
+//! task whose checks all pass to review. Nothing runs and nothing moves without `--run`.
 
 use std::path::Path;
 
 use chrono::Utc;
 
-use super::common::{find_root, run_bash};
+use super::common::run_bash;
 use super::CliResult;
 use crate::checklist::{self, CommandOutput};
 use crate::loop_run::receipt;
 use crate::tasks::{self, contracts::ContractRef};
 
-/// Runs the contracts.json checklist of each task folder, or of one task folder.
+/// Checks task format by default. Pass `--run` to run each contracts.json checklist.
 #[derive(Debug, clap::Args)]
 pub struct Args {
     /// Task folder name (default: every task)
     pub task: Option<String>,
+    /// Run each checklist and record the results. A task whose checks all pass moves to review.
+    /// Checklist commands run through Bash with this process's permissions.
+    #[arg(long)]
+    pub run: bool,
 }
 
 /// A task whose checklist ran but is not finished, or has nothing to prove it done.
@@ -29,8 +34,70 @@ enum NotPassed {
     NoBehaviour,
 }
 
-/// Runs the checklists. `spec_flag` limits the search to one spec when non-empty.
+/// Checks format by default; with `--run`, runs the checklists. `spec_flag` limits the search to
+/// one spec when non-empty.
 pub fn run(args: &Args, spec_flag: &str) -> CliResult {
+    let loc = super::common::tasks_location()?;
+    let root = loc.repo_root;
+    let tasks_dir = loc.tasks_dir;
+    if args.run {
+        return run_checklists(args, spec_flag, &root, &tasks_dir);
+    }
+    check_formats(args, spec_flag, &tasks_dir)
+}
+
+/// Checks format and completeness. Reads files only: no command runs and no task moves.
+fn check_formats(args: &Args, spec_flag: &str, tasks_dir: &Path) -> CliResult {
+    let (reports, global) = tasks::format::check_format(tasks_dir)?;
+    let selected: Vec<_> = reports
+        .iter()
+        .filter(|r| args.task.as_ref().is_none_or(|t| *t == r.task))
+        .filter(|r| spec_flag.is_empty() || r.spec == spec_flag)
+        .collect();
+    if selected.is_empty() && global.is_empty() {
+        println!("[!] No task folder matched");
+        return Err("no task folder matched".into());
+    }
+
+    let mut failed = 0usize;
+    for report in &selected {
+        if report.problems.is_empty() {
+            println!(
+                "  [OK] {}/{} ({})",
+                report.spec,
+                report.task,
+                report.status.as_str()
+            );
+        } else {
+            failed += 1;
+            println!(
+                "  [!] {}/{} ({}):",
+                report.spec,
+                report.task,
+                report.status.as_str()
+            );
+            for problem in &report.problems {
+                println!("      - {problem}");
+            }
+        }
+    }
+    for problem in &global {
+        failed += 1;
+        println!("  [!] {problem}");
+    }
+    println!(
+        "\n[INFO] {} task(s) checked, {failed} with format problems",
+        selected.len()
+    );
+    println!("[INFO] Format only: no checklist was run and no task was moved. Pass --run to run checklists.");
+    if failed > 0 {
+        return Err(format!("{failed} task(s) with format problems").into());
+    }
+    Ok(())
+}
+
+/// Runs the checklists, records the results, and moves a passing task to review.
+fn run_checklists(args: &Args, spec_flag: &str, root: &Path, tasks_dir: &Path) -> CliResult {
     let running_binary = std::env::current_exe()?;
     println!(
         "[INFO] plaesy {} at {}",
@@ -38,9 +105,7 @@ pub fn run(args: &Args, spec_flag: &str) -> CliResult {
         running_binary.display()
     );
     warn_if_path_binary_differs(&running_binary);
-    let root = find_root()?;
-    let tasks_dir = tasks::tasks_dir(&root);
-    let refs = tasks::contracts::list_contracts(&tasks_dir, spec_flag)?;
+    let refs = tasks::contracts::list_contracts(tasks_dir, spec_flag)?;
 
     let mut checked = 0usize;
     let mut failed = 0usize;
@@ -58,7 +123,7 @@ pub fn run(args: &Args, spec_flag: &str) -> CliResult {
             continue;
         }
         checked += 1;
-        if let Err(e) = validate_task(&root, &tasks_dir, contract) {
+        if let Err(e) = validate_task(root, tasks_dir, contract) {
             failed += 1;
             println!("  [!] {}/{}: {e}", contract.spec, contract.task);
         }
@@ -137,17 +202,11 @@ fn validate_task(
         return Err(Box::new(NotPassed::Unfinished));
     }
     if !matches!(contract.status, tasks::Status::Done | tasks::Status::Review) {
-        let mut gaps = 0usize;
-        for item in &list.checklist {
-            if !is_exempt(item) && !invokes_plaesy(&item.run) {
-                println!(
-                    "  [!] {}: item {} lacks behaviour-level evidence: run {:?} does not invoke the plaesy binary",
-                    contract.task, item.id, item.run
-                );
-                gaps += 1;
-            }
+        let gaps = behaviour_gaps(&list);
+        for gap in &gaps {
+            println!("  [!] {}: {gap}", contract.task);
         }
-        if gaps > 0 {
+        if !gaps.is_empty() {
             return Err(Box::new(NotPassed::NoBehaviour));
         }
         tasks::move_task(
@@ -159,6 +218,31 @@ fn validate_task(
         println!("  moved to review; a reviewer completes it with `plaesy tasks complete`");
     }
     Ok(())
+}
+
+/// Why a passing checklist cannot move to review. Every item that is not `build` or `doc` must
+/// invoke the plaesy binary. `build` and `doc` items are exempt from that rule, but they cannot be
+/// the only evidence: at least one item must invoke the plaesy binary or `cargo test`.
+#[must_use]
+fn behaviour_gaps(list: &checklist::Checklist) -> Vec<String> {
+    let mut gaps: Vec<String> = list
+        .checklist
+        .iter()
+        .filter(|item| !is_exempt(item) && !invokes_plaesy(&item.run))
+        .map(|item| {
+            format!(
+                "item {} lacks behaviour-level evidence: run {:?} does not invoke the plaesy binary",
+                item.id, item.run
+            )
+        })
+        .collect();
+    if !list.checklist.iter().any(|item| invokes_plaesy(&item.run)) {
+        gaps.push(
+            "no item invokes the plaesy binary or cargo test; at least one behaviour check is required"
+                .into(),
+        );
+    }
+    gaps
 }
 
 /// Build and document checks are exempt from the behaviour-evidence rule; every other item

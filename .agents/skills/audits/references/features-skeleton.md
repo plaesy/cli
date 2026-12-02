@@ -1,32 +1,33 @@
-# Skeleton inventori fitur (`<product>/features/README.md`)
+# Feature inventory skeleton (`<product>/features/README.md`)
 
-Salin ke `.plaesy/audits/<product>/features/README.md` dan isi semua bagian. File ini berbahasa Indonesia.
+Copy this into `<audits-root>/<product>/features/README.md` and fill every section. Rules are in `features.md`. Keep the column names as written. Replace `<subject>` in the last column with the subject's folder name.
 
 ```markdown
-# <Product>: inventori fitur
+# <Product>: feature inventory
 
-**Produk:** <nama produk>
-**Commit yang disematkan:** `<sha penuh>`
-**Tanggal inventori:** <YYYY-MM-DD>
-**Cakupan:** <area yang dicakup dan yang tidak>
-**Metode:** <dokumen dan kode yang dibaca; tidak ada build atau tes kecuali diotorisasi>
+**Product:** <product name> (`<owner/repo>`).
+**Pinned commit:** `<full 40-character sha>` (<commit date>).
+**Inventory date:** <YYYY-MM-DD>.
+**Scope:** <areas covered; areas not covered>.
+**Method:** <docs and source read; test names and assertions read; nothing built or run unless authorised>.
 
-**Arti status:**
-- `belum`: tidak ada kode yang cocok dengan tes.
-- `sebagian`: kode dan tes cocok, tetapi hanya sebagian perilaku; bukti ada di catatan di bawah tabel.
-- `ada`: perilaku lengkap tercakup; hanya dipakai jika sudah diverifikasi.
+**Status meanings:**
 
-Prefiks ID: `<PREFIX>`, nomor tiga digit. ID tidak pernah dipakai ulang.
+- `belum`: no code with a matching test covers the behavior.
+- `sebagian`: matching code and tests cover part of the behavior; the evidence note below the table names the module and the test.
+- `ada`: the full behavior is covered by a test; use only after the test is read and confirmed.
 
-| ID | Fitur (perilaku yang bisa diuji) | Sumber | Kategori | Status di plaesy |
+ID prefix: `<PREFIX>`, three digits. IDs are never reused.
+
+| ID | Feature (testable behavior) | Source | Category | Status in <subject> |
 |---|---|---|---|---|
-| <PREFIX>-001 | <satu perilaku yang bisa diuji> | <permalink ke commit yang disematkan> | <kategori> | belum |
+| <PREFIX>-001 | <one testable behavior: input, action, result> | <label>: <permalink to the pinned commit> | <category> | belum |
 
-## Catatan bukti untuk status `sebagian` dan `ada`
+## Evidence notes for `sebagian` and `ada`
 
-- **<PREFIX>-001**: modul `crates/<path>` dan tes `<nama tes>` mencakup <bagian perilaku>. Bagian yang belum tercakup: <...>.
+- **<PREFIX>-001**: module `<source>/<path>` and test `<test name>` cover <part of the behavior>. Not covered: <...>.
 
-## Catatan
+## Notes
 
-- <baris yang dikeluarkan, duplikat yang digabung, atau hal lain yang perlu diketahui pembaca>.
+- <rows removed, duplicates merged, and anything else the reader needs to know>.
 ```
