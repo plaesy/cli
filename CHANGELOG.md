@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
 - The help of `automation`, `chat-schedule`, and `memory schedule` says what each one schedules (agent prompts, `/goal` chat sessions, memory maintenance). `docs/commands/schedules.md` compares them (`UX-CLI-001`).
 - `plaesy gateway serve` says on stderr when it stops receiving messages (relay missing, locked, or unreadable) and when they resume, once for each change, so a silent gateway is no longer mistaken for an empty inbox (`UX-GATEWAY-001`).
 - `plaesy gateway serve` reports a failed relay read on stderr (for example, a relay database that is locked or not a database) instead of printing nothing. `plaesy chat` keeps its previous behaviour (`BUG-GATEWAY-003`).
