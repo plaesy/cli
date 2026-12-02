@@ -777,3 +777,34 @@ fn acp_serve_over_limit_line_gets_parse_error_and_keeps_serving() {
     assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
     assert_eq!(lines[1]["id"], 1);
 }
+/// Regresi BUG-ACP-001: satu baris masukan yang melebihi `MAX_LINE_BYTES` tetap ditolak walaupun
+/// isinya JSON valid. Baris berikutnya tetap dilayani.
+#[test]
+fn gap_bug_acp_001() {
+    let (_store_dir, store) = store();
+    let agent = Agent::new(&store);
+    let padding = "x".repeat(MAX_LINE_BYTES);
+    let oversized = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"pad":"{padding}"}}}}"#
+    );
+    let input = format!(
+        "{oversized}\n{}\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":1}}"#
+    );
+    let mut output = Vec::new();
+    serve(&agent, input.as_bytes(), &mut output).unwrap();
+    let lines: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("setiap baris stdout harus JSON"))
+        .collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "baris besar harus dibalas sekali dengan galat"
+    );
+    assert!(lines[0]["id"].is_null());
+    assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
+    assert_eq!(lines[1]["id"], 2);
+}
+
