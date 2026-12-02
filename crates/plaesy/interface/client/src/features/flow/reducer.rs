@@ -23,6 +23,8 @@ pub enum Action {
 pub enum ActionError {
     NotFound(String),
     AlreadyExists(String),
+    /// A connect whose source is an output of the target module itself.
+    SelfReference(String),
 }
 
 /// Menerapkan `action` ke `modules` dan mengembalikan daftar baru. Daftar lama tidak diubah.
@@ -63,6 +65,10 @@ pub fn apply(modules: &[ModuleView], action: &Action) -> Result<Vec<ModuleView>,
             }
         }
         Action::Connect { to, input, source } => {
+            // BUG-UI-002: a module cannot take its own output as an input.
+            if source.split('.').next() == Some(to.as_str()) {
+                return Err(ActionError::SelfReference(to.clone()));
+            }
             let module = next
                 .iter_mut()
                 .find(|m| &m.id == to)
@@ -178,6 +184,18 @@ mod tests {
         let original = vec![module("m1")];
         let _ = apply(&original, &Action::RemoveModule("m1".into())).unwrap();
         assert_eq!(original.len(), 1);
+    }
+
+    #[test]
+    fn gap_bug_ui_002_connect_rejects_self_reference() {
+        // BUG-UI-002: a source in the target module is a self loop and must not be stored.
+        let action = Action::Connect {
+            to: "m1".into(),
+            input: "x".into(),
+            source: "m1.invoice.id".into(),
+        };
+        let result = apply(&[module("m1"), module("m2")], &action);
+        assert!(result.is_err(), "self reference was accepted: {result:?}");
     }
 
     #[test]

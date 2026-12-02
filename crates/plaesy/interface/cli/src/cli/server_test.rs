@@ -217,7 +217,7 @@ async fn raw_request(app: axum::Router, request: &str) -> String {
 async fn realtime_routes_are_not_mounted_without_oidc_settings() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
-    let app = build_app(store, None, &[], None);
+    let app = build_app(store, None, &[], None, None);
     let response = raw_request(
         app,
         "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
@@ -242,7 +242,7 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
     );
     let handshake = "GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: https://app.example.test\r\n\r\n";
     let response = raw_request(
-        build_app(store.clone(), None, &[], Some(verifier.clone())),
+        build_app(store.clone(), None, &[], Some(verifier.clone()), None),
         handshake,
     )
     .await;
@@ -255,6 +255,6 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
     );
 
     let rest = "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-    let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
+    let response = raw_request(build_app(store, None, &[], Some(verifier), None), rest).await;
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }

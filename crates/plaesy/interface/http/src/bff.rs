@@ -979,6 +979,8 @@ const PROXY_ALLOWLIST: &[(&str, &[&str])] = &[
     ("POST", &["v1", "tenancy", "orgs", "*", "members"]),
     ("POST", &["v1", "tenancy", "workspaces"]),
     ("POST", &["v1", "tenancy", "projects"]),
+    ("PUT", &["v1", "tenancy", "workspaces", "*", "roles", "*"]),
+    ("PUT", &["v1", "tenancy", "workspaces", "*", "members", "*"]),
 ];
 
 /// Path API tujuan bila `method` dan `rest` (sisa path setelah `/bff/api/`) diizinkan. Segmen

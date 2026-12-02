@@ -174,7 +174,7 @@ These routes sit next to the WebSocket endpoint. Every one needs `Authorization:
 | `GET /v1/chat/threads/{id}` | `{"thread_id","latest_seq","truncated","events":[{"seq","message"}]}`. `message` is the stored notification. `truncated` is `true` when older events have left the buffer. `404` for a thread that has never been used; reading does not create one. |
 | `GET /v1/tasks` | `{"tasks":[{"spec","status","name","title","phase"}]}`, all task folders of the vault. `503` when the vault cannot be read; the error text is not sent. |
 
-The vault is found from the working directory of `plaesy server` with the same rules as `plaesy tasks` (`plaesy-tasks::tasks::location::locate`). Start the server from the repository, or from a folder inside it.
+The vault is found from the working directory of `plaesy server` with the same rules as `plaesy tasks` (`plaesy-tasks::tasks::location::locate`). Start the server from the repository, or from a folder inside it. `--tasks-dir <dir>` (or `PLAESY_SERVER_TASKS_DIR`) lists that folder instead. `--web-dir <dir>` serves a built web app at `/` from the same origin, so that page can reach the API without CORS. Its origin is `http://127.0.0.1:<port>` or `http://localhost:<port>`, and both are allowed.
 
 ## Not in the prototype
 

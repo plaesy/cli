@@ -1,0 +1,13 @@
+[package]
+name = "plaesy-domain-document"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy domain document: model dokumen teks (paragraf, daftar, tabel, run), perintah edit, dan undo. Tanpa I/O."
+
+[dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

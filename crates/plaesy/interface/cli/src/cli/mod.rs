@@ -10,6 +10,7 @@ pub mod agent_task;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
+pub mod workflow;
 pub mod automation;
 pub mod chat;
 pub mod chat_agents;
@@ -34,6 +35,8 @@ pub mod common;
 pub mod dashboard;
 pub mod decisions;
 pub mod delegate;
+pub mod design_cmd;
+pub mod doc_cmd;
 pub mod doctor;
 pub mod export;
 pub mod files;
@@ -50,6 +53,8 @@ pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
 pub mod output;
+pub mod portfolio;
+pub mod presentation;
 pub mod principal;
 pub mod project_authz;
 pub mod projects;
@@ -76,6 +81,7 @@ pub mod triage;
 pub mod trim;
 pub mod validate;
 pub mod voice;
+pub mod work;
 pub mod workspace;
 
 use clap::{Parser, Subcommand};
@@ -100,6 +106,8 @@ pub enum Command {
     Advisor(advisor::Args),
     /// Approve, revoke, or check persisted approvals for external actions
     Approvals(approvals::Args),
+    /// Run an investigate, build, and compare workflow from a spec file, with evidence and a verdict
+    Workflow(workflow::Args),
     /// Typed, structured decisions using locally managed decision models
     Decisions(decisions::Args),
     /// Show Plaesy CLI version and environment status
@@ -142,6 +150,10 @@ pub enum Command {
     Delegate(delegate::Args),
     /// Generate code from a flow-ir/1 document (js or go)
     Codegen(codegen_cmd::Args),
+    /// Validate, render to SVG, or edit a design-ir/1 document (undoable edits)
+    Design(design_cmd::Args),
+    /// Inspect, convert, or edit a DOCX document (undoable edits, loss report)
+    Doc(doc_cmd::Args),
     /// Import a SQLite schema or Rust/Python source as an IR document
     Import(import_cmd::Args),
     /// Generate an OpenAPI 3.1 document from an api-ir/1 document
@@ -188,6 +200,8 @@ pub enum Command {
     Onboard(memory::OnboardArgs),
     /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/review/done/blocked/archive)
     Tasks(tasks::Args),
+    /// Manual links and status push to ClickUp, Jira, or OpenProject (opt-in; see docs/commands/work.md)
+    Work(work::Args),
     /// Run a saved agent prompt on a cron or interval schedule; queued by `automation run-due`, not for /goal chat sessions
     Automation(automation::Args),
     /// Export the task list or the delegate run summary as Markdown or CSV
@@ -200,6 +214,10 @@ pub enum Command {
     Voice(voice::Args),
     /// List the agent harnesses and check which are installed on PATH
     Harness(harness::Args),
+    /// Import, export, and render PPTX presentations (selected workflow subset)
+    Presentation(presentation::Args),
+    /// Projects, work packages, status, time, schedule, and reports (selected workflow subset)
+    Portfolio(portfolio::Args),
 }
 
 impl Command {
@@ -235,13 +253,17 @@ impl Command {
             Self::Sessions(_) => "sessions",
             Self::Memory(_) => "memory",
             Self::Tasks(_) => "tasks",
+            Self::Work(_) => "work",
             Self::Automation(_) => "automation",
             Self::Validate(_) => "validate",
             Self::Approvals(_) => "approvals",
+            Self::Workflow(_) => "workflow",
             Self::Dashboard(_) => "dashboard",
             Self::Version => "version",
             Self::Update(_) => "update",
             Self::Codegen(_) => "codegen",
+            Self::Design(_) => "design",
+            Self::Doc(_) => "doc",
             Self::Import(_) => "import",
             Self::Openapi(_) => "openapi",
             Self::Acp(_) => "acp",
@@ -257,6 +279,8 @@ impl Command {
             Self::Gateway(_) => "gateway",
             Self::Agent(_) => "agent",
             Self::Harness(_) => "harness",
+            Self::Presentation(_) => "presentation",
+            Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
             Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
@@ -354,6 +378,8 @@ fn dispatch(command: Command) -> CliResult {
         Command::Reach(args) => reach::run(&args),
         Command::Delegate(args) => delegate::run(&args),
         Command::Codegen(args) => codegen_cmd::run(&args),
+        Command::Design(args) => design_cmd::run(&args),
+        Command::Doc(args) => doc_cmd::run(&args),
         Command::Import(args) => import_cmd::run(&args),
         Command::Openapi(args) => openapi_cmd::run(&args),
         Command::Acp(args) => acp::run(&args),
@@ -373,17 +399,21 @@ fn dispatch(command: Command) -> CliResult {
         Command::Files(args) => files::run(&args),
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
+        Command::Workflow(args) => workflow::run(&args),
         Command::Workspace(args) => workspace::run(&args),
         Command::Sessions(args) => sessions::run(&args),
         Command::Memory(args) => memory::run(&args),
         Command::Onboard(args) => memory::run_onboard(&args),
         Command::Tasks(args) => tasks::run(&args),
+        Command::Work(args) => work::run(&args),
         Command::Automation(args) => automation::run(&args),
         Command::Export(args) => export::run(&args),
         Command::Validate(args) => validate::run(&args),
         Command::Telemetry(args) => telemetry::run(&args),
         Command::Voice(args) => voice::run(&args),
         Command::Harness(args) => harness::run(&args),
+        Command::Presentation(args) => presentation::run(&args),
+        Command::Portfolio(args) => portfolio::run(&args),
     }
 }
 

@@ -23,6 +23,7 @@ use plaesy_interface_http::bff::{
 };
 use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
 use plaesy_interface_http::ws::{ws_router, WsApp};
+use tower_http::services::ServeDir;
 use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
@@ -51,6 +52,12 @@ pub struct Args {
     /// SQLite database file that holds the documents
     #[arg(long)]
     pub db: Option<PathBuf>,
+    /// Task folder that `GET /v1/tasks` lists (default: the vault folder found from the working directory)
+    #[arg(long)]
+    pub tasks_dir: Option<PathBuf>,
+    /// Folder with the built web app, served at `/` (for example the output of `dx build`)
+    #[arg(long)]
+    pub web_dir: Option<PathBuf>,
 }
 
 impl Args {
@@ -58,6 +65,8 @@ impl Args {
         Layer {
             bind: self.bind.clone(),
             db: self.db.clone(),
+            tasks_dir: self.tasks_dir.clone(),
+            web_dir: self.web_dir.clone(),
             ..Layer::default()
         }
     }
@@ -69,6 +78,8 @@ impl Args {
 pub struct Layer {
     pub bind: Option<String>,
     pub db: Option<PathBuf>,
+    pub tasks_dir: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
     pub allow_non_loopback: Option<bool>,
     pub tls_terminated_upstream: Option<bool>,
     pub cors_origins: Option<Vec<String>>,
@@ -81,6 +92,8 @@ impl Layer {
         Layer {
             bind: higher.bind.or(self.bind),
             db: higher.db.or(self.db),
+            tasks_dir: higher.tasks_dir.or(self.tasks_dir),
+            web_dir: higher.web_dir.or(self.web_dir),
             allow_non_loopback: higher.allow_non_loopback.or(self.allow_non_loopback),
             tls_terminated_upstream: higher
                 .tls_terminated_upstream
@@ -110,6 +123,8 @@ pub enum ConfigError {
 pub struct ServerConfig {
     pub bind: SocketAddr,
     pub db: PathBuf,
+    pub tasks_dir: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
     pub allow_non_loopback: bool,
     pub tls_terminated_upstream: bool,
     pub cors_origins: Vec<String>,
@@ -131,6 +146,8 @@ pub fn layer_from_env(get: impl Fn(&str) -> Option<String>) -> Result<Layer, Con
     Ok(Layer {
         bind: read("BIND").map(|(_, value)| value),
         db: read("DB").map(|(_, value)| PathBuf::from(value)),
+        tasks_dir: read("TASKS_DIR").map(|(_, value)| PathBuf::from(value)),
+        web_dir: read("WEB_DIR").map(|(_, value)| PathBuf::from(value)),
         allow_non_loopback: flag(read("ALLOW_NON_LOOPBACK"))?,
         tls_terminated_upstream: flag(read("TLS_TERMINATED_UPSTREAM"))?,
         cors_origins: read("CORS_ORIGINS").map(|(_, value)| {
@@ -170,6 +187,8 @@ pub fn resolve(file: Layer, env: Layer, flags: Layer) -> Result<ServerConfig, Co
     Ok(ServerConfig {
         bind,
         db: merged.db.unwrap_or_else(|| PathBuf::from(DEFAULT_DB)),
+        tasks_dir: merged.tasks_dir,
+        web_dir: merged.web_dir,
         allow_non_loopback: merged.allow_non_loopback.unwrap_or(false),
         tls_terminated_upstream: merged.tls_terminated_upstream.unwrap_or(false),
         cors_origins,
@@ -230,7 +249,12 @@ async fn run_until_shutdown(
     verifier: Option<Arc<Verifier>>,
 ) -> CliResult {
     let store = open_store(&config.db)?;
-    let app = build_app(store, tenancy, &config.cors_origins, verifier);
+    let origins = local_origins(&config);
+    let app = build_app(store, tenancy, &origins, verifier, config.tasks_dir.clone());
+    let app = match &config.web_dir {
+        Some(dir) => app.fallback_service(ServeDir::new(dir)),
+        None => app,
+    };
     match tls_paths() {
         Some((cert, key)) => {
             let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
@@ -272,15 +296,16 @@ fn tls_paths() -> Option<(PathBuf, PathBuf)> {
 fn build_app(
     store: SharedStore,
     tenancy: Option<TenancyApp>,
-    cors_origins: &[String],
+    origins: &[String],
     verifier: Option<Arc<Verifier>>,
+    tasks_dir: Option<PathBuf>,
 ) -> axum::Router {
     let app = match tenancy {
-        Some(state) => router_with_cors(store, cors_origins).merge(tenancy_router(state)),
-        None => router_with_cors(store, cors_origins),
+        Some(state) => router_with_cors(store, origins).merge(tenancy_router(state)),
+        None => router_with_cors(store, origins),
     };
     match verifier {
-        Some(verifier) => app.merge(realtime_routes(verifier, cors_origins)),
+        Some(verifier) => app.merge(realtime_routes(verifier, origins, tasks_dir)),
         None => {
             log_event(
                 "warn",
@@ -293,21 +318,36 @@ fn build_app(
 }
 
 /// Router WebSocket `/v1/ws` dan REST `/v1`. Keduanya memakai verifier dan daftar origin yang sama.
-fn realtime_routes(verifier: Arc<Verifier>, cors_origins: &[String]) -> axum::Router {
-    let ws = WsApp::new(verifier, cors_origins.to_vec());
-    let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
-    ws_router(ws).merge(api_router(api, cors_origins))
+/// Token wajib untuk semua koneksi, termasuk loopback.
+fn realtime_routes(
+    verifier: Arc<Verifier>,
+    origins: &[String],
+    tasks_dir: Option<PathBuf>,
+) -> axum::Router {
+    let ws = WsApp::new(verifier, origins.to_vec());
+    let tasks = Arc::new(VaultTasks { dir: tasks_dir });
+    let api = ApiState::new(ws.clone(), tasks, env!("CARGO_PKG_VERSION"));
+    ws_router(ws).merge(api_router(api, origins))
 }
 
-/// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
-struct VaultTasks;
+/// Daftar task. Dengan `--tasks-dir` membaca folder itu; tanpa opsi, mencari vault dari folder kerja
+/// server lewat `plaesy-tasks`.
+struct VaultTasks {
+    dir: Option<PathBuf>,
+}
 
 impl TaskSource for VaultTasks {
     fn list(&self) -> Result<Vec<TaskSummary>, String> {
-        let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-        let location =
-            plaesy_tasks::tasks::location::locate(&cwd).map_err(|error| error.to_string())?;
-        let tasks = plaesy_tasks::tasks::list_all_tasks(&location.tasks_dir)
+        let tasks_dir = match &self.dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+                plaesy_tasks::tasks::location::locate(&cwd)
+                    .map_err(|error| error.to_string())?
+                    .tasks_dir
+            }
+        };
+        let tasks = plaesy_tasks::tasks::list_all_tasks(&tasks_dir)
             .map_err(|error| error.to_string())?;
         Ok(tasks
             .into_iter()
@@ -320,6 +360,19 @@ impl TaskSource for VaultTasks {
             })
             .collect())
     }
+}
+
+/// Origin yang boleh membuka WebSocket dan memanggil REST `/v1`: alamat server sendiri (`127.0.0.1`
+/// dan `localhost` pada port bind) ditambah `cors_origins`. Halaman dari `--web-dir` dilayani dari
+/// origin ini, jadi browser tetap bisa tersambung.
+fn local_origins(config: &ServerConfig) -> Vec<String> {
+    let port = config.bind.port();
+    let mut origins = vec![
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ];
+    origins.extend(config.cors_origins.iter().cloned());
+    origins
 }
 
 /// Opens the SQLite document store and migrates it on open.
@@ -379,7 +432,7 @@ pub async fn serve_with_tenancy_and_cors(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let verifier = tenancy.as_ref().map(|state| Arc::clone(&state.verifier));
-    let app = build_app(store, tenancy, cors_origins, verifier);
+    let app = build_app(store, tenancy, cors_origins, verifier, None);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
