@@ -6771,6 +6771,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "plaesy-adapter-http-client",
+ "plaesy-domain-identity",
+ "plaesy-service",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-analysis"
 version = "0.0.1"
 dependencies = [
@@ -6923,6 +6936,7 @@ dependencies = [
  "notify",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
+ "plaesy-adapter-http-client",
  "plaesy-adapter-import-code-python",
  "plaesy-adapter-import-code-rust",
  "plaesy-adapter-import-sql",
@@ -6934,6 +6948,7 @@ dependencies = [
  "plaesy-adapter-runstore",
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
+ "plaesy-adapter-work-management",
  "plaesy-analysis",
  "plaesy-common",
  "plaesy-designlint",
