@@ -270,8 +270,9 @@ pub(super) enum Command {
         #[arg(long)]
         no_index: bool,
     },
-    /// Run scheduled jobs from the config: `once` runs what is due and exits (for Task Scheduler);
-    /// `run` keeps going until Ctrl-C.
+    /// Run memory maintenance jobs (index, hygiene, missing, curate) from the config on an interval:
+    /// `once` runs what is due and exits (for Task Scheduler); `run` keeps going until Ctrl-C.
+    /// Not for agent prompts or chat sessions.
     Schedule {
         /// `once`, `run`, `list`, `install`, or `uninstall`.
         #[arg(value_enum)]

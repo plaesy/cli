@@ -17,6 +17,7 @@ Command behavior and options are described in the pages below. The executable is
 | `loop` | [Run an iteration loop](loop.md) |
 | `mcp` | [MCP server](mcp.md) |
 | `memory` | [Memory subsystem CLI](memory.md) |
+| `automation`, `chat-schedule`, `memory schedule` | [Scheduled work](schedules.md) |
 | `projects` | [Local project registry](projects.md) |
 | `run`, `principal` | [Run and principal](run.md) |
 | `reach` | [External data sources](reach.md) |

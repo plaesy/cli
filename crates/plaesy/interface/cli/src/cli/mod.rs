@@ -158,7 +158,7 @@ pub enum Command {
     Skills(skills::Args),
     /// Interactive multi-turn chat with a configured provider (/provider, /clear, /exit)
     Chat(chat::Args),
-    /// Install and operate OS timers for persisted chat goals
+    /// Run a saved /goal chat session on an OS timer (Task Scheduler or cron); for agent prompts use `automation`
     ChatSchedule(chat_schedule::Args),
     /// List saved chat sessions one page at a time, newest first
     ChatHistory(chat_history::Args),
@@ -188,7 +188,7 @@ pub enum Command {
     Onboard(memory::OnboardArgs),
     /// Task lifecycle under .plaesy/tasks/ (backlog/todo/doing/review/done/blocked/archive)
     Tasks(tasks::Args),
-    /// Scheduled agent prompts under .plaesy/automations/, queued by `automation run-due`
+    /// Run a saved agent prompt on a cron or interval schedule; queued by `automation run-due`, not for /goal chat sessions
     Automation(automation::Args),
     /// Export the task list or the delegate run summary as Markdown or CSV
     Export(export::Args),
@@ -367,3 +367,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Harness(args) => harness::run(&args),
     }
 }
+
+#[cfg(test)]
+#[path = "schedule_help_test.rs"]
+mod schedule_help_test;
