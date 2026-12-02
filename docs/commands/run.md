@@ -23,6 +23,6 @@ A denied command prints `denied: <reason>`, exits with status 1, and changes no 
 
 ## Files
 
-- `.plaesy/runs.log`: run records. Opening it adds an owner record to runs from before owners were recorded. A log that ends in a torn record is refused until repaired.
+- `.plaesy/runs.log`: run records. Opening it adds an owner record to runs from before owners were recorded. A log that ends in a torn record is refused until repaired. Each submit, start, and cancel also writes a timestamp record, so `plaesy operator show` can report `created_at` and `updated_at`. Runs written before timestamps have none.
 - `.plaesy/identity.json`: principals and roles.
 - `.plaesy/audit.log`: every decision.

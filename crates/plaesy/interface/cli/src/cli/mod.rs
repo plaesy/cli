@@ -49,6 +49,7 @@ pub mod mcp_service;
 pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
+pub mod operator;
 pub mod output;
 pub mod principal;
 pub mod project_authz;
@@ -170,6 +171,8 @@ pub enum Command {
     Audit(audit::Args),
     /// Queue, start, and cancel runs, with authorization checked on each command
     Run(run::Args),
+    /// Show one run by id, retry or recover it, and check whether the run queue is available
+    Operator(operator::Args),
     /// Register principals in this project and set their roles
     Principal(principal::Args),
     /// Scan local agent and harness configuration for security hazards
@@ -247,6 +250,7 @@ impl Command {
             Self::Acp(_) => "acp",
             Self::Audit(_) => "audit",
             Self::Run(_) => "run",
+            Self::Operator(_) => "operator",
             Self::Principal(_) => "principal",
             Self::Security(_) => "security",
             Self::Workspace(_) => "workspace",
@@ -368,6 +372,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Relay(args) => relay::run(&args),
         Command::Audit(args) => audit::run(&args),
         Command::Run(args) => run::run(&args),
+        Command::Operator(args) => operator::run(&args),
         Command::Principal(args) => principal::run(&args),
         Command::Security(args) => security::run(&args),
         Command::Files(args) => files::run(&args),

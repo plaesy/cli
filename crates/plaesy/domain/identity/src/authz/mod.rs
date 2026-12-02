@@ -19,6 +19,17 @@ pub enum Action {
     MessageSend,
     /// Cancel a run. `run_owner` is the principal that submitted the run.
     Cancel { run_owner: PrincipalId },
+    /// Queue a new run of the same task after a run ended in failure, timeout, or cancellation.
+    /// `target` is `task/run` of the run being retried, for the audit label.
+    Retry {
+        run_owner: PrincipalId,
+        target: String,
+    },
+    /// Recover a run left running or interrupted. `target` is `task/run` of that run.
+    Recover {
+        run_owner: PrincipalId,
+        target: String,
+    },
     /// Add a principal or change a principal's role. Only the owner role may do this.
     ManageRoles,
 }
@@ -33,6 +44,8 @@ impl Action {
             Self::ToolRequest { tool } => format!("tool:{tool}"),
             Self::MessageSend => "message_send".to_owned(),
             Self::Cancel { .. } => "cancel".to_owned(),
+            Self::Retry { target, .. } => format!("retry:{target}"),
+            Self::Recover { target, .. } => format!("recover:{target}"),
             Self::ManageRoles => "manage_roles".to_owned(),
         }
     }
@@ -148,7 +161,10 @@ fn decide(
                 Err(Denial::NoGrant)
             }
         }
-        Action::Start { run_owner } | Action::Cancel { run_owner } => {
+        Action::Start { run_owner }
+        | Action::Cancel { run_owner }
+        | Action::Retry { run_owner, .. }
+        | Action::Recover { run_owner, .. } => {
             // An owner or operator controls every run in the project. Anyone else controls only
             // the runs they submitted. A run with no recorded owner has an empty owner id, which
             // matches no principal.

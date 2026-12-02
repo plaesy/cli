@@ -50,6 +50,9 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy operator` shows one run by its id (`show`, with `--json`), retries a run that failed, timed out, or was cancelled (`retry`), recovers a run left running or interrupted (`recover`), and reports whether the run queue can be read (`status`). Retry and recover are authorized like `run cancel` and recorded in `audit.log` with the task and run id. An unreadable or torn run log is reported as `queue unavailable`, and output is redacted. See `docs/commands/operator.md`.
+- `plaesy run submit|start|cancel` record a timestamp for each command. `plaesy operator show` reports `created_at` and `updated_at`; runs written before this show `unknown`.
+
 - Web client chat state and screen for the JSON-RPC WebSocket protocol in `plaesy-interface-client`: `adapter/ws/rpc.rs` (request builders, frame parsing, `reconnect_delay`) and `features/chat/state.rs` (threads, streaming, cancel, resume with `last_seq`, resend of unacknowledged `chat.send` with the same `client_msg_id`). The browser connection is refused until the endpoint accepts browser authentication (see `docs/platform/realtime-ws-rpc.md`). The task screen states that no task REST API exists.
 
 - Prototype realtime endpoint `GET /v1/ws` in `plaesy-interface-http` (not mounted in `plaesy server` yet). The handshake requires a bearer access token and an allowlisted `Origin` (401/403 before upgrade). Messages are JSON-RPC 2.0 with `chat.send` (streams `chat.delta` notifications, then a response), `chat.cancel`, and a `notification` event on connect. Messages are limited to 64 KiB. Thread events carry a `seq`, and `session.resume` replays from a 500-event or 1 MiB buffer, or sends `session.resync_required`. `chat.send` needs a `client_msg_id` and is processed once. A 20-second heartbeat closes unanswered connections. The chat method is a dummy echo. See `docs/platform/realtime-ws-rpc.md`.

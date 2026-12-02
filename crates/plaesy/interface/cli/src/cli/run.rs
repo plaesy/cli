@@ -14,6 +14,7 @@ use plaesy_domain_workflow::task_run::status::status_line;
 use plaesy_domain_workflow::task_run::{list_runs, replay, submit, Event, Run};
 use std::error::Error;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Attempts per run. This is the proposed default in spec section 4, owner to confirm.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
@@ -109,7 +110,8 @@ pub fn submit_at(
     pa::authorize(root, &store, &caller, &Action::Submit)?.map_err(pa::denied)?;
     let log = open_log(root)?;
     let run_id = run_id.map_or_else(generated_run_id, str::to_owned);
-    let run = submit(&log, task, &run_id, DEFAULT_MAX_ATTEMPTS, &caller)?;
+    let mut run = submit(&log, task, &run_id, DEFAULT_MAX_ATTEMPTS, &caller)?;
+    stamp(&log, &mut run)?;
     println!("{} owner={}", status_line(&run), run.owner);
     Ok(())
 }
@@ -135,12 +137,24 @@ pub fn change_at(root: &Path, run_id: &str, principal: Option<&str>, change: Cha
         Change::Cancel => Event::Cancel,
     };
     run.apply_logged(&log, &event)?;
+    stamp(&log, &mut run)?;
     println!("{} owner={}", status_line(&run), run.owner);
     Ok(())
 }
 
+/// Records the current time as a timestamp event on the run. Changes no state.
+///
+/// # Errors
+///
+/// Returns the clock error, or the log error when the record cannot be written.
+pub(crate) fn stamp(log: &RunLog, run: &mut Run) -> Result<(), Box<dyn Error>> {
+    let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    run.apply_logged(log, &Event::At { unix })?;
+    Ok(())
+}
+
 /// Opens `<root>/.plaesy/runs.log` and migrates it (spec section 12.3).
-fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
+pub(crate) fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
     std::fs::create_dir_all(root.join(".plaesy"))?;
     let log = RunLog::open(root.join(".plaesy").join("runs.log"));
     open_run_log(&log)?;
