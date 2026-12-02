@@ -6783,6 +6783,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "plaesy-adapter-http-client",
+ "plaesy-domain-identity",
+ "plaesy-service",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-analysis"
 version = "0.0.1"
 dependencies = [
