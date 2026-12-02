@@ -49,6 +49,13 @@ impl HttpClient for UreqClient {
                 }
                 builder.send(body.as_bytes())
             }
+            Method::Patch => {
+                let mut builder = agent.patch(url);
+                for (name, value) in headers {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+                builder.send(body.as_bytes())
+            }
         };
 
         let mut response = outcome.map_err(|error| HttpError(error.to_string()))?;
