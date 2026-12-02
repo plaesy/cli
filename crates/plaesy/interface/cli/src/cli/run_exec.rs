@@ -6,7 +6,7 @@
 //! before it records `complete`, and records the terminal event. Only the fake adapter is wired.
 //! `exec` takes no lock: run one `exec` per run at a time.
 
-use super::run::{find_run, open_log, DEFAULT_MAX_ATTEMPTS};
+use super::{find_run, open_log, DEFAULT_MAX_ATTEMPTS};
 use crate::cli::{project_authz as pa, CliResult};
 use plaesy_adapter_runtime::adapter::{
     outcome_violations, CancelFlag, ExecutionAdapter, FakeAdapter, Outcome, Script,
