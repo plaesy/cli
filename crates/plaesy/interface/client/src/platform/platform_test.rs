@@ -11,7 +11,8 @@ fn gap_ftr_ui_001_desktop_and_mobile_scaffolding_is_present() {
         root.join("src/platform/mobile/mod.rs").is_file(),
         "platform/mobile is missing"
     );
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("Cargo.toml is readable");
+    let manifest =
+        std::fs::read_to_string(root.join("Cargo.toml")).expect("Cargo.toml is readable");
     assert!(
         manifest
             .lines()
