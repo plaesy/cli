@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web admin forms each have their own busy state and result line. Submitting one form no longer relabels every other button to "Saving…", and its result or error appears under that form, not at the end of the page.
 - The web admin "Create workspace" and "Define and assign workspace role" forms no longer share one Workspace ID field. Typing in one no longer changes the other, so the role form can no longer submit a workspace that was not chosen there.
 - The web admin forms show each label above its field, with space between fields and a visible button style. Before, the labels and fields ran together with no styling.
 - The web admin page gives a reason beside its disabled actions: no admin session yet, or the API URL is missing. Before, a valid OIDC setting read "valid" while every action stayed disabled with no explanation.

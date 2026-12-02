@@ -26,6 +26,44 @@ pub const FORM_STYLE: &str = r#"
 .action-reason{font-size:13px;color:#695d43;margin:8px 0 0}
 "#;
 
+/// Keadaan satu form atau satu daftar: sedang berjalan, hasil, dan galat. Setiap form punya
+/// nilainya sendiri, sehingga satu permintaan tidak mengubah tombol atau hasil form lain
+/// (UX-ADMIN-005).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FormStatus {
+    pub busy: bool,
+    pub result: Option<String>,
+    pub error: Option<String>,
+}
+
+impl FormStatus {
+    /// Permintaan dimulai: tandai sibuk dan hapus hasil atau galat lama.
+    pub fn start(&mut self) {
+        self.busy = true;
+        self.result = None;
+        self.error = None;
+    }
+
+    /// Permintaan berhasil dengan pesan untuk form ini.
+    pub fn succeed(&mut self, message: impl Into<String>) {
+        self.busy = false;
+        self.result = Some(message.into());
+        self.error = None;
+    }
+
+    /// Permintaan gagal dengan galat untuk form ini.
+    pub fn fail(&mut self, message: impl Into<String>) {
+        self.busy = false;
+        self.result = None;
+        self.error = Some(message.into());
+    }
+
+    /// Selesai tanpa pesan, misalnya muat daftar. Galat yang sudah ada tidak dihapus.
+    pub fn done(&mut self) {
+        self.busy = false;
+    }
+}
+
 /// Pesan untuk area status bila URL API belum diset. `None` bila API sudah diset.
 #[must_use]
 pub fn api_missing_notice(api_configured: bool) -> Option<&'static str> {
@@ -98,6 +136,39 @@ mod tests {
             1,
             "role form has no workspace field of its own"
         );
+    }
+
+    #[test]
+    fn form_status_keeps_busy_and_result_to_one_form() {
+        let mut create = FormStatus::default();
+        let other = FormStatus::default();
+        create.start();
+        assert!(create.busy);
+        assert!(!other.busy, "another form became busy");
+        create.succeed("Organization created.");
+        assert!(!create.busy);
+        assert_eq!(create.result.as_deref(), Some("Organization created."));
+        assert_eq!(other.result, None);
+        create.start();
+        create.fail("Admin API URL is not configured.");
+        assert!(!create.busy);
+        assert_eq!(create.result, None);
+        assert_eq!(
+            create.error.as_deref(),
+            Some("Admin API URL is not configured.")
+        );
+    }
+
+    #[test]
+    fn gap_ux_admin_005_forms_do_not_share_busy_or_result() {
+        // Diperiksa dari sumber: satu signal busy/result/error untuk semua form adalah sumber gap.
+        let source = include_str!("../../platform/web_admin.rs");
+        for shared in ["let mut busy =", "let mut result =", "let mut error ="] {
+            assert!(
+                !source.contains(shared),
+                "one shared signal remains: {shared}"
+            );
+        }
     }
 
     #[test]
