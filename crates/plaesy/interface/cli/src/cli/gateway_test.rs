@@ -3,6 +3,19 @@
 use super::*;
 
 #[test]
+fn gap_ux_gateway_003_interval_help_says_it_is_a_fallback() {
+    let cmd = <ServeArgs as clap::Args>::augment_args(clap::Command::new("serve"));
+    let help = cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("interval"))
+        .and_then(|arg| arg.get_help())
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(help.to_lowercase().contains("fallback"), "{help:?}");
+    assert!(!help.contains("Seconds between polls"), "{help:?}");
+}
+
+#[test]
 fn escape_sequences_are_shown_as_text_not_sent_to_the_terminal() {
     let clear = terminal_safe("\u{1b}[2J\u{1b}[H");
     assert_eq!(clear, "\\u{1b}[2J\\u{1b}[H");

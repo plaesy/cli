@@ -173,7 +173,7 @@ pub fn render_incoming(items: &[Incoming]) -> String {
         .join("\n")
 }
 
-/// How often the listener checks the relay for new messages.
+/// Fallback check interval for the listener, used when file watching is unavailable.
 pub const LISTEN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Starts a background listener for `agent`. It polls the relay and passes each new message to
