@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
+### Added
+
+- New adapter crate `plaesy-adapter-work-management` reads work items and pushes status changes to ClickUp (API v2), Jira Cloud (REST v3), and OpenProject (API v3). The adapter is off unless `enabled = true` is set, so no request is sent by default. Only tasks linked manually to an external item can be updated, and only to a status listed in the configured status map; an unmapped status is refused without a request. Tokens come from an environment variable named in the config and are redacted from errors. See ADR 0014.
+
 ### Fixed
 
 - The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
