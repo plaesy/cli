@@ -1,0 +1,16 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_branch_tanpa_default",
+  "version": 1,
+  "name": "branch-tanpa-default",
+  "inputs": {},
+  "outputs": {},
+  "scope": [],
+  "modules": [
+    { "id": "m1", "kind": "pass", "inputs": { "status": "'draft'" }, "outputs": { "status": { "type": "string" } } },
+    { "id": "m2", "kind": "branch_one", "branches": [ { "when": "m1.status == 'draft'", "modules": ["m3"] } ] },
+    { "id": "m3", "kind": "pass", "inputs": {}, "outputs": {} }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}

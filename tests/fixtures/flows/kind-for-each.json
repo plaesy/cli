@@ -1,0 +1,36 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_kind_for_each",
+  "version": 1,
+  "name": "kind-for-each",
+  "inputs": { "invoice_id": { "type": "string" } },
+  "outputs": { "status": { "type": "string" } },
+  "scope": ["billing:read"],
+  "modules": [
+    {
+      "id": "m1",
+      "kind": "action",
+      "operation": "billing.get_invoice",
+      "inputs": { "id": "flow.input.invoice_id" },
+      "outputs": { "invoice": { "type": "object" } },
+      "on_error": "fail"
+    },
+    {
+      "id": "m2",
+      "kind": "for_each",
+      "iterator": "m1.invoice.lines",
+      "modules": ["m3"],
+      "parallel": false,
+      "parallelism": 1,
+      "skip_failures": false
+    },
+    {
+      "id": "m3",
+      "kind": "pass",
+      "inputs": { "status": "'checked'" },
+      "outputs": { "status": { "type": "string" } }
+    }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
