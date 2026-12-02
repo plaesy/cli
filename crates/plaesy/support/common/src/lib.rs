@@ -11,6 +11,7 @@ pub mod files;
 pub mod harness;
 pub mod imagegen;
 pub mod installer;
+pub mod isolation;
 pub mod mcpserver;
 pub mod notify;
 pub mod projects;

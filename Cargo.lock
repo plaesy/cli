@@ -6813,6 +6813,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-worktree"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-workflow",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "plaesy-analysis"
 version = "0.0.1"
 dependencies = [
@@ -6954,6 +6964,7 @@ dependencies = [
 name = "plaesy-domain-workflow"
 version = "0.0.1"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 
@@ -7003,6 +7014,7 @@ dependencies = [
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
  "plaesy-adapter-work-management",
+ "plaesy-adapter-worktree",
  "plaesy-analysis",
  "plaesy-common",
  "plaesy-designlint",
@@ -7064,7 +7076,6 @@ dependencies = [
  "plaesy-domain-api",
  "plaesy-domain-identity",
  "plaesy-service",
- "plaesy-tasks",
  "ring",
  "serde",
  "serde_json",

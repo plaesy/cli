@@ -1,0 +1,19 @@
+[package]
+name = "plaesy-adapter-worktree"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Sesi workspace berbasis git worktree: buat, integrasikan dengan cek stale, hapus, dan pulihkan (adapter untuk domain workspace)."
+
+[dependencies]
+plaesy-domain-workflow = { path = "../../domain/workflow" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -8,6 +8,7 @@ publish = false
 description = "Run tugas dan kebijakan persetujuan (ADR 0003: workflow)."
 
 [dependencies]
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

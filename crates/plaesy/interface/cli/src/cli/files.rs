@@ -45,6 +45,21 @@ pub enum Command {
         #[arg(long)]
         lease: String,
     },
+    /// Print the digest of a file now on disk (or `absent`) to use as --base in `files write`
+    Base { path: String },
+    /// Write a file only if it still matches --base; otherwise keep your content and exit non-zero
+    Write {
+        path: String,
+        /// Digest from `files base`, or `absent` if the file did not exist when you read it
+        #[arg(long)]
+        base: String,
+        /// File holding the new content
+        #[arg(long)]
+        from: PathBuf,
+        /// How long to wait for the write lock, in milliseconds
+        #[arg(long, default_value_t = 5000)]
+        lock_timeout_ms: u64,
+    },
 }
 
 pub fn run(args: &Args) -> CliResult {
@@ -114,6 +129,37 @@ pub fn run(args: &Args) -> CliResult {
         Command::Release { path, agent, lease } => {
             crate::files::release_lease(&root, path, agent, lease)?;
             println!("Released advisory claim: {path} — agent={agent} lease={lease}");
+        }
+        Command::Base { path } => {
+            let base = crate::isolation::read_base(&root, path)?;
+            println!("{}", base.digest.as_deref().unwrap_or("absent"));
+        }
+        Command::Write {
+            path,
+            base,
+            from,
+            lock_timeout_ms,
+        } => {
+            let content = std::fs::read(from)?;
+            let expected = (base != "absent").then(|| base.clone());
+            let base = crate::isolation::Base {
+                path: path.clone(),
+                digest: expected,
+            };
+            let timeout = Duration::from_millis(*lock_timeout_ms);
+            match crate::isolation::write_if_unchanged(&root, &base, &content, timeout)? {
+                crate::isolation::Outcome::Written { digest } => {
+                    println!("Written {path} digest={digest}");
+                }
+                crate::isolation::Outcome::Stale { current, proposal } => {
+                    return Err(format!(
+                        "stale base for {path}: the file changed (now {}). Nothing was written; your content is kept at {}",
+                        current.as_deref().unwrap_or("absent"),
+                        proposal.display()
+                    )
+                    .into());
+                }
+            }
         }
     }
     Ok(())
