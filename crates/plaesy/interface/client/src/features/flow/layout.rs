@@ -13,9 +13,16 @@ use std::fmt;
 /// Jarak antarkolom dalam satuan kanvas.
 pub const COLUMN_GAP: i64 = 240;
 /// Jarak antarbaris dalam satu kolom dalam satuan kanvas.
-pub const ROW_GAP: i64 = 120;
+pub const ROW_GAP: i64 = 160;
 /// Jumlah putaran sapuan barycenter bolak-balik.
 const SWEEPS: usize = 4;
+
+/// Ukuran kartu modul di layar, dalam px. Sama dengan `.module-card` di STYLE.
+pub const CARD_WIDTH: i64 = 176;
+pub const CARD_HEIGHT: i64 = 88;
+/// Ukuran minimum kanvas di layar, dalam px.
+pub const STAGE_MIN_WIDTH: i64 = 760;
+pub const STAGE_MIN_HEIGHT: i64 = 620;
 
 /// Posisi modul di kanvas. Hasil layout selalu bernilai non-negatif.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +142,42 @@ pub fn layout(
         out.insert(id.clone(), position);
     }
     Ok(out)
+}
+
+/// Titik kiri atas kartu di layar untuk sebuah posisi kanvas.
+/// Skala kanvas ke layar: 3/4 horizontal, 3/5 vertikal. Dengan `COLUMN_GAP` dan `ROW_GAP` di atas,
+/// jarak layar (180 x 96 px) selalu lebih besar dari ukuran kartu (176 x 88 px).
+#[must_use]
+pub fn screen_origin(p: &Position) -> (i64, i64) {
+    (28 + p.x * 3 / 4, 52 + p.y * 3 / 5)
+}
+
+/// Ukuran kanvas di layar agar semua kartu muat. Tidak lebih kecil dari ukuran minimum.
+#[must_use]
+pub fn canvas_size(positions: &BTreeMap<String, Position>) -> (i64, i64) {
+    let (right, bottom) = positions
+        .values()
+        .map(screen_origin)
+        .map(|(x, y)| (x + CARD_WIDTH, y + CARD_HEIGHT))
+        .fold((0, 0), |(r, b), (x, y)| (r.max(x), b.max(y)));
+    (right.max(STAGE_MIN_WIDTH), bottom.max(STAGE_MIN_HEIGHT))
+}
+
+/// Posisi kisi sederhana, dipakai bila layout gagal. Jaraknya sama dengan jarak layout biasa.
+#[must_use]
+pub fn grid_positions(ids: &[String]) -> BTreeMap<String, Position> {
+    ids.iter()
+        .enumerate()
+        .map(|(i, id)| {
+            (
+                id.clone(),
+                Position {
+                    x: (i % 4) as i64 * COLUMN_GAP,
+                    y: (i / 4) as i64 * ROW_GAP,
+                },
+            )
+        })
+        .collect()
 }
 
 /// Memindahkan satu modul ke `to`. Posisi negatif ditolak dan peta tidak berubah.

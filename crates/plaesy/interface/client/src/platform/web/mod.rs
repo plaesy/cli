@@ -8,7 +8,9 @@
 use crate::adapter::http::document_path;
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
-use crate::features::flow::layout::{layout, Position};
+use crate::features::flow::layout::{
+    canvas_size, grid_positions, layout, screen_origin, Position, CARD_HEIGHT, CARD_WIDTH,
+};
 use crate::features::flow::messages::{
     self as msg, action_message, describe, error_message, initial_status, palette_label,
 };
@@ -23,7 +25,6 @@ use crate::shared::canvas::viewport::Viewport;
 use crate::shell::{breadcrumb, nav, path_for, route, start_page, Guard, Page};
 use dioxus::prelude::*;
 use serde_json::Value;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 const FIXTURE: &str = include_str!("kirim-faktur.json");
@@ -397,7 +398,7 @@ fn FlowWorkspace(
         .as_ref()
         .err()
         .map(msg::layout_fallback_notice);
-    let positions = layout_result.unwrap_or_else(|_| fallback_positions(&ids));
+    let positions = layout_result.unwrap_or_else(|_| grid_positions(&ids));
     let selected_module = selected
         .as_deref()
         .and_then(|id| modules.iter().find(|m| m.id == id));
@@ -406,10 +407,25 @@ fn FlowWorkspace(
         .map(|id| connect_candidates(&modules, id))
         .unwrap_or_default();
     let zoom_percent = (viewport.zoom * 100.0).round() as i64;
+    let (stage_width, stage_height) = canvas_size(&positions);
     let stage_style = format!(
-        "transform:translate({}px,{}px) scale({});transform-origin:top left;",
+        "transform:translate({}px,{}px) scale({});transform-origin:top left;width:{stage_width}px;height:{stage_height}px;",
         viewport.pan_x, viewport.pan_y, viewport.zoom
     );
+    // Garis edge dihitung dari posisi layar kartu, sama dengan posisi kartu di `module_card`.
+    let edge_lines: Vec<(i64, i64, i64, i64)> = edge_list
+        .iter()
+        .filter_map(|edge| {
+            let from = screen_origin(positions.get(&edge.from)?);
+            let to = screen_origin(positions.get(&edge.to)?);
+            Some((
+                from.0 + CARD_WIDTH,
+                from.1 + CARD_HEIGHT / 2,
+                to.0,
+                to.1 + CARD_HEIGHT / 2,
+            ))
+        })
+        .collect();
     let module_count = modules.len();
     let edge_count = edge_list.len();
     let title = flow.name.clone();
@@ -458,11 +474,11 @@ fn FlowWorkspace(
                 }
                 div { class: "canvas-viewport",
                     div { class: "canvas-stage", style: "{stage_style}",
-                        svg { class: "edge-layer", width: "760", height: "620", view_box: "0 0 760 620", "aria-hidden": "true",
+                        svg { class: "edge-layer", width: "{stage_width}", height: "{stage_height}", view_box: "0 0 {stage_width} {stage_height}", "aria-hidden": "true",
                             defs { marker { id: "arrow", marker_width: "8", marker_height: "8", ref_x: "6", ref_y: "3", orient: "auto", marker_units: "strokeWidth", path { d: "M0,0 L0,6 L6,3 z", fill: "#718CA0" } } }
-                            for edge in edge_list.iter() { if let (Some(from), Some(to)) = (positions.get(&edge.from), positions.get(&edge.to)) {
-                                line { x1: "{node_x(from) + 176}", y1: "{node_y(from) + 44}", x2: "{node_x(to)}", y2: "{node_y(to) + 44}", stroke: "#718CA0", stroke_width: "2", marker_end: "url(#arrow)" }
-                            } }
+                            for (x1, y1, x2, y2) in edge_lines {
+                                line { x1: "{x1}", y1: "{y1}", x2: "{x2}", y2: "{y2}", stroke: "#718CA0", stroke_width: "2", marker_end: "url(#arrow)" }
+                            }
                         }
                         for module in modules.iter() { {module_card(module, positions.get(&module.id), editor, selected.as_deref(), flagged.contains(&module.id))} }
                     }
@@ -511,6 +527,7 @@ fn module_card(
     flagged: bool,
 ) -> Element {
     let position = position.copied().unwrap_or(Position { x: 0, y: 0 });
+    let (left, top) = screen_origin(&position);
     let module_id = module.id.clone();
     let is_selected = selected == Some(module.id.as_str());
     let class = match (is_selected, flagged) {
@@ -521,8 +538,8 @@ fn module_card(
     };
     let style = format!(
         "left:{}px;top:{}px;border-top-color:{}",
-        node_x(&position),
-        node_y(&position),
+        left,
+        top,
         kind_color(&module.kind)
     );
     let title = operation_label(module);
@@ -582,26 +599,6 @@ fn Field(label: &'static str, value: String) -> Element {
     rsx! { div { class: "field", span { class: "field-label", "{label}" }, div { class: "field-value", "{value}" } } }
 }
 
-fn fallback_positions(ids: &[String]) -> BTreeMap<String, Position> {
-    ids.iter()
-        .enumerate()
-        .map(|(i, id)| {
-            (
-                id.clone(),
-                Position {
-                    x: (i % 4) as i64 * 220,
-                    y: (i / 4) as i64 * 120,
-                },
-            )
-        })
-        .collect()
-}
-fn node_x(p: &Position) -> i64 {
-    28 + p.x * 3 / 4
-}
-fn node_y(p: &Position) -> i64 {
-    52 + p.y * 3 / 5
-}
 /// Label operasi dari dokumen. Bila dokumen tidak punya `operation`, pakai `kind`.
 fn operation_label(m: &ModuleView) -> String {
     if m.operation.is_empty() {
@@ -684,22 +681,6 @@ mod tests {
         assert_eq!(kind_color("action"), "#7BA7FF");
         assert_eq!(kind_color("approval"), "#F7C879");
         assert_eq!(kind_color("tidak_dikenal"), "#9EB0C1");
-    }
-
-    #[test]
-    fn fallback_positions_menyebarkan_modul_dalam_grid() {
-        let positions =
-            fallback_positions(&["a".into(), "b".into(), "c".into(), "d".into(), "e".into()]);
-        assert_eq!(positions.len(), 5);
-        assert_eq!(positions.get("a"), Some(&Position { x: 0, y: 0 }));
-        assert_eq!(positions.get("e"), Some(&Position { x: 0, y: 120 }));
-    }
-
-    #[test]
-    fn node_coordinates_mentranslasikan_posisi() {
-        let posisi = Position { x: 100, y: 200 };
-        assert_eq!(node_x(&posisi), 28 + 100 * 3 / 4);
-        assert_eq!(node_y(&posisi), 52 + 200 * 3 / 5);
     }
 
     #[test]
