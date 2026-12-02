@@ -39,7 +39,7 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn normalize(root: &Path, raw: &str) -> Result<String, Error> {
+pub(crate) fn normalize(root: &Path, raw: &str) -> Result<String, Error> {
     let path = Path::new(raw);
     if path.as_os_str().is_empty()
         || path.is_absolute()
