@@ -43,6 +43,13 @@ use definitions::*;
 use dispatch::dispatch;
 use output::*;
 
+/// The engine's subcommand tree (`memory index`, `memory schedule`, ...), for checks of its help
+/// text from other crates. The parse path itself stays in [`run_args`].
+#[must_use]
+pub fn help_command() -> clap::Command {
+    <Command as clap::Subcommand>::augment_subcommands(clap::Command::new("memory"))
+}
+
 /// Runs `memory token`. A token is printed to stdout once; every other message goes to stderr.
 fn run_token(sub: TokenSubcommand, watch_dir: &std::path::Path) -> Result<()> {
     use crate::memory::mcp::tokens;

@@ -19,7 +19,11 @@ fn about(path: &[&str]) -> String {
 fn gap_ux_cli_001_each_scheduler_says_what_it_schedules() {
     let automation = about(&["automation"]);
     let chat = about(&["chat-schedule"]);
-    let memory = about(&["memory", "schedule"]);
+    // `memory` forwards its arguments to the memory engine, whose tree holds `schedule`.
+    let memory = crate::memory::cli::help_command()
+        .find_subcommand("schedule")
+        .and_then(|cmd| cmd.get_about().map(ToString::to_string))
+        .unwrap_or_default();
     assert!(automation.contains("agent prompt"), "{automation}");
     assert!(chat.contains("/goal"), "{chat}");
     assert!(memory.contains("maintenance"), "{memory}");

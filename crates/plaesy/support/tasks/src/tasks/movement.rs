@@ -320,7 +320,23 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
     } else {
         reason
     };
-    let doing_dir = tasks_dir.join("doing");
+    let doing_dir = tasks_dir.join(Status::Doing.as_str());
+    let task_dir = doing_dir.join(task);
+    if !fs::symlink_metadata(&task_dir).is_ok_and(|metadata| metadata.is_dir()) {
+        // Name the status the task is in, as `move_task` does, rather than a missing folder error.
+        return Err(match find_task(tasks_dir, task) {
+            Some((actual, _)) => TasksError::WrongStatus {
+                task: task.to_owned(),
+                actual,
+                verb: "block".to_owned(),
+                needed: Status::Doing,
+            },
+            None => TasksError::NotFoundIn {
+                status: Status::Doing,
+                task: task.to_owned(),
+            },
+        });
+    }
     let doing_metadata = fs::symlink_metadata(&doing_dir)
         .map_err(|error| TasksError::io(format!("reading {}", doing_dir.display()), error))?;
     if !doing_metadata.is_dir() {
@@ -332,7 +348,6 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
             ),
         ));
     }
-    let task_dir = doing_dir.join(task);
     let task_dir_metadata = fs::symlink_metadata(&task_dir)
         .map_err(|error| TasksError::io(format!("reading {}", task_dir.display()), error))?;
     if !task_dir_metadata.is_dir() {
