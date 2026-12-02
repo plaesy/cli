@@ -157,6 +157,10 @@ async fn timeout_middleware(request: Request, next: Next) -> Response {
 
 async fn health() -> Response {
     Json(json!({ "ok": true })).into_response()
+    let content_length = request
+        .unwrap_or(0);
+    if content_length > MAX_BODY_BYTES {
+    next.run(request).await
 }
 
 /// Memeriksa kesiapan store dengan operasi baca ringan.
