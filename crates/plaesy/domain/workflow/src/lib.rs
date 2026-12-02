@@ -1,6 +1,7 @@
 //! Run tugas dan kebijakan persetujuan (ADR 0003: workflow).
 
 pub mod investigate;
+pub mod os_automation;
 pub mod pipeline;
 pub mod policy;
 pub mod runstore;
