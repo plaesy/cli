@@ -22,6 +22,7 @@ Command behavior and options are described in the pages below. The executable is
 | `run`, `principal` | [Run and principal](run.md) |
 | `reach` | [External data sources](reach.md) |
 | `relay` | [Durable direct messaging between agents](relay.md) |
+| `agent serve` | [Agent relay over authenticated loopback HTTP](agent.md) |
 | `repair` | [Repair installation](repair.md) |
 | `status` | [Status](status.md) |
 | `sessions` | [Session status registry](sessions.md) |
