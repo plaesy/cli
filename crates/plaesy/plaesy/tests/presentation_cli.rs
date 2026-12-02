@@ -21,7 +21,11 @@ fn export_then_render_and_import_keep_the_deck() {
         .arg(&pptx)
         .output()
         .expect("run presentation export");
-    assert!(export.status.success(), "{}", String::from_utf8_lossy(&export.stderr));
+    assert!(
+        export.status.success(),
+        "{}",
+        String::from_utf8_lossy(&export.stderr)
+    );
     let stderr = String::from_utf8_lossy(&export.stderr);
     assert!(
         stderr.contains("tidak didukung: slide 1: chart (grafik tidak didukung)"),
@@ -33,7 +37,11 @@ fn export_then_render_and_import_keep_the_deck() {
         .arg(&pptx)
         .output()
         .expect("run presentation render");
-    assert!(render.status.success(), "{}", String::from_utf8_lossy(&render.stderr));
+    assert!(
+        render.status.success(),
+        "{}",
+        String::from_utf8_lossy(&render.stderr)
+    );
     assert_eq!(
         String::from_utf8_lossy(&render.stdout),
         "# Tema: Biru\n\n## Slide 1: Halo\nLayout: Judul\n- satu\nCatatan: catatan\n"
@@ -46,7 +54,11 @@ fn export_then_render_and_import_keep_the_deck() {
         .arg(&imported)
         .output()
         .expect("run presentation import");
-    assert!(import.status.success(), "{}", String::from_utf8_lossy(&import.stderr));
+    assert!(
+        import.status.success(),
+        "{}",
+        String::from_utf8_lossy(&import.stderr)
+    );
     let text = fs::read_to_string(&imported).expect("read imported deck");
     let value: serde_json::Value = serde_json::from_str(&text).expect("imported deck is JSON");
     assert_eq!(value["slides"][0]["title"], "Halo");

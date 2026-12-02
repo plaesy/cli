@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn parses_quoted_commas_escaped_quotes_and_embedded_newlines() {
-    let rows = parse("id,title\np1,\"Rapat, sprint\"\np2,\"Kata \"\"kunci\"\"\nbaris dua\"\n").expect("parse");
+    let rows = parse("id,title\np1,\"Rapat, sprint\"\np2,\"Kata \"\"kunci\"\"\nbaris dua\"\n")
+        .expect("parse");
     assert_eq!(
         rows,
         vec![

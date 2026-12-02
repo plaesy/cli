@@ -15,7 +15,11 @@ impl Env {
     }
 
     fn store(&self) -> String {
-        self.dir.path().join("portfolio.json").to_string_lossy().into_owned()
+        self.dir
+            .path()
+            .join("portfolio.json")
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// Menjalankan `plaesy portfolio` dengan peran dan berkas penyimpanan sementara.
@@ -47,15 +51,31 @@ fn project_plan_report_and_roles_work_end_to_end() {
     env.ok(
         "member",
         &[
-            "package-add", "p1", "--project", "web", "--title", "Desain",
-            "--start", "2026-01-01", "--due", "2026-01-05",
+            "package-add",
+            "p1",
+            "--project",
+            "web",
+            "--title",
+            "Desain",
+            "--start",
+            "2026-01-01",
+            "--due",
+            "2026-01-05",
         ],
     );
     env.ok(
         "member",
         &[
-            "package-add", "p2", "--project", "web", "--title", "Rilis",
-            "--due", "2026-01-20", "--depends-on", "p1",
+            "package-add",
+            "p2",
+            "--project",
+            "web",
+            "--title",
+            "Rilis",
+            "--due",
+            "2026-01-20",
+            "--depends-on",
+            "p1",
         ],
     );
 
@@ -72,11 +92,23 @@ fn project_plan_report_and_roles_work_end_to_end() {
     env.ok("member", &["package-status", "p1", "done"]);
     env.ok(
         "member",
-        &["time-log", "p1", "--minutes", "90", "--author", "ani", "--date", "2026-01-03"],
+        &[
+            "time-log",
+            "p1",
+            "--minutes",
+            "90",
+            "--author",
+            "ani",
+            "--date",
+            "2026-01-03",
+        ],
     );
 
     let schedule = env.ok("member", &["schedule", "web"]);
-    assert!(schedule.contains("p2\t2026-01-06\t2026-01-06"), "{schedule}");
+    assert!(
+        schedule.contains("p2\t2026-01-06\t2026-01-06"),
+        "{schedule}"
+    );
 
     let report = env.ok("viewer", &["report", "web", "--as-of", "2026-01-10"]);
     assert!(report.contains("done: 1"), "{report}");
@@ -105,7 +137,10 @@ fn csv_import_reports_conflicts_and_export_round_trips() {
     assert!(second.contains("konflik: 1"), "{second}");
 
     let exported = env.ok("viewer", &["export", "ops"]);
-    assert!(exported.contains("t1,Rapat,todo,,2026-02-01,"), "{exported}");
+    assert!(
+        exported.contains("t1,Rapat,todo,,2026-02-01,"),
+        "{exported}"
+    );
 }
 
 #[test]
@@ -114,7 +149,16 @@ fn bad_input_is_refused_with_a_reason() {
     env.ok("manager", &["project-add", "web", "--name", "Web"]);
     let bad_date = env.run(
         "member",
-        &["package-add", "p1", "--project", "web", "--title", "X", "--due", "2026-02-30"],
+        &[
+            "package-add",
+            "p1",
+            "--project",
+            "web",
+            "--title",
+            "X",
+            "--due",
+            "2026-02-30",
+        ],
     );
     assert!(!bad_date.status.success());
     assert!(String::from_utf8_lossy(&bad_date.stderr).contains("tanggal tidak valid"));

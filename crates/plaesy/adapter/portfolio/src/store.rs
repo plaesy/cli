@@ -56,9 +56,10 @@ pub fn save(path: &Path, portfolio: &Portfolio) -> Result<(), StoreError> {
         }
     }
     let text = encode(portfolio)?;
-    let name = path
-        .file_name()
-        .map_or_else(|| "portfolio.json".to_owned(), |n| n.to_string_lossy().into_owned());
+    let name = path.file_name().map_or_else(
+        || "portfolio.json".to_owned(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let temporary = path.with_file_name(format!("{name}.tmp"));
     fs::write(&temporary, text)?;
     fs::rename(&temporary, path)?;

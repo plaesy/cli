@@ -102,7 +102,10 @@ pub fn import_csv(
 ) -> Result<ImportReport, ImportError> {
     let grid = csv::parse(text)?;
     let header = grid.first().ok_or(ImportError::MissingColumn("id"))?;
-    let names: Vec<String> = header.iter().map(|h| h.trim().to_ascii_lowercase()).collect();
+    let names: Vec<String> = header
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
     let column = |name: &'static str| names.iter().position(|n| n == name);
     let id = column("id").ok_or(ImportError::MissingColumn("id"))?;
     let title = column("title").ok_or(ImportError::MissingColumn("title"))?;

@@ -26,7 +26,12 @@ fn require_reports_the_denied_role_and_action() {
 
 #[test]
 fn allowed_transitions_are_exactly_the_documented_ones() {
-    let all = [Status::Todo, Status::InProgress, Status::Done, Status::Cancelled];
+    let all = [
+        Status::Todo,
+        Status::InProgress,
+        Status::Done,
+        Status::Cancelled,
+    ];
     let allowed = [
         (Status::Todo, Status::InProgress),
         (Status::Todo, Status::Cancelled),
@@ -46,7 +51,12 @@ fn allowed_transitions_are_exactly_the_documented_ones() {
 
 #[test]
 fn labels_round_trip_and_unknown_names_are_none() {
-    for status in [Status::Todo, Status::InProgress, Status::Done, Status::Cancelled] {
+    for status in [
+        Status::Todo,
+        Status::InProgress,
+        Status::Done,
+        Status::Cancelled,
+    ] {
         assert_eq!(Status::parse(status.label()), Some(status));
     }
     assert_eq!(Status::parse("selesai"), None);
