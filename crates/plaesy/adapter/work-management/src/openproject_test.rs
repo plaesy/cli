@@ -30,13 +30,19 @@ fn list_maps_status_id_from_href_and_reads_assignee() {
     assert_eq!(items[1].assignee, None);
     assert_eq!(items[1].plaesy_status, None);
     let seen = http.seen.borrow();
-    assert_eq!(seen[0].url, "https://example.invalid/api/v3/projects/42/work_packages?pageSize=100");
+    assert_eq!(
+        seen[0].url,
+        "https://example.invalid/api/v3/projects/42/work_packages?pageSize=100"
+    );
     drop(seen);
     let expected = format!(
         "Basic {}",
         base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "apikey:key-op")
     );
-    assert_eq!(http.header(0, "Authorization").as_deref(), Some(expected.as_str()));
+    assert_eq!(
+        http.header(0, "Authorization").as_deref(),
+        Some(expected.as_str())
+    );
 }
 
 #[test]
@@ -52,7 +58,10 @@ fn push_status_sends_lock_version_and_status_link() {
     let seen = http.seen.borrow();
     assert_eq!(seen[0].method, Method::Get);
     assert_eq!(seen[1].method, Method::Patch);
-    assert_eq!(seen[1].url, "https://example.invalid/api/v3/work_packages/501");
+    assert_eq!(
+        seen[1].url,
+        "https://example.invalid/api/v3/work_packages/501"
+    );
     let body: serde_json::Value =
         serde_json::from_str(seen[1].body.as_deref().unwrap_or("")).expect("body JSON");
     assert_eq!(body["lockVersion"], 3);
@@ -64,7 +73,10 @@ fn push_status_reports_conflict_without_retry() {
     let config = sample(Provider::OpenProject);
     let http = FakeHttp::with_replies(&[
         (200, r#"{"id":501,"lockVersion":4}"#),
-        (409, r#"{"errorIdentifier":"urn:openproject-org:api:v3:errors:UpdateConflict"}"#),
+        (
+            409,
+            r#"{"errorIdentifier":"urn:openproject-org:api:v3:errors:UpdateConflict"}"#,
+        ),
     ]);
     let adapter = WorkAdapter::new(&config, &http, "tok").expect("adapter aktif");
 

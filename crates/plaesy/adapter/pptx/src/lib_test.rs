@@ -138,7 +138,11 @@ fn unsupported_parts_are_reported_not_dropped() {
         .collect();
     assert_eq!(
         kinds,
-        vec![("picture", Some(1)), ("chart", Some(1)), ("animation", Some(1))]
+        vec![
+            ("picture", Some(1)),
+            ("chart", Some(1)),
+            ("animation", Some(1))
+        ]
     );
 }
 
@@ -155,10 +159,7 @@ fn highly_compressible_part_is_rejected_as_ratio_bomb() {
 #[test]
 fn archive_over_size_limit_is_rejected_before_parsing() {
     let bytes = vec![0u8; MAX_ARCHIVE_BYTES + 1];
-    assert!(matches!(
-        read_pptx(&bytes),
-        Err(PptxError::TooLarge { .. })
-    ));
+    assert!(matches!(read_pptx(&bytes), Err(PptxError::TooLarge { .. })));
 }
 
 #[test]

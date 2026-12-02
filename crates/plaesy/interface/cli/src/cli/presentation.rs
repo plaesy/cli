@@ -95,9 +95,6 @@ fn report_losses(deck: &Deck) {
         let place = loss
             .slide
             .map_or_else(|| "deck".to_owned(), |n| format!("slide {n}"));
-        eprintln!(
-            "tidak didukung: {place}: {} ({})",
-            loss.kind, loss.detail
-        );
+        eprintln!("tidak didukung: {place}: {} ({})", loss.kind, loss.detail);
     }
 }

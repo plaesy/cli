@@ -12,9 +12,7 @@ use clap::Subcommand;
 use plaesy_adapter_portfolio::{
     export_csv, export_json, import_csv, import_json, load, save, ImportReport,
 };
-use plaesy_domain_portfolio::{
-    project_report, schedule, Role, Status, TimeEntry, WorkPackage,
-};
+use plaesy_domain_portfolio::{project_report, schedule, Role, Status, TimeEntry, WorkPackage};
 
 use super::CliResult;
 
@@ -62,10 +60,7 @@ enum Action {
         depends_on: Vec<String>,
     },
     /// Ubah status paket kerja: todo, in-progress, done, atau cancelled
-    PackageStatus {
-        id: String,
-        status: String,
-    },
+    PackageStatus { id: String, status: String },
     /// Catat waktu pada paket kerja
     TimeLog {
         package: String,
@@ -82,9 +77,7 @@ enum Action {
         id: Option<String>,
     },
     /// Hitung jadwal paket kerja proyek dari dependensi
-    Schedule {
-        project: String,
-    },
+    Schedule { project: String },
     /// Rekap proyek: status, lewat tempo, dan waktu
     Report {
         project: String,
@@ -93,10 +86,7 @@ enum Action {
         as_of: Option<String>,
     },
     /// Impor paket kerja dari berkas .csv atau .json
-    Import {
-        project: String,
-        file: PathBuf,
-    },
+    Import { project: String, file: PathBuf },
     /// Ekspor paket kerja proyek ke stdout atau --out
     Export {
         project: String,
@@ -115,7 +105,10 @@ enum Action {
 /// Peran tidak dikenal, galat penyimpanan, atau aturan portfolio yang dilanggar.
 pub fn run(args: &Args) -> CliResult {
     let role = Role::parse(&args.role).ok_or_else(|| {
-        format!("peran tidak dikenal: {} (viewer, member, atau manager)", args.role)
+        format!(
+            "peran tidak dikenal: {} (viewer, member, atau manager)",
+            args.role
+        )
     })?;
     match &args.action {
         Action::ProjectAdd { id, name } => {
@@ -269,10 +262,16 @@ fn print_import_report(report: &ImportReport) {
         println!("  + {id}");
     }
     for issue in &report.conflicts {
-        eprintln!("konflik baris {} ({}): {}", issue.row, issue.id, issue.detail);
+        eprintln!(
+            "konflik baris {} ({}): {}",
+            issue.row, issue.id, issue.detail
+        );
     }
     for issue in &report.rejected {
-        eprintln!("ditolak baris {} ({}): {}", issue.row, issue.id, issue.detail);
+        eprintln!(
+            "ditolak baris {} ({}): {}",
+            issue.row, issue.id, issue.detail
+        );
     }
     if !report.ignored_fields.is_empty() {
         eprintln!(

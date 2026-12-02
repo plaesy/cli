@@ -22,7 +22,10 @@ fn csv_import_adds_rows_and_reports_extra_columns() {
     assert!(report.rejected.is_empty());
     assert!(report.conflicts.is_empty());
     assert_eq!(report.ignored_fields, vec!["priority".to_owned()]);
-    assert_eq!(portfolio.package("p2").map(|p| p.title.as_str()), Some("Bangun, rilis"));
+    assert_eq!(
+        portfolio.package("p2").map(|p| p.title.as_str()),
+        Some("Bangun, rilis")
+    );
     assert_eq!(
         portfolio.package("p2").map(|p| p.depends_on.clone()),
         Some(vec!["p1".to_owned()])

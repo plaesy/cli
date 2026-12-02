@@ -92,11 +92,7 @@ impl Portfolio {
     ///
     /// Peran tidak cukup, proyek tidak ada, ID duplikat, dependensi tidak valid,
     /// atau tanggal mulai setelah jatuh tempo.
-    pub fn add_package(
-        &mut self,
-        role: Role,
-        package: WorkPackage,
-    ) -> Result<(), PortfolioError> {
+    pub fn add_package(&mut self, role: Role, package: WorkPackage) -> Result<(), PortfolioError> {
         role.require(Action::Edit)?;
         check_id(&package.id)?;
         if self.project(&package.project).is_none() {

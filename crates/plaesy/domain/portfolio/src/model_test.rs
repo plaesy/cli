@@ -129,7 +129,10 @@ fn status_changes_follow_the_transition_rules() {
     portfolio
         .set_status(Role::Member, "p1", Status::Done)
         .expect("in-progress to done");
-    assert_eq!(portfolio.package("p1").map(|p| p.status), Some(Status::Done));
+    assert_eq!(
+        portfolio.package("p1").map(|p| p.status),
+        Some(Status::Done)
+    );
     assert_eq!(
         portfolio.set_status(Role::Member, "tidak-ada", Status::Todo),
         Err(PortfolioError::UnknownPackage("tidak-ada".to_owned()))

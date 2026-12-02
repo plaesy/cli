@@ -56,7 +56,8 @@ pub fn project_report(
     let mut minutes_by_package: BTreeMap<String, u64> = BTreeMap::new();
     for entry in &portfolio.entries {
         if packages.iter().any(|p| p.id == entry.package) {
-            *minutes_by_package.entry(entry.package.clone()).or_insert(0) += u64::from(entry.minutes);
+            *minutes_by_package.entry(entry.package.clone()).or_insert(0) +=
+                u64::from(entry.minutes);
         }
     }
     let minutes_logged = minutes_by_package.values().sum();

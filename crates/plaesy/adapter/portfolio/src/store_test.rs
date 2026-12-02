@@ -1,5 +1,5 @@
 use super::*;
-use plaesy_domain_portfolio::{Role, WorkPackage, Status};
+use plaesy_domain_portfolio::{Role, Status, WorkPackage};
 
 fn sample() -> Portfolio {
     let mut portfolio = Portfolio::default();
@@ -28,7 +28,11 @@ fn save_then_load_returns_the_same_portfolio() {
     let dir = tempfile::TempDir::new().expect("temp dir");
     let path = dir.path().join("nested").join("portfolio.json");
     save(&path, &sample()).expect("save");
-    assert!(!dir.path().join("nested").join("portfolio.json.tmp").exists());
+    assert!(!dir
+        .path()
+        .join("nested")
+        .join("portfolio.json.tmp")
+        .exists());
     assert_eq!(load(&path).expect("load"), sample());
 }
 
@@ -44,7 +48,10 @@ fn other_schema_versions_are_refused() {
     let text = r#"{"schema": 2, "projects": [], "packages": [], "entries": []}"#;
     assert!(matches!(
         decode(text),
-        Err(StoreError::Schema { found: 2, expected: 1 })
+        Err(StoreError::Schema {
+            found: 2,
+            expected: 1
+        })
     ));
 }
 

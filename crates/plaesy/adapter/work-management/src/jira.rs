@@ -17,7 +17,10 @@ pub(crate) fn list(adapter: &WorkAdapter<'_>) -> Result<Vec<WorkItem>, WorkError
     .to_string();
     let text = adapter.request(Method::Post, SEARCH_PATH, Some(body))?;
     let value = parse_json(&text)?;
-    if value.get("nextPageToken").is_some_and(|token| !token.is_null()) {
+    if value
+        .get("nextPageToken")
+        .is_some_and(|token| !token.is_null())
+    {
         return Err(WorkError::Parse(
             "hasil JQL lebih dari 100 issue; persempit JQL atau tunggu dukungan halaman".to_owned(),
         ));
@@ -26,7 +29,10 @@ pub(crate) fn list(adapter: &WorkAdapter<'_>) -> Result<Vec<WorkItem>, WorkError
         .get("issues")
         .and_then(Value::as_array)
         .ok_or_else(|| WorkError::Parse("field `issues` tidak ada".to_owned()))?;
-    issues.iter().map(|issue| parse_issue(adapter, issue)).collect()
+    issues
+        .iter()
+        .map(|issue| parse_issue(adapter, issue))
+        .collect()
 }
 
 /// Memindahkan issue ke status `status_name` lewat transisi yang `to.name`-nya cocok.
