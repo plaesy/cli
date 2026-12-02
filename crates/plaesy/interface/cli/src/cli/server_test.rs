@@ -195,3 +195,66 @@ async fn serve_answers_health_and_stops_on_shutdown() {
     stop.send(()).expect("shutdown signal");
     server.await.expect("join").expect("serve returns cleanly");
 }
+
+/// Mengirim satu permintaan mentah ke `app` dan mengembalikan baris status serta header-nya.
+async fn raw_request(app: axum::Router, request: &str) -> String {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut stream = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connect");
+    stream.write_all(request.as_bytes()).await.expect("write");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.expect("read");
+    server.abort();
+    response
+}
+
+#[tokio::test]
+async fn realtime_routes_are_not_mounted_without_oidc_settings() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    let app = build_app(store, None, &[], None);
+    let response = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+}
+
+#[tokio::test]
+async fn realtime_handshake_and_rest_reject_requests_without_token() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    // Verifier tanpa kunci: token apa pun ditolak, jadi uji ini hanya membuktikan penolakan tanpa token.
+    let source: KeySource = Arc::new(|| Ok(r#"{"keys":[]}"#.to_owned()));
+    let verifier = Arc::new(
+        Verifier::with_source(
+            "https://auth.example.test/realms/plaesy",
+            "plaesy-api",
+            source,
+        )
+        .expect("verifier"),
+    );
+    let handshake = "GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: https://app.example.test\r\n\r\n";
+    let response = raw_request(
+        build_app(store.clone(), None, &[], Some(verifier.clone())),
+        handshake,
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains("www-authenticate: bearer"),
+        "{response}"
+    );
+
+    let rest = "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+}

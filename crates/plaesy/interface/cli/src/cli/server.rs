@@ -15,12 +15,14 @@ use std::sync::Mutex;
 use plaesy_adapter_sqlite::SqliteStore;
 use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
+use plaesy_interface_http::api::{api_router, ApiState, TaskSource, TaskSummary};
 use plaesy_interface_http::auth::{KeySource, Verifier};
 use plaesy_interface_http::bff::{
     authorization_code_form, basic_auth_value, load_settings, parse_discovery,
     parse_token_response, BffConfig, BffSetup, BffState, SignInSettings, TokenEndpoint, TokenSet,
 };
 use plaesy_interface_http::tenancy::{tenancy_router, SharedTenancy, TenancyApp, TenancyStorage};
+use plaesy_interface_http::ws::{ws_router, WsApp};
 use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
@@ -214,16 +216,21 @@ pub fn run(args: &Args) -> CliResult {
     if !config.bind.ip().is_loopback() && tls_paths().is_none() {
         return Err("bind non-loopback butuh TLS: set PLAESY_TLS_CERT dan PLAESY_TLS_KEY".into());
     }
-    // The synchronous PostgreSQL client starts its own runtime, so it must connect before the
-    // async runtime is entered.
-    let tenancy = open_tenancy()?;
+    // The JWKS fetch and the synchronous PostgreSQL client start their own runtime, so they must
+    // run before the async runtime is entered.
+    let verifier = open_verifier()?;
+    let tenancy = open_tenancy(verifier.clone())?;
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(run_until_shutdown(config, tenancy))
+    runtime.block_on(run_until_shutdown(config, tenancy, verifier))
 }
 
-async fn run_until_shutdown(config: ServerConfig, tenancy: Option<TenancyApp>) -> CliResult {
+async fn run_until_shutdown(
+    config: ServerConfig,
+    tenancy: Option<TenancyApp>,
+    verifier: Option<Arc<Verifier>>,
+) -> CliResult {
     let store = open_store(&config.db)?;
-    let app = build_app(store, tenancy, &config.cors_origins);
+    let app = build_app(store, tenancy, &config.cors_origins, verifier);
     match tls_paths() {
         Some((cert, key)) => {
             let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
@@ -259,15 +266,59 @@ fn tls_paths() -> Option<(PathBuf, PathBuf)> {
     Some((PathBuf::from(cert), PathBuf::from(key)))
 }
 
-/// Menggabungkan router dokumen dengan router tenancy bila ada.
+/// Menggabungkan router dokumen dengan router tenancy bila ada, lalu router realtime (WebSocket dan
+/// REST `/v1`) bila verifier token tersedia. Router realtime ditambahkan setelah layer dokumen, sehingga
+/// timeout dan batas body HTTP tidak berlaku untuk koneksi WebSocket.
 fn build_app(
     store: SharedStore,
     tenancy: Option<TenancyApp>,
     cors_origins: &[String],
+    verifier: Option<Arc<Verifier>>,
 ) -> axum::Router {
-    match tenancy {
+    let app = match tenancy {
         Some(state) => router_with_cors(store, cors_origins).merge(tenancy_router(state)),
         None => router_with_cors(store, cors_origins),
+    };
+    match verifier {
+        Some(verifier) => app.merge(realtime_routes(verifier, cors_origins)),
+        None => {
+            log_event(
+                "warn",
+                "realtime dan API /v1 dinonaktifkan: atur PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE",
+                None,
+            );
+            app
+        }
+    }
+}
+
+/// Router WebSocket `/v1/ws` dan REST `/v1`. Keduanya memakai verifier dan daftar origin yang sama.
+fn realtime_routes(verifier: Arc<Verifier>, cors_origins: &[String]) -> axum::Router {
+    let ws = WsApp::new(verifier, cors_origins.to_vec());
+    let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
+    ws_router(ws).merge(api_router(api, cors_origins))
+}
+
+/// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
+struct VaultTasks;
+
+impl TaskSource for VaultTasks {
+    fn list(&self) -> Result<Vec<TaskSummary>, String> {
+        let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+        let location =
+            plaesy_tasks::tasks::location::locate(&cwd).map_err(|error| error.to_string())?;
+        let tasks = plaesy_tasks::tasks::list_all_tasks(&location.tasks_dir)
+            .map_err(|error| error.to_string())?;
+        Ok(tasks
+            .into_iter()
+            .map(|task| TaskSummary {
+                spec: task.spec,
+                status: task.status.as_str().to_owned(),
+                name: task.name,
+                title: task.title,
+                phase: task.phase,
+            })
+            .collect())
     }
 }
 
@@ -327,35 +378,56 @@ pub async fn serve_with_tenancy_and_cors(
     cors_origins: &[String],
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    let app = build_app(store, tenancy, cors_origins);
+    let verifier = tenancy.as_ref().map(|state| Arc::clone(&state.verifier));
+    let app = build_app(store, tenancy, cors_origins, verifier);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
 }
 
-/// Opens the PostgreSQL tenancy store when `PLAESY_TENANCY_DB` is set. Without it, the tenancy
-/// routes are not mounted. The URL is never printed.
+/// Opens the token verifier when `PLAESY_OIDC_ISSUER` and `PLAESY_OIDC_AUDIENCE` are both set. It
+/// is shared by the tenancy routes, the WebSocket endpoint, and the REST `/v1` routes. Without them,
+/// those routes are not mounted (fail closed). The keys are fetched once here, before the runtime.
 ///
 /// # Errors
 ///
-/// Connection or migration errors from PostgreSQL.
-pub fn open_tenancy() -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> {
+/// Discovery or JWKS errors, or a JWKS document that cannot be read.
+pub fn open_verifier() -> Result<Option<Arc<Verifier>>, Box<dyn std::error::Error>> {
+    let (Ok(issuer), Ok(audience)) = (
+        std::env::var("PLAESY_OIDC_ISSUER"),
+        std::env::var("PLAESY_OIDC_AUDIENCE"),
+    ) else {
+        return Ok(None);
+    };
+    let source_issuer = issuer.clone();
+    let source: KeySource = Arc::new(move || fetch_jwks(&source_issuer).map_err(|e| e.to_string()));
+    Ok(Some(Arc::new(Verifier::with_source(
+        issuer, audience, source,
+    )?)))
+}
+
+/// Opens the PostgreSQL tenancy store when `PLAESY_TENANCY_DB` is set. Without it, the tenancy
+/// routes are not mounted. The URL is never printed. The tenancy routes use `verifier`, which
+/// comes from [`open_verifier`].
+///
+/// # Errors
+///
+/// Missing OIDC settings, or connection or migration errors from PostgreSQL.
+pub fn open_tenancy(
+    verifier: Option<Arc<Verifier>>,
+) -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> {
     let Ok(url) = std::env::var("PLAESY_TENANCY_DB") else {
         return Ok(None);
     };
-    let issuer = std::env::var("PLAESY_OIDC_ISSUER")
-        .map_err(|_| "PLAESY_OIDC_ISSUER wajib diisi bila PLAESY_TENANCY_DB dipakai")?;
-    let audience = std::env::var("PLAESY_OIDC_AUDIENCE")
-        .map_err(|_| "PLAESY_OIDC_AUDIENCE wajib diisi bila PLAESY_TENANCY_DB dipakai")?;
-    let source_issuer = issuer.clone();
-    let source: KeySource = Arc::new(move || fetch_jwks(&source_issuer).map_err(|e| e.to_string()));
-    let verifier = Verifier::with_source(issuer, audience, source)?;
+    let verifier = verifier.ok_or(
+        "PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE wajib diisi bila PLAESY_TENANCY_DB dipakai",
+    )?;
     let mut store = TenancyStore::connect(&url)?;
     store.migrate()?;
     let shared: SharedTenancy = Arc::new(Mutex::new(PgTenancy { store }));
     Ok(Some(TenancyApp {
         store: shared,
-        verifier: Arc::new(verifier),
+        verifier,
         bff: build_bff_setup(),
     }))
 }
