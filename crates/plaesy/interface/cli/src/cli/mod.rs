@@ -38,6 +38,7 @@ pub mod doctor;
 pub mod export;
 pub mod files;
 pub mod gateway;
+pub mod governance;
 pub mod harness;
 pub mod images;
 pub mod import_cmd;
@@ -77,6 +78,7 @@ pub mod trim;
 pub mod validate;
 pub mod voice;
 pub mod workspace;
+pub mod worktree;
 
 use clap::{Parser, Subcommand};
 
@@ -180,6 +182,10 @@ pub enum Command {
     Projects(projects::Args),
     /// Group registered projects into named workspaces
     Workspace(workspace::Args),
+    /// Isolated git worktree sessions for parallel coding: create, check changes, integrate, remove
+    Worktree(worktree::Args),
+    /// Assign tasks, admit runs under idempotency keys, record handoffs and review shapes
+    Governance(governance::Args),
     /// Report and inspect self-declared agent session state
     Sessions(sessions::Args),
     /// Manage the local Markdown memory index and notes
@@ -250,6 +256,8 @@ impl Command {
             Self::Principal(_) => "principal",
             Self::Security(_) => "security",
             Self::Workspace(_) => "workspace",
+            Self::Worktree(_) => "worktree",
+            Self::Governance(_) => "governance",
             Self::Onboard(_) => "onboard",
             Self::Export(_) => "export",
             Self::Voice(_) => "voice",
@@ -374,6 +382,8 @@ fn dispatch(command: Command) -> CliResult {
         Command::Projects(args) => projects::run(&args),
         Command::Approvals(args) => approvals::run(&args),
         Command::Workspace(args) => workspace::run(&args),
+        Command::Worktree(args) => worktree::run(&args),
+        Command::Governance(args) => governance::run(&args),
         Command::Sessions(args) => sessions::run(&args),
         Command::Memory(args) => memory::run(&args),
         Command::Onboard(args) => memory::run_onboard(&args),

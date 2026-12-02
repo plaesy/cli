@@ -11,6 +11,7 @@ members = [
     "crates/plaesy/adapter/pty",
     "crates/plaesy/adapter/relay",
     "crates/plaesy/adapter/runstore",
+    "crates/plaesy/adapter/worktree",
     "crates/plaesy/adapter/sqlite",
     "crates/plaesy/adapter/tenancy-postgres",
     "crates/plaesy/interface/http",

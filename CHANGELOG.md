@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
+### Added
+
+- `plaesy worktree` runs parallel coding sessions on git worktrees. `create`, `list`, `changes [--max-paths]`, `integrate`, `remove [--force]`, and `prune`. Integration applies a file only when the main checkout still matches the session's starting commit; otherwise the main file is kept and the session version goes to `.plaesy/workspace/recovery/<id>/`. See `docs/commands/worktree.md`.
+- `plaesy governance` records task assignment (an unknown assignee is `blocked`, never given to another worker), run admission under an idempotency key, structured handoffs, and the review shape (same card or downstream review task). See `docs/commands/governance.md`.
+
 ### Fixed
 
 - The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
