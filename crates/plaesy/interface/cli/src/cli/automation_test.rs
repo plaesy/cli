@@ -294,6 +294,67 @@ fn gap_bug_automation_003() {
     );
 }
 
+/// Every file in the store with its bytes, so a test can show that a command left no trace.
+fn store_snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, Vec<u8>)> = entries
+        .map(|entry| {
+            let path = entry.expect("store entry").path();
+            let name = path
+                .file_name()
+                .expect("file name")
+                .to_string_lossy()
+                .into_owned();
+            (name, fs::read(&path).expect("read store file"))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn gap_ftr_automation_002() {
+    // FTR-AUTOMATION-002: run-due --dry-run shows what a pass would queue and writes nothing.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "inbox-check");
+    let before = store_snapshot(&dir);
+
+    let preview = preview_due(&dir, at(10, 0)).expect("preview");
+    assert_eq!(preview.due, vec!["inbox-check".to_owned()]);
+    assert!(preview.failed.is_empty());
+    assert_eq!(
+        store_snapshot(&dir),
+        before,
+        "a dry run writes nothing and takes no lock"
+    );
+    assert!(history(&dir, "inbox-check").expect("history").is_empty());
+    assert!(run(&Args {
+        command: Action::RunDue {
+            dry_run: true,
+            path: temp.path().to_path_buf(),
+        },
+    })
+    .is_ok());
+    assert_eq!(
+        store_snapshot(&dir),
+        before,
+        "the dry-run command writes nothing"
+    );
+
+    // The real pass still queues the same automation afterwards.
+    assert_eq!(pass(&dir, at(10, 0)).queued.len(), 1);
+
+    let missing = store_dir(&temp.path().join("nowhere"));
+    assert_eq!(
+        preview_due(&missing, at(10, 0)).expect("preview"),
+        DuePreview::default()
+    );
+    assert!(!missing.exists(), "a dry run does not create the store");
+}
+
 #[test]
 fn an_empty_store_has_nothing_due() {
     let temp = tempfile::tempdir().expect("tempdir");

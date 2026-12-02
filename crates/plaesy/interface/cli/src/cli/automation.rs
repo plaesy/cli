@@ -94,6 +94,9 @@ pub enum Action {
     },
     /// Queue every enabled automation that is due now
     RunDue {
+        /// Show which automations would be queued, without queueing them or writing anything
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long, default_value = ".")]
         path: PathBuf,
     },
@@ -535,6 +538,43 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Pass, String> {
     Ok(Pass::Ran(report))
 }
 
+/// What a `run-due --dry-run` pass would queue. Nothing is written for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DuePreview {
+    /// Names of the enabled automations that are due, in name order.
+    pub due: Vec<String>,
+    /// Automations that could not be read or whose schedule cannot be evaluated.
+    pub failed: Vec<Failure>,
+}
+
+/// Preview which automations a pass at `now` would queue. It writes nothing, takes no lock,
+/// and does not create the store directory.
+///
+/// # Errors
+///
+/// - a message when the store directory exists but cannot be read
+pub fn preview_due(dir: &Path, now: DateTime<Utc>) -> Result<DuePreview, String> {
+    if !dir.is_dir() {
+        return Ok(DuePreview::default());
+    }
+    let (automations, broken) = load_each(dir)?;
+    let mut preview = DuePreview {
+        due: Vec::new(),
+        failed: broken,
+    };
+    for automation in automations {
+        if !automation.enabled {
+            continue;
+        }
+        match is_job_due(&automation, now) {
+            Ok(true) => preview.due.push(automation.name),
+            Ok(false) => {}
+            Err(error) => preview.failed.push((automation.name, error)),
+        }
+    }
+    Ok(preview)
+}
+
 fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
     use std::io::Write;
     let path = runs_for(dir, name);
@@ -570,6 +610,19 @@ fn format_age(age: StdDuration) -> String {
     } else {
         format!("{}h {}m", secs / 3600, (secs % 3600) / 60)
     }
+}
+
+/// The error a pass returns after listing the automations it could not queue.
+fn failures_error(failed: &[Failure]) -> String {
+    let lines: Vec<String> = failed
+        .iter()
+        .map(|(name, error)| format!("automation '{name}' not queued: {error}"))
+        .collect();
+    format!(
+        "{} automation(s) failed; the others were still processed:\n{}",
+        lines.len(),
+        lines.join("\n")
+    )
 }
 
 fn schedule_text(automation: &Automation) -> String {
@@ -632,7 +685,25 @@ pub fn run(args: &Args) -> CliResult {
                 );
             }
         }
-        Action::RunDue { path } => match run_due(&store_dir(path), Utc::now())? {
+        Action::RunDue {
+            path,
+            dry_run: true,
+        } => {
+            let preview = preview_due(&store_dir(path), Utc::now())?;
+            if preview.due.is_empty() && preview.failed.is_empty() {
+                println!("no automation is due");
+            }
+            for name in &preview.due {
+                println!("would queue {name} (dry run, nothing queued)");
+            }
+            if !preview.failed.is_empty() {
+                return Err(failures_error(&preview.failed).into());
+            }
+        }
+        Action::RunDue {
+            path,
+            dry_run: false,
+        } => match run_due(&store_dir(path), Utc::now())? {
             Pass::Busy(held) => println!("{}", skipped_message(&held)),
             Pass::Ran(report) => {
                 if report.queued.is_empty() && report.failed.is_empty() {
@@ -642,17 +713,7 @@ pub fn run(args: &Args) -> CliResult {
                     println!("queued {} at {}", name, run.at.to_rfc3339());
                 }
                 if !report.failed.is_empty() {
-                    let lines: Vec<String> = report
-                        .failed
-                        .iter()
-                        .map(|(name, error)| format!("automation '{name}' not queued: {error}"))
-                        .collect();
-                    return Err(format!(
-                        "{} automation(s) failed; the others were still processed:\n{}",
-                        lines.len(),
-                        lines.join("\n")
-                    )
-                    .into());
+                    return Err(failures_error(&report.failed).into());
                 }
             }
         },
