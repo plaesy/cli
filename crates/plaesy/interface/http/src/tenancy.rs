@@ -30,8 +30,9 @@ use crate::auth::Verifier;
 use crate::bff::bearer;
 
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, post, put},
     Json, Router,
@@ -76,6 +77,10 @@ pub trait TenancyStorage: Send {
 pub type SharedTenancy = Arc<Mutex<dyn TenancyStorage>>;
 
 /// Router tenancy. Gabungkan ke router utama dengan `Router::merge`.
+///
+/// Batas body sama dengan router dokumen (`router`): `Content-Length` dicek di muka, dan
+/// `DefaultBodyLimit` membatasi byte yang benar-benar dibaca (termasuk chunked). Layer ini
+/// dipasang di sini, bukan di `router`, karena `merge` tidak membawa layer milik router lain.
 pub fn tenancy_router(app: TenancyApp) -> Router {
     let api = Router::new()
         .route("/v1/tenancy/bootstrap", post(bootstrap))
@@ -120,7 +125,10 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
         .with_state(app.clone());
     // Proxy `/bff/api/*` memanggil router API ini di proses yang sama, dengan bearer dari sesi.
     let proxy = crate::bff::proxy_routes(app, api.clone());
+    // Batas body dari main berlaku untuk seluruh router tenancy, termasuk jalur proxy.
     api.merge(proxy)
+        .layer(DefaultBodyLimit::max(super::MAX_BODY_BYTES as usize))
+        .layer(middleware::from_fn(super::body_limit_middleware))
 }
 
 /// Menjalankan `f` atas tenancy yang dimuat tanpa menyimpan kembali. Dipakai untuk rute baca.

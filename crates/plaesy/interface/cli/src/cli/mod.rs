@@ -50,10 +50,13 @@ pub mod memory;
 pub mod notify;
 pub mod openapi_cmd;
 pub mod output;
+pub mod principal;
+pub mod project_authz;
 pub mod projects;
 pub mod reach;
 pub mod relay;
 pub mod remote;
+pub mod run;
 pub mod security;
 pub mod server;
 pub mod sessions;
@@ -165,6 +168,10 @@ pub enum Command {
     Relay(relay::Args),
     /// Read the audit trail of authorization decisions
     Audit(audit::Args),
+    /// Queue, start, and cancel runs, with authorization checked on each command
+    Run(run::Args),
+    /// Register principals in this project and set their roles
+    Principal(principal::Args),
     /// Scan local agent and harness configuration for security hazards
     Security(security::SecurityArgs),
     /// Manage local advisory claims on project files
@@ -239,6 +246,8 @@ impl Command {
             Self::Openapi(_) => "openapi",
             Self::Acp(_) => "acp",
             Self::Audit(_) => "audit",
+            Self::Run(_) => "run",
+            Self::Principal(_) => "principal",
             Self::Security(_) => "security",
             Self::Workspace(_) => "workspace",
             Self::Onboard(_) => "onboard",
@@ -339,6 +348,8 @@ fn dispatch(command: Command) -> CliResult {
         Command::Images(args) => images::run(&args),
         Command::Relay(args) => relay::run(&args),
         Command::Audit(args) => audit::run(&args),
+        Command::Run(args) => run::run(&args),
+        Command::Principal(args) => principal::run(&args),
         Command::Security(args) => security::run(&args),
         Command::Files(args) => files::run(&args),
         Command::Projects(args) => projects::run(&args),
