@@ -1,0 +1,15 @@
+{
+  "ir": "flow-ir/1",
+  "id": "flw_while_tanpa_batas",
+  "version": 1,
+  "name": "while-tanpa-batas",
+  "inputs": {},
+  "outputs": {},
+  "scope": [],
+  "modules": [
+    { "id": "m1", "kind": "while", "condition": "m1.result.pending == true", "modules": ["m2"] },
+    { "id": "m2", "kind": "pass", "inputs": {}, "outputs": {} }
+  ],
+  "failure_handler": null,
+  "early_return": null
+}
