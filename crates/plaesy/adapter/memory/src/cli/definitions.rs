@@ -211,6 +211,12 @@ pub(super) enum Command {
     },
     /// Show index statistics.
     Stats,
+    /// List vault files that are not in the index yet (new, changed, deleted). Read-only.
+    Pending {
+        /// Emit JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Watch a directory and keep the index current until Ctrl-C.
     Watch { dir: Option<PathBuf> },
     /// Print the effective configuration.
