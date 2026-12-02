@@ -69,11 +69,12 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Deck, PptxError> {
         };
 
         let (slide, losses) = slide_content(parsed, layout, notes);
-        deck.lost.extend(losses.into_iter().map(|(kind, detail)| Loss {
-            slide: Some(number),
-            kind: kind.to_owned(),
-            detail,
-        }));
+        deck.lost
+            .extend(losses.into_iter().map(|(kind, detail)| Loss {
+                slide: Some(number),
+                kind: kind.to_owned(),
+                detail,
+            }));
         deck.slides.push(slide);
     }
 
@@ -100,7 +101,12 @@ fn slide_content(
     let losses = parsed
         .losses
         .iter()
-        .map(|kind| (*kind, format!("elemen {kind} tidak didukung dan tidak dibaca")))
+        .map(|kind| {
+            (
+                *kind,
+                format!("elemen {kind} tidak didukung dan tidak dibaca"),
+            )
+        })
         .collect();
     (
         Slide {

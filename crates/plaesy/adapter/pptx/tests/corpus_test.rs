@@ -8,7 +8,10 @@ fn check(deck_json: &str, expected_outline: &str) {
     let deck: Deck = serde_json::from_str(deck_json).expect("decode corpus deck");
     let bytes = write_pptx(&deck).expect("write corpus deck");
     let back = read_pptx(&bytes).expect("read written corpus deck");
-    assert!(back.lost.is_empty(), "paket tulis tidak boleh punya bagian hilang");
+    assert!(
+        back.lost.is_empty(),
+        "paket tulis tidak boleh punya bagian hilang"
+    );
     assert_eq!(render_outline(&back), expected_outline);
 }
 

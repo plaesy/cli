@@ -6686,6 +6686,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "plaesy-domain-portfolio",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-adapter-pptx"
 version = "0.0.1"
 dependencies = [
@@ -6768,6 +6780,19 @@ version = "0.0.1"
 dependencies = [
  "plaesy-domain-identity",
  "postgres",
+]
+
+[[package]]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "plaesy-adapter-http-client",
+ "plaesy-domain-identity",
+ "plaesy-service",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -6882,6 +6907,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-domain-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-domain-presentation"
 version = "0.0.1"
 dependencies = [
@@ -6929,6 +6964,7 @@ dependencies = [
  "plaesy-adapter-memory",
  "plaesy-adapter-model-ollama",
  "plaesy-adapter-model-openai-tools",
+ "plaesy-adapter-portfolio",
  "plaesy-adapter-pptx",
  "plaesy-adapter-relay",
  "plaesy-adapter-runstore",
@@ -6939,6 +6975,7 @@ dependencies = [
  "plaesy-designlint",
  "plaesy-domain-api",
  "plaesy-domain-identity",
+ "plaesy-domain-portfolio",
  "plaesy-domain-presentation",
  "plaesy-domain-workflow",
  "plaesy-interface-acp",
@@ -6970,6 +7007,7 @@ dependencies = [
  "gloo-timers",
  "js-sys",
  "keyring",
+ "plaesy-adapter-codegen-rust",
  "playwright-rs",
  "serde_json",
  "tokio",

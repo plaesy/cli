@@ -57,6 +57,18 @@ pub fn list_flows(client: &dyn ApiClient, ids: &[String]) -> FlowListing {
     listing
 }
 
+/// Membuat kode Rust dari dokumen flow lewat adapter codegen. Modul yang tidak didukung tercatat
+/// sebagai kehilangan di laporan, tidak dibuang diam-diam.
+///
+/// # Errors
+///
+/// Galat bila dokumen melanggar aturan semantik flow-ir.
+pub fn generate_rust(
+    doc: &serde_json::Value,
+) -> Result<plaesy_adapter_codegen_rust::Generated, String> {
+    plaesy_adapter_codegen_rust::generate(doc).map_err(|error| error.to_string())
+}
+
 /// Mengirim request simpan lewat klien yang diberikan.
 ///
 /// # Errors

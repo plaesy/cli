@@ -20,7 +20,8 @@ pub const DEFAULT_THEME: &str = "Plaesy";
 const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
 const REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const EMPTY_TREE: &str = r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"#;
+const EMPTY_TREE: &str =
+    r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"#;
 const CLR_MAP: &str = r#"<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>"#;
 
 /// Menulis deck menjadi bytes `.pptx`.
@@ -46,7 +47,10 @@ pub fn write_pptx(deck: &Deck) -> Result<Vec<u8>, PptxError> {
         presentation_rels(deck),
     ));
 
-    parts.push(("ppt/slideMasters/slideMaster1.xml".into(), master_xml(&layouts)));
+    parts.push((
+        "ppt/slideMasters/slideMaster1.xml".into(),
+        master_xml(&layouts),
+    ));
     let master_targets: Vec<(String, String, String)> = layouts
         .iter()
         .enumerate()
@@ -80,7 +84,10 @@ pub fn write_pptx(deck: &Deck) -> Result<Vec<u8>, PptxError> {
     }
     parts.push(("ppt/theme/theme1.xml".into(), theme_xml(theme)));
     parts.push(("ppt/theme/theme2.xml".into(), theme_xml(theme)));
-    parts.push(("ppt/notesMasters/notesMaster1.xml".into(), notes_master_xml()));
+    parts.push((
+        "ppt/notesMasters/notesMaster1.xml".into(),
+        notes_master_xml(),
+    ));
     parts.push((
         "ppt/notesMasters/_rels/notesMaster1.xml.rels".into(),
         relationships(&[("rId1", "theme", "../theme/theme2.xml")]),
@@ -99,7 +106,10 @@ pub fn write_pptx(deck: &Deck) -> Result<Vec<u8>, PptxError> {
             format!("../slideLayouts/slideLayout{}.xml", layout_index + 1),
         )];
         if let Some(notes) = slide.notes.as_deref() {
-            parts.push((format!("ppt/notesSlides/notesSlide{number}.xml"), notes_xml(notes)));
+            parts.push((
+                format!("ppt/notesSlides/notesSlide{number}.xml"),
+                notes_xml(notes),
+            ));
             parts.push((
                 format!("ppt/notesSlides/_rels/notesSlide{number}.xml.rels"),
                 relationships(&[
@@ -170,7 +180,9 @@ fn content_types(deck: &Deck) -> String {
     }
     let mut body = String::new();
     body.push_str(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#);
-    body.push_str(r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#);
+    body.push_str(
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
+    );
     body.push_str(r#"<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#);
     body.push_str(r#"<Default Extension="xml" ContentType="application/xml"/>"#);
     for (part, kind) in overrides.drain(..) {
@@ -222,8 +234,16 @@ fn relationships_owned(items: &[(String, String, String)]) -> String {
 
 fn presentation_rels(deck: &Deck) -> String {
     let mut items = vec![
-        ("rId1".to_owned(), "slideMaster".to_owned(), "slideMasters/slideMaster1.xml".to_owned()),
-        ("rId2".to_owned(), "notesMaster".to_owned(), "notesMasters/notesMaster1.xml".to_owned()),
+        (
+            "rId1".to_owned(),
+            "slideMaster".to_owned(),
+            "slideMasters/slideMaster1.xml".to_owned(),
+        ),
+        (
+            "rId2".to_owned(),
+            "notesMaster".to_owned(),
+            "notesMasters/notesMaster1.xml".to_owned(),
+        ),
     ];
     for index in 0..deck.slides.len() {
         items.push((
@@ -293,7 +313,9 @@ fn theme_xml(name: &str) -> String {
     ];
     let mut clr = String::new();
     for (slot, value) in colors {
-        clr.push_str(&format!(r#"<a:{slot}><a:srgbClr val="{value}"/></a:{slot}>"#));
+        clr.push_str(&format!(
+            r#"<a:{slot}><a:srgbClr val="{value}"/></a:{slot}>"#
+        ));
     }
     let fill = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#;
     let font = r#"<a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/>"#;
@@ -307,7 +329,12 @@ fn slide_xml(slide: &Slide) -> String {
     let mut shapes = String::new();
     let mut next_id = 2;
     if let Some(title) = &slide.title {
-        shapes.push_str(&text_shape(next_id, "Judul", Some("title"), &[title.as_str()]));
+        shapes.push_str(&text_shape(
+            next_id,
+            "Judul",
+            Some("title"),
+            &[title.as_str()],
+        ));
         next_id += 1;
     }
     if !slide.body.is_empty() {
