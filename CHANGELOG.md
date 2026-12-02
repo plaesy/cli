@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web admin page names the missing setting in its status area when `PLAESY_ADMIN_API_BASE_URL` was not set at build time. Before, the only sign was disabled buttons.
 - The web admin page no longer tells the reader to sign in before the organization list. The not-loaded message says the list loads once an admin session is configured, since the page offers no sign-in step.
 - The web admin page shows the server's reason when a request is refused. A non-success response keeps the `error` text from its body, so the message reads `HTTP status: 400: <reason>` instead of only the status code.
 - The web flow editor's Connect form drops the source it had for the previous module when another module is selected, and refuses a source that is an output of the target module itself (`m1.invoice.id` for `m1`), reporting it instead of storing a self loop.

@@ -6,7 +6,7 @@ use crate::adapter::http::web::{
     tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
     OrgSummary,
 };
-use crate::features::admin::ORGS_NOT_LOADED;
+use crate::features::admin::{api_missing_notice, ORGS_NOT_LOADED};
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -322,6 +322,9 @@ fn AdminApp() -> Element {
                             OidcSetup::Valid(_) => "The settings are well formed, but this web client has no OIDC authorization callback, PKCE exchange, or session/logout endpoint yet. No login action is shown, and the page stays read-only until that integration exists.".to_owned(),
                         } }
                     }
+                }
+                if let Some(notice) = api_missing_notice(api.is_some()) {
+                    p { class: "status-note", role: "alert", {notice} }
                 }
                 section { class: "grid", "aria-label": "Admin capabilities and API status",
                     article { class: "card",
