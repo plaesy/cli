@@ -10,7 +10,11 @@
 //! Rute:
 //! - `POST /v1/tenancy/bootstrap` super admin pertama (sekali)
 //! - `POST /v1/tenancy/super-admins` super admin baru
+//! - `GET /v1/tenancy/orgs` daftar tenant yang boleh dilihat pemanggil (hanya baca)
 //! - `POST /v1/tenancy/orgs` buat tenant
+//! - `GET /v1/tenancy/orgs/{org}/members` anggota tenant yang boleh dilihat (hanya baca)
+//! - `GET /v1/tenancy/orgs/{org}/workspaces` workspace tenant yang boleh dilihat (hanya baca)
+//! - `GET /v1/tenancy/workspaces/{ws}/projects` proyek workspace yang boleh dilihat (hanya baca)
 //! - `POST /v1/tenancy/orgs/{org}/members` tambah anggota tenant
 //! - `PUT /v1/tenancy/orgs/{org}/features/{feature}` status fitur
 //! - `POST /v1/tenancy/workspaces` buat workspace
@@ -23,12 +27,14 @@
 use std::sync::{Arc, Mutex};
 
 use crate::auth::Verifier;
+use crate::bff::bearer;
 
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
+    middleware,
     response::{IntoResponse, Response},
-    routing::{post, put},
+    routing::{get, post, put},
     Json, Router,
 };
 use plaesy_domain_identity::identity::ProjectId;
@@ -45,6 +51,9 @@ pub struct TenancyApp {
     pub store: SharedTenancy,
     /// Verifikasi access token.
     pub verifier: Arc<Verifier>,
+    /// Sign-in BFF (rute `/auth/*`). `None` berarti sign-in belum dikonfigurasi dan rute itu
+    /// menjawab `503`. BFF tidak mengubah cara API mengenali pemanggil: API hanya menerima bearer.
+    pub bff: Option<Arc<crate::bff::BffState>>,
 }
 
 /// Penyimpanan tenancy yang disuntikkan dari luar (misalnya adapter PostgreSQL).
@@ -68,12 +77,27 @@ pub trait TenancyStorage: Send {
 pub type SharedTenancy = Arc<Mutex<dyn TenancyStorage>>;
 
 /// Router tenancy. Gabungkan ke router utama dengan `Router::merge`.
+///
+/// Batas body sama dengan router dokumen (`router`): `Content-Length` dicek di muka, dan
+/// `DefaultBodyLimit` membatasi byte yang benar-benar dibaca (termasuk chunked). Layer ini
+/// dipasang di sini, bukan di `router`, karena `merge` tidak membawa layer milik router lain.
 pub fn tenancy_router(app: TenancyApp) -> Router {
     Router::new()
         .route("/v1/tenancy/bootstrap", post(bootstrap))
         .route("/v1/tenancy/super-admins", post(add_super_admin))
-        .route("/v1/tenancy/orgs", post(create_org))
-        .route("/v1/tenancy/orgs/{org}/members", post(add_org_member))
+        .route("/v1/tenancy/orgs", get(list_orgs).post(create_org))
+        .route(
+            "/v1/tenancy/orgs/{org}/members",
+            get(list_org_members).post(add_org_member),
+        )
+        .route(
+            "/v1/tenancy/orgs/{org}/workspaces",
+            get(list_org_workspaces),
+        )
+        .route(
+            "/v1/tenancy/workspaces/{ws}/projects",
+            get(list_workspace_projects),
+        )
         .route(
             "/v1/tenancy/orgs/{org}/features/{feature}",
             put(set_feature),
@@ -90,7 +114,49 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
             put(set_project_role),
         )
         .route("/v1/tenancy/authorize", post(authorize))
+        // CSRF guard hanya untuk rute BFF. Rute API tidak memakai cookie, sehingga cookie di sana
+        // ditolak `401` oleh `actor`, bukan diperiksa CSRF-nya.
+        .merge(
+            crate::bff::routes().layer(axum::middleware::from_fn_with_state(
+                app.clone(),
+                crate::bff::csrf_guard,
+            )),
+        )
         .with_state(app)
+        .layer(DefaultBodyLimit::max(super::MAX_BODY_BYTES as usize))
+        .layer(middleware::from_fn(super::body_limit_middleware))
+}
+
+/// Menjalankan `f` atas tenancy yang dimuat tanpa menyimpan kembali. Dipakai untuk rute baca.
+/// Galat domain dipetakan seperti rute tulis; hasil sukses dikirim dengan `200`.
+async fn read<F>(store: SharedTenancy, f: F) -> Response
+where
+    F: FnOnce(&Tenancy) -> Result<Value, Denial> + Send + 'static,
+{
+    let joined = tokio::task::spawn_blocking(move || -> Result<Response, String> {
+        let mut storage = store
+            .lock()
+            .map_err(|_| "penyimpanan terkunci".to_owned())?;
+        let tenancy = storage.load()?;
+        Ok(match f(&tenancy) {
+            Ok(body) => (StatusCode::OK, Json(body)).into_response(),
+            Err(denial) => denial_response(&denial),
+        })
+    })
+    .await;
+    match joined {
+        Ok(Ok(response)) => response,
+        Ok(Err(message)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": message })),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "tugas pemblokir ditutup" })),
+        )
+            .into_response(),
+    }
 }
 
 /// Menjalankan `f` atas tenancy yang dimuat, lalu menyimpan hasilnya. Audit dicatat walaupun
@@ -160,15 +226,14 @@ fn denial_response(denial: &Denial) -> Response {
     (status, Json(json!({ "error": denial.as_str() }))).into_response()
 }
 
-/// Membaca identitas dari `Authorization: Bearer <token>`. Token yang hilang atau tidak valid
-/// ditolak dengan `401` dan header `WWW-Authenticate`.
-fn actor(verifier: &Verifier, headers: &HeaderMap) -> Result<UserId, Box<Response>> {
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or("");
-    match verifier.verify(token) {
+/// Membaca identitas pemanggil dari `Authorization: Bearer <token>` saja. Cookie sesi tidak
+/// pernah diterima di rute API; permintaan tanpa bearer yang valid ditolak dengan `401` dan
+/// `WWW-Authenticate`.
+fn actor(app: &TenancyApp, headers: &HeaderMap) -> Result<UserId, Box<Response>> {
+    let Some(token) = bearer(headers) else {
+        return Err(Box::new(unauthorized()));
+    };
+    match app.verifier.verify(token) {
         Ok(sub) => Ok(UserId::new(sub)),
         Err(_) => Err(Box::new(unauthorized())),
     }
@@ -240,7 +305,7 @@ fn created(body: Value) -> (StatusCode, Value) {
 }
 
 async fn bootstrap(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -257,7 +322,7 @@ async fn add_super_admin(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -281,7 +346,7 @@ async fn create_org(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -306,7 +371,7 @@ async fn add_org_member(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -335,7 +400,7 @@ async fn set_feature(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -353,12 +418,115 @@ async fn set_feature(
     .await
 }
 
+/// Daftar tenant yang boleh dilihat pemanggil: super admin melihat semua, pengguna lain hanya
+/// tenant tempat ia menjadi anggota. Hanya membaca: penyimpanan tidak ditulis, dan pengguna
+/// tidak didaftarkan. Pemanggil tanpa akses mendapat daftar kosong, bukan galat. Tidak ada daftar
+/// anggota dalam respons. Fitur yang nonaktif tidak disimpan, jadi tidak muncul di `features`.
+async fn list_orgs(State(app): State<TenancyApp>, headers: HeaderMap) -> Response {
+    let actor = match actor(&app, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        Ok(Value::Array(
+            tenancy
+                .orgs_visible_to(&actor)
+                .into_iter()
+                .map(|view| {
+                    let features: serde_json::Map<String, Value> = view
+                        .features
+                        .iter()
+                        .map(|(feature, status)| {
+                            (feature.as_str().to_owned(), json!(status.as_str()))
+                        })
+                        .collect();
+                    json!({
+                        "id": view.id.as_str(),
+                        "your_role": view.your_role.map(OrgRole::as_str),
+                        "features": features,
+                    })
+                })
+                .collect(),
+        ))
+    })
+    .await
+}
+
+/// Anggota tenant yang boleh dilihat pemanggil: semua anggota tenant dan super admin melihat
+/// daftar lengkap (keputusan pemilik, dapat dicabut); pihak lain mendapat `404`.
+async fn list_org_members(
+    State(app): State<TenancyApp>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let members = tenancy.org_members_visible_to(&actor, &OrgId::new(&org))?;
+        Ok(Value::Array(
+            members
+                .into_iter()
+                .map(|(user, role)| json!({"user": user.as_str(), "role": role.as_str()}))
+                .collect(),
+        ))
+    })
+    .await
+}
+
+/// Workspace dalam tenant yang boleh dilihat pemanggil (anggota tenant atau super admin).
+async fn list_org_workspaces(
+    State(app): State<TenancyApp>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let org_id = OrgId::new(&org);
+        let workspaces = tenancy.org_workspaces_visible_to(&actor, &org_id)?;
+        Ok(Value::Array(
+            workspaces
+                .into_iter()
+                .map(|ws| json!({"id": ws.as_str(), "org": org_id.as_str()}))
+                .collect(),
+        ))
+    })
+    .await
+}
+
+/// Proyek dalam workspace yang boleh dilihat pemanggil. Tenant diambil dari workspace tersimpan.
+async fn list_workspace_projects(
+    State(app): State<TenancyApp>,
+    Path(ws): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match actor(&app, &headers) {
+        Ok(v) => v,
+        Err(response) => return *response,
+    };
+    read(app.store.clone(), move |tenancy| {
+        let ws_id = WorkspaceId::new(&ws);
+        let projects = tenancy.workspace_projects_visible_to(&actor, &ws_id)?;
+        Ok(Value::Array(
+            projects
+                .into_iter()
+                .map(|project| json!({"id": project.as_str(), "workspace": ws_id.as_str()}))
+                .collect(),
+        ))
+    })
+    .await
+}
+
 async fn create_workspace(
     State(app): State<TenancyApp>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -379,7 +547,7 @@ async fn define_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -400,7 +568,7 @@ async fn assign_ws_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -425,7 +593,7 @@ async fn create_project(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -446,7 +614,7 @@ async fn set_project_role(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };
@@ -473,7 +641,7 @@ async fn authorize(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let actor = match actor(&app.verifier, &headers) {
+    let actor = match actor(&app, &headers) {
         Ok(v) => v,
         Err(response) => return *response,
     };

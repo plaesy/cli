@@ -21,6 +21,26 @@ fn make_interval(dir: &Path, name: &str) -> Automation {
     create(dir, spec, at(10, 0)).expect("create interval automation")
 }
 
+/// Run a pass that must get the lock, and return its report.
+fn pass(dir: &Path, now: DateTime<Utc>) -> PassReport {
+    match run_due(dir, now).expect("pass") {
+        Pass::Ran(report) => report,
+        Pass::Busy(held) => panic!("lock unexpectedly held at {}", held.path.display()),
+    }
+}
+
+/// Write a lock file whose modified time is `age` in the past.
+fn age_lock(dir: &Path, age: StdDuration) {
+    let path = dir.join(LOCK_FILE);
+    fs::write(&path, "").expect("write lock");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("open lock");
+    file.set_modified(SystemTime::now() - age)
+        .expect("age the lock");
+}
+
 #[test]
 fn create_writes_an_enabled_definition_and_refuses_a_duplicate() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -82,18 +102,16 @@ fn an_interval_is_queued_once_per_period() {
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
 
-    let first = run_due(&dir, at(10, 0)).expect("pass").expect("lock free");
-    assert_eq!(first.len(), 1, "a never-run automation is due at once");
-    assert!(run_due(&dir, at(10, 0))
-        .expect("pass")
-        .expect("lock free")
-        .is_empty());
-    assert!(run_due(&dir, at(10, 29))
-        .expect("pass")
-        .expect("lock free")
-        .is_empty());
-    let later = run_due(&dir, at(10, 30)).expect("pass").expect("lock free");
-    assert_eq!(later.len(), 1);
+    let first = pass(&dir, at(10, 0));
+    assert_eq!(
+        first.queued.len(),
+        1,
+        "a never-run automation is due at once"
+    );
+    assert!(pass(&dir, at(10, 0)).queued.is_empty());
+    assert!(pass(&dir, at(10, 29)).queued.is_empty());
+    let later = pass(&dir, at(10, 30));
+    assert_eq!(later.queued.len(), 1);
 }
 
 #[test]
@@ -103,14 +121,58 @@ fn a_failed_history_append_restores_the_due_schedule() {
     make_interval(&dir, "inbox-check");
     fs::create_dir(runs_for(&dir, "inbox-check")).expect("block history file");
 
-    assert!(run_due(&dir, at(10, 0)).is_err());
+    let failed = pass(&dir, at(10, 0));
+    assert!(failed.queued.is_empty());
+    assert_eq!(failed.failed.len(), 1, "the append failure is reported");
+    assert_eq!(failed.failed[0].0, "inbox-check");
     assert_eq!(load(&dir, "inbox-check").expect("load").last_run, None);
 
     fs::remove_dir(runs_for(&dir, "inbox-check")).expect("remove history blocker");
-    let retried = run_due(&dir, at(10, 0))
-        .expect("retry pass")
-        .expect("lock free");
-    assert_eq!(retried.len(), 1, "the failed run remains due");
+    let retried = pass(&dir, at(10, 0));
+    assert_eq!(retried.queued.len(), 1, "the failed run remains due");
+}
+
+#[test]
+fn a_broken_automation_does_not_stop_the_others() {
+    // Regression for BUG-AUTOMATION-001: one bad cron used to abort the whole pass.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "good");
+    let broken = Automation {
+        name: "broken".into(),
+        prompt: "x".into(),
+        agent: "a".into(),
+        role: "r".into(),
+        cron: Some("not a cron".into()),
+        every: None,
+        enabled: true,
+        created_at: at(10, 0),
+        last_run: None,
+    };
+    save(&dir, &broken).expect("write broken definition");
+
+    let report = pass(&dir, at(10, 0));
+    assert_eq!(report.queued.len(), 1);
+    assert_eq!(report.queued[0].0, "good");
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "broken");
+    assert!(
+        !dir.join(LOCK_FILE).exists(),
+        "the lock is released after a pass with failures"
+    );
+}
+
+#[test]
+fn an_unparseable_definition_is_reported_by_name() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    make_interval(&dir, "good");
+    fs::write(dir.join("corrupt.json"), "{not json").expect("write corrupt file");
+
+    let report = pass(&dir, at(10, 0));
+    assert_eq!(report.queued.len(), 1);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "corrupt");
 }
 
 #[test]
@@ -127,21 +189,9 @@ fn a_cron_job_is_queued_only_at_its_occurrence() {
     };
     create(&dir, spec, at(10, 0)).expect("create cron automation");
 
-    assert_eq!(
-        run_due(&dir, at(10, 0)).expect("pass").expect("lock").len(),
-        1
-    );
-    assert!(run_due(&dir, at(10, 7))
-        .expect("pass")
-        .expect("lock")
-        .is_empty());
-    assert_eq!(
-        run_due(&dir, at(10, 15))
-            .expect("pass")
-            .expect("lock")
-            .len(),
-        1
-    );
+    assert_eq!(pass(&dir, at(10, 0)).queued.len(), 1);
+    assert!(pass(&dir, at(10, 7)).queued.is_empty());
+    assert_eq!(pass(&dir, at(10, 15)).queued.len(), 1);
 }
 
 #[test]
@@ -150,15 +200,9 @@ fn a_paused_automation_is_not_queued_until_resumed() {
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
     set_enabled(&dir, "inbox-check", false).expect("pause");
-    assert!(run_due(&dir, at(10, 0))
-        .expect("pass")
-        .expect("lock")
-        .is_empty());
+    assert!(pass(&dir, at(10, 0)).queued.is_empty());
     set_enabled(&dir, "inbox-check", true).expect("resume");
-    assert_eq!(
-        run_due(&dir, at(10, 0)).expect("pass").expect("lock").len(),
-        1
-    );
+    assert_eq!(pass(&dir, at(10, 0)).queued.len(), 1);
 }
 
 #[test]
@@ -166,8 +210,8 @@ fn queued_runs_are_recorded_and_removal_deletes_them() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
-    run_due(&dir, at(10, 0)).expect("pass").expect("lock");
-    run_due(&dir, at(10, 30)).expect("pass").expect("lock");
+    pass(&dir, at(10, 0));
+    pass(&dir, at(10, 30));
 
     let runs = history(&dir, "inbox-check").expect("history");
     assert_eq!(runs.len(), 2);
@@ -182,20 +226,43 @@ fn queued_runs_are_recorded_and_removal_deletes_them() {
 }
 
 #[test]
-fn a_held_lock_makes_the_pass_skip_without_queuing() {
+fn a_fresh_lock_skips_the_pass_and_is_named_by_path() {
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
     make_interval(&dir, "inbox-check");
     fs::write(dir.join(LOCK_FILE), "").expect("write lock");
-    assert!(run_due(&dir, at(10, 0)).expect("pass").is_none());
+    match run_due(&dir, at(10, 0)).expect("pass") {
+        Pass::Busy(held) => {
+            assert_eq!(held.path, dir.join(LOCK_FILE));
+            assert!(held.age.is_some(), "a readable lock reports its age");
+        }
+        Pass::Ran(_) => panic!("a fresh lock must make the pass skip"),
+    }
     assert_eq!(history(&dir, "inbox-check").expect("history").len(), 0);
+    assert!(
+        dir.join(LOCK_FILE).exists(),
+        "a live lock is never removed by another pass"
+    );
 }
 
 #[test]
-fn a_missing_store_has_nothing_due() {
+fn an_expired_lock_is_reclaimed_so_the_pass_runs() {
+    // A lock past LOCK_MAX_AGE is treated as left by a killed process and is reclaimed.
     let temp = tempfile::tempdir().expect("tempdir");
     let dir = store_dir(temp.path());
-    assert_eq!(run_due(&dir, at(10, 0)).expect("pass"), Some(Vec::new()));
+    make_interval(&dir, "inbox-check");
+    age_lock(&dir, LOCK_MAX_AGE + StdDuration::from_secs(60));
+
+    let report = pass(&dir, at(10, 0));
+    assert_eq!(report.queued.len(), 1);
+    assert!(!dir.join(LOCK_FILE).exists(), "the pass releases its lock");
+}
+
+#[test]
+fn an_empty_store_has_nothing_due() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dir = store_dir(temp.path());
+    assert_eq!(pass(&dir, at(10, 0)), PassReport::default());
     assert!(list(&dir).expect("list").is_empty());
 }
 
@@ -205,11 +272,36 @@ fn list_sorts_by_name_and_ignores_lock_and_history_files() {
     let dir = store_dir(temp.path());
     make_interval(&dir, "zeta");
     make_interval(&dir, "alpha");
-    run_due(&dir, at(10, 0)).expect("pass").expect("lock");
+    pass(&dir, at(10, 0));
     let names: Vec<String> = list(&dir)
         .expect("list")
         .into_iter()
         .map(|a| a.name)
         .collect();
     assert_eq!(names, vec!["alpha".to_owned(), "zeta".to_owned()]);
+}
+
+#[test]
+fn the_skipped_message_gives_the_lock_age_and_how_to_clear_it() {
+    // Regression for UX-AUTOMATION-001: "skipped" alone left the user with no way forward.
+    let path = PathBuf::from("store").join(LOCK_FILE);
+    let held = LockHeld {
+        path: path.clone(),
+        age: Some(StdDuration::from_secs(125)),
+    };
+    let message = skipped_message(&held);
+    assert!(message.contains(&path.display().to_string()), "{message}");
+    assert!(message.contains("held for 2m 5s"), "{message}");
+    assert!(message.contains("delete that file"), "{message}");
+    assert!(message.contains("24 hours"), "{message}");
+
+    let unknown = skipped_message(&LockHeld { path, age: None });
+    assert!(unknown.contains("age unknown"), "{unknown}");
+}
+
+#[test]
+fn format_age_picks_a_readable_unit() {
+    assert_eq!(format_age(StdDuration::from_secs(42)), "42s");
+    assert_eq!(format_age(StdDuration::from_secs(125)), "2m 5s");
+    assert_eq!(format_age(StdDuration::from_secs(90_000)), "25h 0m");
 }

@@ -37,6 +37,10 @@ name = "web"
 required-features = ["web"]
 
 [[example]]
+name = "admin"
+required-features = ["web"]
+
+[[example]]
 name = "desktop"
 required-features = ["desktop"]
 

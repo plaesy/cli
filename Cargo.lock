@@ -6710,6 +6710,7 @@ dependencies = [
 name = "plaesy-adapter-runstore"
 version = "0.0.1"
 dependencies = [
+ "plaesy-domain-identity",
  "plaesy-domain-workflow",
  "sha2 0.10.9",
  "tempfile",
@@ -6958,8 +6959,10 @@ dependencies = [
  "plaesy-domain-api",
  "plaesy-domain-identity",
  "plaesy-service",
+ "ring",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tower",

@@ -57,7 +57,6 @@ Without `--no-baseline`, the run passes while the total stays at or below the re
 ```sh
 plaesy validate markdown docs/commands skills/using-plaesy --no-baseline
 plaesy validate links ~/vault --json
-plaesy validate contracts
 plaesy validate deck.pptx
 plaesy validate xlsx budget.xlsx Summary Data
 ```

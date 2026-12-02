@@ -1,8 +1,156 @@
 use super::web::{
-    decode_or_fallback, decode_validation_report, ensure_success_status, validation_request_url,
-    FetchError, ValidationOutcome, ValidationReport, ValidationSource,
+    decode_member_list, decode_or_fallback, decode_org_list, decode_validation_report,
+    ensure_success_status, tenancy_add_org_member_request, tenancy_assign_project_role_request,
+    tenancy_assign_workspace_role_request, tenancy_bootstrap_request, tenancy_create_org_request,
+    tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
+    tenancy_list_org_members_path, tenancy_list_org_workspaces_path, tenancy_list_orgs_path,
+    tenancy_list_workspace_projects_path, validation_request_url, FetchError, OrgMember,
+    OrgSummary, ValidationOutcome, ValidationReport, ValidationSource,
 };
 use serde_json::json;
+
+#[test]
+fn member_workspace_and_project_paths_encode_each_segment() {
+    assert_eq!(
+        tenancy_list_org_members_path("org/a"),
+        "/v1/tenancy/orgs/org%2Fa/members"
+    );
+    assert_eq!(
+        tenancy_list_org_workspaces_path("org-a"),
+        "/v1/tenancy/orgs/org-a/workspaces"
+    );
+    assert_eq!(
+        tenancy_list_workspace_projects_path("ws a"),
+        "/v1/tenancy/workspaces/ws%20a/projects"
+    );
+}
+
+#[test]
+fn member_list_decodes_users_and_roles_strictly() {
+    assert_eq!(
+        decode_member_list(&json!([
+            {"user": "alice", "role": "admin"},
+            {"user": "carol", "role": "member"}
+        ])),
+        Ok(vec![
+            OrgMember {
+                user: "alice".to_owned(),
+                role: "admin".to_owned(),
+            },
+            OrgMember {
+                user: "carol".to_owned(),
+                role: "member".to_owned(),
+            },
+        ])
+    );
+    for bad in [
+        json!({"user": "alice", "role": "admin"}),
+        json!([{"role": "admin"}]),
+        json!([{"user": "", "role": "admin"}]),
+        json!([{"user": "alice", "role": "owner"}]),
+        json!([{"user": "alice"}]),
+        json!([{"user": "alice", "role": "admin"}, {"user": 7, "role": "member"}]),
+    ] {
+        assert!(
+            matches!(decode_member_list(&bad), Err(FetchError::InvalidJson(_))),
+            "accepted malformed member list: {bad}"
+        );
+    }
+}
+
+#[test]
+fn org_list_uses_the_read_route() {
+    assert_eq!(tenancy_list_orgs_path(), "/v1/tenancy/orgs");
+}
+
+#[test]
+fn org_list_decodes_roles_and_feature_statuses_from_server_shape() {
+    let value = json!([
+        {"id": "org-a", "your_role": "admin", "features": {"tasks": "active", "reports": "maintenance"}},
+        {"id": "org-b", "your_role": null, "features": {}}
+    ]);
+    assert_eq!(
+        decode_org_list(&value),
+        Ok(vec![
+            OrgSummary {
+                id: "org-a".to_owned(),
+                your_role: Some("admin".to_owned()),
+                features: vec![
+                    ("reports".to_owned(), "maintenance".to_owned()),
+                    ("tasks".to_owned(), "active".to_owned()),
+                ],
+            },
+            OrgSummary {
+                id: "org-b".to_owned(),
+                your_role: None,
+                features: vec![],
+            },
+        ])
+    );
+    assert_eq!(decode_org_list(&json!([])), Ok(vec![]));
+}
+
+#[test]
+fn org_list_rejects_any_unexpected_shape_instead_of_partial_data() {
+    let bad = [
+        json!({"id": "org-a"}),
+        json!([{"your_role": "admin", "features": {}}]),
+        json!([{"id": "", "your_role": null, "features": {}}]),
+        json!([{"id": "org-a", "your_role": "owner", "features": {}}]),
+        json!([{"id": "org-a", "features": {}}]),
+        json!([{"id": "org-a", "your_role": null, "features": {"tasks": "disabled"}}]),
+        json!([{"id": "org-a", "your_role": null, "features": ["tasks"]}]),
+        json!([{"id": "org-a", "your_role": null, "features": {}}, {"id": 7, "your_role": null, "features": {}}]),
+    ];
+    for value in bad {
+        assert!(
+            matches!(decode_org_list(&value), Err(FetchError::InvalidJson(_))),
+            "accepted malformed org list: {value}"
+        );
+    }
+}
+
+#[test]
+fn tenancy_requests_use_real_authorized_mutation_routes() {
+    let bootstrap = tenancy_bootstrap_request();
+    assert_eq!(bootstrap.method, "POST");
+    assert_eq!(bootstrap.path, "/v1/tenancy/bootstrap");
+
+    let create_org = tenancy_create_org_request("org-a", "user-a");
+    assert_eq!(
+        create_org.body,
+        Some(json!({"id": "org-a", "admin": "user-a"}))
+    );
+
+    let add_member = tenancy_add_org_member_request("org-a", "user-b", "member");
+    assert_eq!(add_member.path, "/v1/tenancy/orgs/org-a/members");
+    let create_workspace = tenancy_create_workspace_request("ws-a", "org-a");
+    assert_eq!(create_workspace.method, "POST");
+    assert_eq!(create_workspace.path, "/v1/tenancy/workspaces");
+    assert_eq!(
+        create_workspace.body,
+        Some(json!({"id": "ws-a", "org": "org-a"}))
+    );
+    let create_project = tenancy_create_project_request("prj-a", "ws-a");
+    assert_eq!(create_project.method, "POST");
+    assert_eq!(create_project.path, "/v1/tenancy/projects");
+    assert_eq!(
+        create_project.body,
+        Some(json!({"id": "prj-a", "workspace": "ws-a"}))
+    );
+    assert_eq!(
+        tenancy_assign_workspace_role_request("ws/a", "u b", "editor").path,
+        "/v1/tenancy/workspaces/ws%2Fa/members/u%20b"
+    );
+    assert_eq!(
+        tenancy_define_role_request("ws-a", "editor", json!({"level":"edit"})).path,
+        "/v1/tenancy/workspaces/ws-a/roles/editor"
+    );
+    assert_eq!(
+        tenancy_assign_project_role_request("prj-a", "u-a", "editor").path,
+        "/v1/tenancy/projects/prj-a/members/u-a"
+    );
+}
 
 #[test]
 fn validation_http_status_accepts_success_and_rejects_server_errors() {

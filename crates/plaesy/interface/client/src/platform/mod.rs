@@ -7,3 +7,6 @@ pub mod desktop;
 pub mod mobile;
 #[cfg(feature = "web")]
 pub mod web;
+
+#[cfg(feature = "web")]
+pub mod web_admin;

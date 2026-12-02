@@ -6,10 +6,46 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- Run and audit logs recover after an interrupted write. An append that followed an incomplete final line no longer merges into it, so the next `recover` keeps every complete record. Task and run ids that contain `|` or a newline are refused before anything is written, instead of silently losing the run's history on recovery. A container user written as `00`, `+0`, `-0`, or `0x0` (and the same forms in the gid part) is refused like `0`, so the container cannot run as root. A native or container run that times out returns on time even when a child process it started still holds the output pipes open.
+- `web_fetch` in `plaesy chat --web` no longer follows HTTP redirects. A redirect reply is returned as `status=3xx` with an empty body, so a redirect cannot reach a host that the URL check never saw.
+- `plaesy gateway serve` prints control characters in relay messages (escape sequences, carriage returns, C1 controls) as visible `\u{..}` text instead of sending them to the terminal. Line breaks and tabs are kept.
 - `--plain` now removes the decorative glyphs from `plaesy tasks` output (board heading, summary, `[✓]` markers, which become `[ok]`). Previously the flag had no effect on these lines.
+- ACP permission replies are checked against the options that were offered. A `selected` reply with an `optionId` that was not offered (for example `reject` when only `allow` was offered) is now refused, so a command or file write no longer goes ahead on such a reply.
+- The tenancy routes (`/v1/tenancy/...`) apply the same 64 KiB request body limit as the document routes, with or without a `Content-Length` header. A larger body is refused with `413 Payload Too Large` before the request is authenticated. Previously these routes had no body limit.
+- The MCP server refuses a stdin line longer than 4 MiB (without counting the newline) with a `-32700` error and `id` null, discards the rest of that line, and keeps serving. Previously such a line was held in memory in full.
+- The ACP agent refuses an input line longer than 4 MiB (without counting the newline) with a JSON parse error, discards the rest of that line, and keeps serving. Previously such a line was held in memory in full.
+- The document HTTP server enforces its 64 KiB request body limit on requests without a `Content-Length` header, such as chunked uploads. A larger body is refused with `413 Payload Too Large`. Previously such a body could reach the framework default of 2 MiB.
+- `plaesy automation run-due` no longer waits forever on a `.run-due.lock` left by a killed process. A skipped pass names the lock file, and a lock older than 24 hours is removed by the next pass. If that lock cannot be removed, the command fails with its path and asks for it to be deleted by hand.
+- A skipped `plaesy automation run-due` pass now says how long the lock has been held and how to clear it: delete the lock file if no `run-due` is running. The message also says the lock expires by itself after 24 hours.
+- `plaesy automation run-due` no longer stops at the first broken automation. A cron that does not parse, or a definition file that cannot be read, is reported by name, and the other due automations are still queued. The command then exits with an error that lists each failed automation.
+- Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
+- `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
+- `plaesy chat --tui` no longer counts a line as still pending when a command such as `/compact` with an empty transcript skips the end of the turn loop.
+- A model chain (`fallback_models`) passes streaming and message calls to each model. Before, only `complete` was forwarded, so chat fell back to one flattened, non-streamed call per model.
+- `claude-cli` returns the answer text, not the raw `stream-json` lines, for `delegate`, the goal judge, tool turns, `/compact`, and `/advisor`. Before, those callers received the whole JSON stream as the reply.
+- `plaesy chat --tui` counts one turn mark per user line. A `/goal` run that continues automatically no longer closes the line early, so the status stays busy until the goal ends.
+- `plaesy memory serve` now reclaims a daemon lock left behind by a killed process. Before, it waited 30 seconds on that lock and then failed, so MCP clients timed out.
+- `plaesy mcp memory start|stop|status|uninstall` now fail with a clear message instead of a build error; the background memory service is not available in this build, so use `plaesy mcp memory serve` in the foreground.
+
+- `plaesy tasks complete` now prints that a manual completion has no checklist verification when the task has no checklist items.
+
+- Allow `memory curate` and scheduled curation to read the daemon-maintained index without attempting
+  a conflicting vault sync.
+- Detect additional provider-formatted credentials during memory hygiene without exposing matched values.
 
 ### Added
 
+- `plaesy run submit --task <id> [--run <id>] [--principal <id>]`, `plaesy run start --run <id>`, and `plaesy run cancel --run <id>` manage runs in `.plaesy/runs.log`. Each command checks the caller's authorization first and records the decision in `.plaesy/audit.log`. The caller is `--principal` or `PLAESY_PRINCIPAL`; on this machine it is self-declared, not authenticated. A run is owned by the principal that submitted it. An owner or operator controls every run in the project. Any other principal controls only its own runs, and a denial prints `denied: <reason>` with exit status 1. Start moves a queued run to running and records only the transition; no adapter runs. Opening the run log adds an owner record to runs from before this change, with an empty owner that only owners and operators can control. A log that ends in a torn record is refused until repaired.
+- `plaesy principal add <id> --role owner|operator|none` and `plaesy principal set-role <id> --role ...` manage principals in `.plaesy/identity.json`. Only an owner may change roles. While a project has no owner, `add --role owner` creates the first one. A principal of another project is unknown here and is denied.
+
+- The authorization decision log is durable. `AuthzAuditLog::in_project` in `plaesy-adapter-runstore` appends each `authz::check` decision, allowed or denied with its reason, to `<root>/.plaesy/audit.log`, the file the approvals audit writes and `plaesy audit` lists by default. It reads back after a restart. The record layout is unchanged, so no migration is needed. The `run` and `principal` commands above write these records. Tool requests are not yet gated by authorization (FTR-AUTHZ-001 remains open for tool requests).
+
+- `plaesy tasks` and the tasks readers (`dashboard`, `export`, `remote`, `advisor triage`) can keep the project's tasks, spec, plan, context, and analysis in a vault. Set `PLAESY_VAULT_ROOT` (environment variable, or top-level key in `~/.plaesy/config.toml`; the environment variable wins) and `PLAESY_PROJECT_KEY` (top-level key in `<repo>/.plaesy/config.toml`). The project's folder is then `<PLAESY_VAULT_ROOT>/projects/<PLAESY_PROJECT_KEY>`. Without both keys nothing changes. A missing vault folder is an error that names the path. See `docs/commands/tasks.md`.
+- A server-side OIDC sign-in framework (backend-for-frontend, same origin) has `GET /auth/login` (authorization code with PKCE S256, `state` and `nonce`), `GET /auth/callback` (one-time state, ID token checked for issuer, audience = client ID, expiry, signature, and `nonce`), `GET /auth/session`, and `POST /auth/logout`. The browser gets only an `__Host-plaesy_session` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`). The `/auth/logout` request needs the `X-Plaesy-Csrf` header. Logout revokes the session on the server. The API routes accept only bearer tokens, so a cookie alone gets `401`. It is not enabled: until the owner sets the issuer, client ID, client secret, redirect URI, and authorization endpoint, and a token-endpoint adapter exists, every `/auth/*` route answers `503 sign_in_not_configured`. Sessions live in process memory. Forwarding the BFF's requests to the API is not implemented yet.
+- Authenticated, read-only routes list tenant members, workspaces, and projects, each limited to what the caller may see. `GET /v1/tenancy/orgs/{org}/members` returns the full member list of the organization to every member of it and to a super admin. `GET /v1/tenancy/orgs/{org}/workspaces` and `GET /v1/tenancy/workspaces/{ws}/projects` return the items of a tenant the caller belongs to. A caller outside the tenant, and a missing tenant or workspace, both get the same `404 unknown_scope`, so a guessed ID reveals nothing. The projects route takes the tenant from the stored workspace, never from the request.
+- The web admin page lists each organization's members through a "Show members" action. The list comes from `GET /v1/tenancy/orgs/{org}/members` and is shown only after a successful, validated response. Without a signed-in session the action stays disabled, so no member data is shown.
+- The web admin page checks the OIDC settings `PLAESY_ADMIN_OIDC_ISSUER`, `PLAESY_ADMIN_OIDC_CLIENT_ID`, and `PLAESY_ADMIN_OIDC_REDIRECT_URI`, which are read at build time. Missing, partial, or malformed settings show a specific state that names the setting. A complete, valid set still offers no sign-in, because the browser callback and session are not implemented yet.
+- `GET /v1/tenancy/orgs` (authenticated, read only) lists the organizations the caller may see: every tenant for a super admin, otherwise only the tenants where the caller is a member. Each item has `id`, `your_role` (`admin`, `member`, or `null` for a super admin who is not a member), and `features` (status `active` or `maintenance`). Disabled features are not stored, so they do not appear. The list has no member lists, and a caller with no access gets `[]`, not an error. The web admin page has an "Organizations" section that loads this list only with a signed-in session; without one, nothing is loaded and no placeholder rows are shown.
 - `plaesy security scan [--root PATH] [--json]` performs an offline scan of supported agent/harness instruction files, settings, MCP configuration, hooks, agent definitions, and skills. It reports secret-like values without printing them, ECC private-key material (P-256/secp256r1, Ed25519, Curve25519/X25519) via `SEC002` without printing the key value, `PROMPT001` for selected prompt-injection directives without emitting instruction text, `MCP003` for remote HTTP(S) endpoints in MCP JSON requiring explicit network consent, broad permissions, selected hook/MCP hazards, and malformed JSON/TOML; high and critical findings return nonzero. Marker matching uses constant-time comparison. See `docs/agent-security-scan.md` for scope and limitations.
 
 - `plaesy triage` writes a local diagnostics bundle for a bug report: the plaesy version, OS, git, whether the directory is a repository, and each delegate provider with its status. Every line is redacted, and nothing is sent. `--out <file>` writes it to a file.
@@ -106,25 +142,9 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
   carry no ANSI color. `--plain` also turns off decorative glyphs for the call sites that use them.
 - Agent protocol tasks move through `submitted`, `working`, `completed`, `failed`, and `canceled` as the recipient claims, acknowledges, or fails a message. `plaesy agent serve` reports the state over HTTP and SSE. Repeating a send with the same id returns the task's current state; a different body for the same id is refused with 409. An ack means the message was handled, not that the work succeeded. See the limits in `docs/platform/agent-protocol-design.md`.
 
-### Fixed
-
-- Memory settings files are read again in JSON as well as TOML. Commit `5d2986d` made the memory loader accept only `config.toml`, so an existing `settings.json` (for `--config` or in `.plaesy/`) failed with `invalid TOML`. The loader reads `config.toml` when it exists, falls back to `settings.json`, and still fails on a broken file. This restores the behavior from before `5d2986d`; it is a regression fix, not a new format.
-- `plaesy memory serve` and MCP stdio no longer read HTTP bearer tokens from the environment or `.plaesy/.env`. Configured token lookup applies only to MCP HTTP; an explicit `--auth-token` still requires MCP HTTP.
-- `plaesy chat --tui` no longer counts a line as still pending when a command such as `/compact` with an empty transcript skips the end of the turn loop.
-- A model chain (`fallback_models`) passes streaming and message calls to each model. Before, only `complete` was forwarded, so chat fell back to one flattened, non-streamed call per model.
-- `claude-cli` returns the answer text, not the raw `stream-json` lines, for `delegate`, the goal judge, tool turns, `/compact`, and `/advisor`. Before, those callers received the whole JSON stream as the reply.
-- `plaesy chat --tui` counts one turn mark per user line. A `/goal` run that continues automatically no longer closes the line early, so the status stays busy until the goal ends.
-- `plaesy memory serve` now reclaims a daemon lock left behind by a killed process. Before, it waited 30 seconds on that lock and then failed, so MCP clients timed out.
-- `plaesy mcp memory start|stop|status|uninstall` now fail with a clear message instead of a build error; the background memory service is not available in this build, so use `plaesy mcp memory serve` in the foreground.
-
-- `plaesy tasks complete` now prints that a manual completion has no checklist verification when the task has no checklist items.
-
-- Allow `memory curate` and scheduled curation to read the daemon-maintained index without attempting
-  a conflicting vault sync.
-- Detect additional provider-formatted credentials during memory hygiene without exposing matched values.
-
 ### Changed
 
+- `plaesy tasks validate` checks each task's format and completeness by default: `task.md` frontmatter, `issue.json` (including labels, dependencies, and cycles), and `contracts.json` structure (non-empty checklist, matching `id`, unique check ids). It is read-only and runs no checklist command. Running the checklists, recording results, and moving passing tasks to `review` now needs `--run`.
 - `plaesy relay ack` needs `--from <sender>`. Message IDs are now unique per sender instead of globally, so an acknowledgment must name the sender. The local database moves to the new key on open.
 - Canceling or failing a task closes its unfinished relay message as `gagal`, so it leaves the inbox and is no longer claimable. A claim skips messages whose task is canceled, failed, completed, or waiting for input. Acknowledging or releasing a message whose task is not `working` is refused with `TaskTransition`.
 
@@ -138,6 +158,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Removed
 
+- `plaesy validate contracts` is removed. It only read each task `contracts.json` and did not move any task. Use `plaesy tasks validate` to check task contracts.
 - Remove task-specific snapshot history and the `plaesy tasks history` / `restore` commands; Git tracks task versions. Move a retained task to the `archive` status instead of deleting it.
 - Remove the unused Spec-Kit commands and standalone Hermes Python plugin; Hermes can use the
   built-in JSON service or MCP integration.
