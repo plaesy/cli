@@ -54,3 +54,18 @@ fn heading_with_trailing_punctuation_is_reported() {
     assert_eq!(run(md026, "# Title.\n").len(), 1);
     assert!(run(md026, "# Title\n").is_empty());
 }
+
+#[test]
+fn md012_reports_the_first_blank_line_of_an_overlong_run() {
+    // Blank lines 6, 7 and 8 form one run of three; the violation sits at 6:1.
+    let found = run(md012, "l1\nl2\nl3\nl4\nl5\n\n\n\nnext\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].line, found[0].column), (6, 1));
+}
+
+#[test]
+fn md012_reports_each_overlong_run_on_its_own_line() {
+    let found = run(md012, "a\n\n\nb\n\n\n\nc\n");
+    let lines: Vec<usize> = found.iter().map(|v| v.line).collect();
+    assert_eq!(lines, vec![2, 5], "{found:?}");
+}
