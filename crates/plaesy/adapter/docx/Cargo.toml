@@ -1,0 +1,18 @@
+[package]
+name = "plaesy-adapter-docx"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Plaesy adapter DOCX: impor dan ekspor subset WordprocessingML ke model document/1, dengan laporan kehilangan dan batas input."
+
+[dependencies]
+plaesy-domain-document = { path = "../../domain/document" }
+quick-xml = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

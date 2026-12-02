@@ -30,6 +30,8 @@ pub mod chat_todo;
 pub mod chat_tools;
 pub mod chat_tui;
 pub mod codegen_cmd;
+pub mod design_cmd;
+pub mod doc_cmd;
 pub mod common;
 pub mod dashboard;
 pub mod decisions;
@@ -142,6 +144,10 @@ pub enum Command {
     Delegate(delegate::Args),
     /// Generate code from a flow-ir/1 document (js or go)
     Codegen(codegen_cmd::Args),
+    /// Validate, render to SVG, or edit a design-ir/1 document (undoable edits)
+    Design(design_cmd::Args),
+    /// Inspect, convert, or edit a DOCX document (undoable edits, loss report)
+    Doc(doc_cmd::Args),
     /// Import a SQLite schema or Rust/Python source as an IR document
     Import(import_cmd::Args),
     /// Generate an OpenAPI 3.1 document from an api-ir/1 document
@@ -242,6 +248,8 @@ impl Command {
             Self::Version => "version",
             Self::Update(_) => "update",
             Self::Codegen(_) => "codegen",
+            Self::Design(_) => "design",
+            Self::Doc(_) => "doc",
             Self::Import(_) => "import",
             Self::Openapi(_) => "openapi",
             Self::Acp(_) => "acp",
@@ -354,6 +362,8 @@ fn dispatch(command: Command) -> CliResult {
         Command::Reach(args) => reach::run(&args),
         Command::Delegate(args) => delegate::run(&args),
         Command::Codegen(args) => codegen_cmd::run(&args),
+        Command::Design(args) => design_cmd::run(&args),
+        Command::Doc(args) => doc_cmd::run(&args),
         Command::Import(args) => import_cmd::run(&args),
         Command::Openapi(args) => openapi_cmd::run(&args),
         Command::Acp(args) => acp::run(&args),

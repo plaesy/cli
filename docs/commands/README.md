@@ -8,6 +8,7 @@ Command behavior and options are described in the pages below. The executable is
 | `advisor` | [Advisor](advisor.md) |
 | `decisions` | [Decisions](decisions.md) |
 | `delegate` | [Delegate to a configured model provider](delegate.md) |
+| `design`, `doc` | [Design and document workflows](design-and-doc.md) |
 | `doctor` | [Check provider/platform health](doctor.md) |
 | `eval` | [Evaluation](eval.md) |
 | `files` | [Advisory file claims](files.md) |

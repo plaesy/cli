@@ -10,6 +10,9 @@ description = "Antarmuka baris perintah (ADR 0003: interface/cli)."
 [dependencies]
 libc = { workspace = true }
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
+plaesy-adapter-design-ir = { path = "../../adapter/design-ir" }
+plaesy-adapter-docx = { path = "../../adapter/docx" }
+plaesy-domain-document = { path = "../../domain/document" }
 plaesy-adapter-runstore = { path = "../../adapter/runstore" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
 plaesy-adapter-codegen-js = { path = "../../adapter/codegen-js" }

@@ -6,6 +6,7 @@ resolver = "2"
 members = [
     "crates/plaesy/interface/client",
     "crates/plaesy/adapter/design-ir",
+    "crates/plaesy/adapter/docx",
     "crates/plaesy/adapter/import-tasks",
     "crates/plaesy/adapter/memory",
     "crates/plaesy/adapter/pty",
@@ -38,6 +39,7 @@ members = [
     "crates/plaesy/domain/data",
     "crates/plaesy/domain/design",
     "crates/plaesy/domain/flow",
+    "crates/plaesy/domain/document",
     "crates/plaesy/domain/identity",
     "crates/plaesy/domain/workflow",
     "crates/plaesy/dto",
