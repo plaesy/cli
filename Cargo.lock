@@ -7007,6 +7007,7 @@ dependencies = [
  "gloo-timers",
  "js-sys",
  "keyring",
+ "plaesy-adapter-codegen-rust",
  "playwright-rs",
  "serde_json",
  "tokio",
