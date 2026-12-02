@@ -20,7 +20,7 @@ use crate::features::flow::services::{self, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
-use crate::shell::{Guard, Page};
+use crate::shell::{breadcrumb, nav, Guard, Page};
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -40,6 +40,14 @@ fn App() -> Element {
     // Server availability diperiksa sekali saat aplikasi dimuat.
     let server_available = use_hook(check_server_available);
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
+    // Tab navigasi hanya untuk halaman yang punya layar, dan labelnya berasal dari breadcrumb.
+    let tabs: Vec<(Page, String)> = nav(&guard)
+        .into_iter()
+        .map(|tab| {
+            let label = breadcrumb(&tab).first().cloned().unwrap_or_default();
+            (tab, label)
+        })
+        .collect();
     let current = page();
     let content = if guard.allows(&current) {
         match current {
@@ -72,8 +80,9 @@ fn App() -> Element {
                 div { class: "brand-lockup", span { class: "brand-mark", "aria-hidden": "true" }, strong { "Plaesy" } }
                 span { class: "topbar-divider", "aria-hidden": "true" }
                 nav { class: "nav-tabs", "aria-label": "Navigasi utama",
-                    button { class: "nav-tab", onclick: move |_| page.set(Page::FlowList), "Flow" }
-                    button { class: "nav-tab", onclick: move |_| page.set(Page::DataList), "Data" }
+                    for (tab, label) in tabs {
+                        button { class: "nav-tab", onclick: move |_| page.set(tab.clone()), "{label}" }
+                    }
                 }
             }
             {content}

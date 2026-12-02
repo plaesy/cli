@@ -101,6 +101,21 @@ fn shell_guard_blocks_pages_without_permission() {
 
 #[test]
 fn shell_nav_lists_only_allowed_pages() {
-    assert_eq!(nav(&Guard::new(&["data:read"])), vec![Page::DataList]);
+    assert_eq!(
+        nav(&Guard::new(&["flow:read", "data:read"])),
+        vec![Page::FlowList]
+    );
+    assert!(nav(&Guard::new(&["data:read"])).is_empty());
     assert!(nav(&Guard::default()).is_empty());
+}
+
+#[test]
+fn gap_ux_ui_002_tab_data_tidak_tampil_tanpa_halaman() {
+    let semua_izin = Guard::new(&["flow:read", "data:read", "documents:read"]);
+    let tab: Vec<Page> = nav(&semua_izin);
+    assert!(
+        !tab.contains(&Page::DataList),
+        "tab Data harus disembunyikan selama halamannya belum ada: {tab:?}"
+    );
+    assert_eq!(tab, vec![Page::FlowList]);
 }

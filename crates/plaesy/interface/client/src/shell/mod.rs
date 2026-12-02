@@ -112,10 +112,11 @@ impl Guard {
     }
 }
 
-/// Halaman daftar yang boleh tampil di navigasi untuk `guard`.
+/// Halaman daftar yang boleh tampil di navigasi untuk `guard`. Hanya halaman yang sudah punya
+/// layar kerja: `DataList` belum punya layar, jadi tab Data disembunyikan (UX-UI-002).
 #[must_use]
 pub fn nav(guard: &Guard) -> Vec<Page> {
-    [Page::FlowList, Page::DataList]
+    [Page::FlowList]
         .into_iter()
         .filter(|page| guard.allows(page))
         .collect()
