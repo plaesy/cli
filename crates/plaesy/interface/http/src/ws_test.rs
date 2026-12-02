@@ -672,6 +672,105 @@ async fn message_over_size_limit_is_rejected() {
     }
 }
 
+#[tokio::test]
+async fn client_reconnects_with_backoff_then_resumes_and_resends_pending() {
+    let addr = spawn_server(app(Duration::from_millis(20))).await;
+    let text = (1..=10)
+        .map(|i| format!("b{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    // Koneksi pertama putus setelah tiga delta. Response chat.send belum diterima.
+    let mut a = connect_ok(addr).await;
+    send_json(&mut a, chat_send(1, "backoff-t", "m-backoff", &text)).await;
+    let before = collect_until(&mut a, |m| of_method(m, "chat.delta").len() >= 3).await;
+    assert_eq!(seqs(&of_method(&before, "chat.delta"))[..3], [1, 2, 3]);
+    drop(a);
+
+    // Dua percobaan pertama gagal (origin salah); percobaan ketiga berhasil. Jeda naik.
+    let token = valid_token();
+    let base = Duration::from_millis(1);
+    let max = Duration::from_millis(10);
+    let mut delays = Vec::new();
+    let mut reconnected = None;
+    for attempt in 0..5_u32 {
+        let origin = if attempt < 2 {
+            "https://evil.example.test"
+        } else {
+            ORIGIN
+        };
+        match connect(addr, Some(&token), Some(origin)).await {
+            Ok(ws) => {
+                reconnected = Some(ws);
+                break;
+            }
+            Err(_) => {
+                let delay = reconnect_delay(attempt, base, max, 0.5);
+                delays.push(delay);
+                tokio::time::sleep(delay).await;
+            }
+        }
+    }
+    let mut b = reconnected.expect("reconnect must succeed on the third attempt");
+    assert_eq!(delays.len(), 2);
+    assert!(delays[1] > delays[0], "backoff must grow between attempts");
+    assert_eq!(next_json(&mut b).await["method"], "notification");
+
+    // Resume dari seq 3, lalu kirim ulang chat.send dengan client_msg_id yang sama.
+    send_json(
+        &mut b,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "session.resume",
+                "params": { "thread_id": "backoff-t", "last_seq": 3 } }),
+    )
+    .await;
+    send_json(&mut b, chat_send(3, "backoff-t", "m-backoff", &text)).await;
+    let seen = collect_until(&mut b, |m| {
+        response_for(m, 2).is_some()
+            && response_for(m, 3).is_some()
+            && of_method(m, "chat.done").len() == 1
+    })
+    .await;
+
+    let events: Vec<Value> = seen
+        .iter()
+        .filter(|m| m["method"] == "chat.delta" || m["method"] == "chat.done")
+        .cloned()
+        .collect();
+    assert_eq!(seqs(&events), (4..=11).collect::<Vec<u64>>());
+    assert_eq!(response_for(&seen, 3).unwrap()["result"]["duplicate"], true);
+}
+
+#[test]
+fn forwarder_reports_resync_when_subscriber_lags_behind_live_buffer() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let logs = Arc::new(Logs::new(Limits::default()));
+        let live = logs.with_thread("lag-t", |log| log.subscribe());
+        // Lebih dari kapasitas siaran (1024) sebelum penerima membaca: penerima tertinggal.
+        logs.with_thread("lag-t", |log| {
+            for i in 0..1100_u64 {
+                log.publish(Limits::default(), |seq| {
+                    event(
+                        "chat.delta",
+                        json!({ "thread_id": "lag-t", "seq": seq, "client_msg_id": "c", "delta": format!("{i}") }),
+                    )
+                });
+            }
+        });
+
+        let (out_tx, mut out_rx) = mpsc::channel(OUTBOUND_CAPACITY);
+        let _handle = spawn_forwarder(live, out_tx, Arc::clone(&logs), "lag-t".to_owned());
+        match timeout(WAIT, out_rx.recv()).await.expect("timed out").expect("closed") {
+            Outbound::Text(line) => {
+                let value: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(value["method"], "session.resync_required");
+                assert_eq!(value["params"]["last_seq"], 1100);
+            }
+            Outbound::Ping => panic!("unexpected ping"),
+        }
+    });
+}
+
 #[test]
 fn reconnect_delay_grows_exponentially_with_jitter_and_cap() {
     let base = Duration::from_millis(100);

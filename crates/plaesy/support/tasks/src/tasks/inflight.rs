@@ -62,14 +62,15 @@ pub fn replace_section(content: &str, heading: &str, body: &str) -> String {
     result.trim_end_matches('\n').to_owned().replace('\n', eol) + eol
 }
 
-/// Rewrites the In-Flight section of `<project_root>/.plaesy/context.md`. Only
-/// that section changes. Returns whether the file changed.
+/// Rewrites the In-Flight section of `<plaesy_dir>/context.md`, where `plaesy_dir` is the
+/// `.plaesy` folder or its configured stand-in. Only that section changes. Returns whether the
+/// file changed.
 ///
 /// # Errors
 ///
 /// I/O failures reading or writing the file.
-pub fn sync_in_flight(project_root: &Path, refs: &[TaskRef]) -> Result<bool, TasksError> {
-    let path = project_root.join(".plaesy").join("context.md");
+pub fn sync_in_flight(plaesy_dir: &Path, refs: &[TaskRef]) -> Result<bool, TasksError> {
+    let path = plaesy_dir.join("context.md");
     let current = fs::read_to_string(&path)
         .map_err(|e| TasksError::io(format!("reading {}", path.display()), e))?;
     let updated = replace_section(&current, IN_FLIGHT_HEADING, &render_in_flight(refs));

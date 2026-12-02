@@ -351,8 +351,7 @@ fn serve_command(args: &ServeArgs) -> CliResult {
         Some(root) => root.clone(),
         None => std::env::current_dir()?,
     };
-    let project = tasks::find_project_root(&start)?;
-    let tasks_dir = tasks::tasks_dir(&project);
+    let tasks_dir = tasks::location::locate(&start)?.tasks_dir;
 
     let addr = SocketAddr::new(args.bind, args.port);
     let listener = TcpListener::bind(addr).map_err(io_context(format!("binding {addr}")))?;

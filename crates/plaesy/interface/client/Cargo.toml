@@ -11,7 +11,10 @@ default = []
 ui = ["dep:dioxus", "dep:dioxus-signals", "dep:dioxus-shadcn"]
 # Renderer web: fitur `ui` plus peluncuran, logger browser, dan transport HTTP.
 web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net"]
-desktop = []
+# Renderer desktop (S10): fitur `ui` plus peluncuran Dioxus desktop, penyimpanan token di keychain
+# OS (keyring), dan HTTP native sinkron (ureq) untuk pairing.
+desktop = ["ui", "dioxus/desktop", "dioxus/launch", "dep:keyring", "dep:ureq"]
+# Renderer mobile (S11): scaffolding saja, belum ada fitur yang dibuat.
 mobile = []
 
 [dependencies]
@@ -24,10 +27,22 @@ dioxus-signals = { version = "0.7", optional = true }
 dioxus-shadcn = { workspace = true, optional = true }
 # HTTP transport di browser: fetch lewat gloo-net (diaktifkan dengan fitur `web`).
 gloo-net = { version = "0.6", optional = true }
+# Penyimpanan token per perangkat di keychain OS (Windows Credential Manager di Windows). Fitur `desktop`.
+keyring = { version = "3", optional = true }
+# HTTP native sinkron untuk pairing di desktop. Fitur `desktop`.
+ureq = { version = "2", optional = true }
 
 [[example]]
 name = "web"
 required-features = ["web"]
+
+[[example]]
+name = "admin"
+required-features = ["web"]
+
+[[example]]
+name = "desktop"
+required-features = ["desktop"]
 
 [lints]
 workspace = true

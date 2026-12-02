@@ -48,13 +48,13 @@ fn references_must_resolve_inside_project_root() {
         .join(&name)
         .join(crate::tasks::TASK_FILE);
     std::fs::write(&task_file, "---\nspec: s\ntopic: chk\n---\n").unwrap();
-    let spec = super::spec_doc(dir.path(), "chk");
+    let spec = crate::tasks::spec_doc(dir.path(), "chk");
     std::fs::write(
         &spec,
         "[inside](../../../README.md) [outside](../../../../../etc/passwd)",
     )
     .unwrap();
-    let plan = super::plan_doc(dir.path(), "chk");
+    let plan = crate::tasks::plan_doc(dir.path(), "chk");
     std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(outside.path(), dir.path().join("src/external-link")).unwrap();
@@ -85,7 +85,7 @@ fn symlinked_spec_is_rejected_without_reporting_external_contents() {
         "---\nspec: s\ntopic: chk\n---\n",
     )
     .unwrap();
-    let spec = super::spec_doc(dir.path(), "chk");
+    let spec = crate::tasks::spec_doc(dir.path(), "chk");
     std::fs::create_dir_all(spec.parent().unwrap()).unwrap();
     let outside = dir.path().join("external-spec.md");
     std::fs::write(&outside, "`SYNTHETIC_EXTERNAL_REFERENCE/file.rs`\n").unwrap();
@@ -115,7 +115,7 @@ fn symlinked_plan_topic_directory_is_rejected() {
         "---\nspec: s\ntopic: chk\n---\n",
     )
     .unwrap();
-    let spec = super::spec_doc(dir.path(), "chk");
+    let spec = crate::tasks::spec_doc(dir.path(), "chk");
     std::fs::create_dir_all(spec.parent().unwrap()).unwrap();
     std::fs::write(&spec, "No references.\n").unwrap();
     let outside = dir.path().join("external-topic");
@@ -168,7 +168,7 @@ fn check_reports_missing_and_passes_when_present() {
         .join(&name)
         .join(crate::tasks::TASK_FILE);
     std::fs::write(&task_file, "---\nspec: s\ntopic: chk\n---\n").unwrap();
-    let spec = super::spec_doc(dir.path(), "chk");
+    let spec = crate::tasks::spec_doc(dir.path(), "chk");
     std::fs::create_dir_all(spec.parent().unwrap()).unwrap();
     std::fs::write(&spec, "`src/real.rs` and `src/gone.rs`\n").unwrap();
 
