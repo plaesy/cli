@@ -1032,3 +1032,24 @@ fn opening_a_database_with_the_old_id_key_moves_to_sender_and_id_keys() {
     let mut store = MessageStore::open(&path).unwrap();
     store.send("old-1", "gamma", "beta", "new").unwrap();
 }
+
+#[test]
+fn gap_ftr_relay_001_release_returns_a_held_claim_to_the_queue() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send("rel-1", "a", "b", "payload").unwrap();
+    let claimed = store.claim_next("b", 300).unwrap().unwrap();
+    let token = claimed.lease_owner.unwrap();
+    assert_eq!(
+        store
+            .release_claim("a", "rel-1", "b", &token, "consumer exited")
+            .unwrap(),
+        Some(MessageStatus::Pending)
+    );
+    let again = store
+        .claim_next("b", 300)
+        .unwrap()
+        .expect("released message is claimable before the lease would expire");
+    assert_eq!(again.id, "rel-1");
+    assert_eq!(again.attempts, 2);
+}
+

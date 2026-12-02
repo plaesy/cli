@@ -65,6 +65,26 @@ enum Action {
         #[arg(long = "lease-token")]
         lease_token: Option<String>,
     },
+    /// Release a claim you hold, so the message is offered again at once.
+    ///
+    /// Use it when a consumer gives up on a claimed message instead of waiting for the lease to
+    /// expire. The release counts as a failed attempt: after the last allowed attempt the message
+    /// is marked failed, the same as a release made by the consumer itself.
+    Release {
+        #[arg(long)]
+        id: String,
+        /// Sender of the message. IDs are unique per sender, so it is required.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        agent: String,
+        /// Opaque lease token returned by `claim`; a stale token releases nothing.
+        #[arg(long = "lease-token")]
+        lease_token: String,
+        /// Reason stored with the message (at most 1024 UTF-8 bytes).
+        #[arg(long, default_value = "released by operator")]
+        error: String,
+    },
 }
 
 /// Execute the direct-message CLI action.
@@ -142,6 +162,24 @@ pub fn run(args: &Args) -> CliResult {
             }
             println!("acknowledged {id}");
         }
+        Action::Release {
+            id,
+            from,
+            agent,
+            lease_token,
+            error,
+        } => {
+            let Some(status) = store.release_claim(from, id, agent, lease_token, error)? else {
+                return Err(
+                    "message is missing, not claimed by this agent, or lease token is stale".into(),
+                );
+            };
+            println!("released {id} ({status:?})");
+        }
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "relay_test.rs"]
+mod relay_test;
