@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 fn example(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../.plaesy/decisions/examples/flow-ir-1")
+        .join("tests/fixtures/flow-ir-1")
         .join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
@@ -23,39 +23,53 @@ fn go_action_with_retry_and_timeout_is_translated() {
 #[test]
 fn go_pass_module_is_translated_with_string_literal() {
     let generated = generate(&example("kirim-faktur.json")).unwrap();
-    assert!(generated
-        .source
-        .contains(r#"scope["m7"] = map[string]any{"status": "skipped"}"#));
-    assert!(generated
-        .report
-        .mapped
-        .iter()
-        .any(|m| m.module == "m7" && m.kind == "pass"));
+    assert!(
+        generated
+            .source
+            .contains(r#"scope["m7"] = map[string]any{"status": "skipped"}"#)
+    );
+    assert!(
+        generated
+            .report
+            .mapped
+            .iter()
+            .any(|m| m.module == "m7" && m.kind == "pass")
+    );
 }
 
 #[test]
 fn go_branch_one_becomes_if_and_unsupported_member_returns_inside_it() {
     let generated = generate(&example("kirim-faktur.json")).unwrap();
-    assert!(generated
-        .report
-        .mapped
-        .iter()
-        .any(|m| m.module == "m2" && m.kind == "branch_one"));
-    assert!(generated
-        .source
-        .contains("if lookup(scope, \"m1\", \"invoice\", \"status\") == \"draft\" {"));
+    assert!(
+        generated
+            .report
+            .mapped
+            .iter()
+            .any(|m| m.module == "m2" && m.kind == "branch_one")
+    );
+    assert!(
+        generated
+            .source
+            .contains("if lookup(scope, \"m1\", \"invoice\", \"status\") == \"draft\" {")
+    );
     assert!(generated.source.contains("} else {"));
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m3" && l.kind == "approval"));
-    assert!(generated
-        .source
-        .contains("return nil, fmt.Errorf(\"modul m3 (approval) belum didukung"));
-    assert!(generated
-        .source
-        .contains("scope[\"m7\"] = map[string]any{\"status\": \"skipped\"}"));
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m3" && l.kind == "approval")
+    );
+    assert!(
+        generated
+            .source
+            .contains("return nil, fmt.Errorf(\"modul m3 (approval) belum didukung")
+    );
+    assert!(
+        generated
+            .source
+            .contains("scope[\"m7\"] = map[string]any{\"status\": \"skipped\"}")
+    );
 }
 
 #[test]
@@ -63,9 +77,11 @@ fn go_branch_not_equal_keeps_the_operator() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][1]["branches"][0]["when"] = json!("m1.invoice.status != 'paid'");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .source
-        .contains("if lookup(scope, \"m1\", \"invoice\", \"status\") != \"paid\" {"));
+    assert!(
+        generated
+            .source
+            .contains("if lookup(scope, \"m1\", \"invoice\", \"status\") != \"paid\" {")
+    );
 }
 
 #[test]
@@ -73,9 +89,11 @@ fn go_numeric_condition_compares_as_float64_like_json_decoding() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][1]["branches"][0]["when"] = json!("m1.invoice.count == 2");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .source
-        .contains("if lookup(scope, \"m1\", \"invoice\", \"count\") == float64(2) {"));
+    assert!(
+        generated
+            .source
+            .contains("if lookup(scope, \"m1\", \"invoice\", \"count\") == float64(2) {")
+    );
 }
 
 #[test]
@@ -83,19 +101,25 @@ fn go_branch_condition_outside_scope_loses_branch_and_its_members() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][1]["branches"][0]["when"] = json!("m1.invoice.total > 3");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m2" && l.reason.contains("di luar cakupan")));
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m3" && l.reason.contains("m2")));
-    assert!(generated
-        .source
-        .contains("return nil, fmt.Errorf(\"modul m2 (branch_one) belum didukung"));
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m2" && l.reason.contains("di luar cakupan"))
+    );
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m3" && l.reason.contains("m2"))
+    );
+    assert!(
+        generated
+            .source
+            .contains("return nil, fmt.Errorf(\"modul m2 (branch_one) belum didukung")
+    );
 }
 
 #[test]
@@ -121,11 +145,13 @@ fn go_unsupported_expression_makes_the_module_a_loss() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][6]["inputs"]["status"] = json!("m1.invoice.status == 'paid'");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan")));
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan"))
+    );
 }
 
 /// Memeriksa sintaks dengan `gofmt -e` bila Go tersedia. Tanpa Go, tes ini dilewati dengan pesan.
@@ -159,19 +185,25 @@ fn go_for_each_translates_when_its_body_is_supported() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][4]["on_error"] = json!("fail");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .report
-        .mapped
-        .iter()
-        .any(|m| m.module == "m4" && m.kind == "for_each"));
-    assert!(generated
-        .report
-        .mapped
-        .iter()
-        .any(|m| m.module == "m5" && m.kind == "action"));
-    assert!(generated
-        .source
-        .contains(r#"for _, item := range lookupList(scope, "m1", "invoice", "lines") {"#));
+    assert!(
+        generated
+            .report
+            .mapped
+            .iter()
+            .any(|m| m.module == "m4" && m.kind == "for_each")
+    );
+    assert!(
+        generated
+            .report
+            .mapped
+            .iter()
+            .any(|m| m.module == "m5" && m.kind == "action")
+    );
+    assert!(
+        generated
+            .source
+            .contains(r#"for _, item := range lookupList(scope, "m1", "invoice", "lines") {"#)
+    );
     assert!(generated.source.contains(
         r#"scope["m5"], err = ctx.Action("billing.check_line", map[string]any{"line": item}, ActionOptions{TimeoutSecs: 0})"#
     ));
@@ -188,11 +220,13 @@ fn go_for_each_stays_lost_when_body_uses_on_error_continue() {
         .find(|l| l.module == "m4")
         .expect("m4 harus kehilangan");
     assert!(m4.reason.contains("on_error"), "{}", m4.reason);
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m5" && l.reason.contains("anggota m4")));
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m5" && l.reason.contains("anggota m4"))
+    );
 }
 
 #[test]
@@ -215,9 +249,11 @@ fn go_item_value_outside_a_loop_is_refused() {
     let mut doc = example("kirim-faktur.json");
     doc["modules"][6]["inputs"]["status"] = json!("item.value");
     let generated = generate(&doc).unwrap();
-    assert!(generated
-        .report
-        .lost
-        .iter()
-        .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan")));
+    assert!(
+        generated
+            .report
+            .lost
+            .iter()
+            .any(|l| l.module == "m7" && l.reason.contains("di luar cakupan"))
+    );
 }
