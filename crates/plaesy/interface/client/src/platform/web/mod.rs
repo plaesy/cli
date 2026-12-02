@@ -356,7 +356,12 @@ fn FlowWorkspace(
         .iter()
         .map(|e| (e.from.clone(), e.to.clone()))
         .collect();
-    let positions = layout(&ids, &edge_pairs).unwrap_or_else(|_| fallback_positions(&ids));
+    let layout_result = layout(&ids, &edge_pairs);
+    let layout_notice = layout_result
+        .as_ref()
+        .err()
+        .map(msg::layout_fallback_notice);
+    let positions = layout_result.unwrap_or_else(|_| fallback_positions(&ids));
     let selected_module = selected
         .as_deref()
         .and_then(|id| modules.iter().find(|m| m.id == id));
@@ -412,6 +417,9 @@ fn FlowWorkspace(
             }
             section { class: "canvas-section", "aria-label": "Modul",
                 h2 { "Modul" }
+                if let Some(notice) = &layout_notice {
+                    p { class: "layout-notice", role: "status", style: "margin:8px 26px 0;color:#F7C879;font-size:12px", "{notice}" }
+                }
                 div { class: "canvas-viewport",
                     div { class: "canvas-stage", style: "{stage_style}",
                         svg { class: "edge-layer", width: "760", height: "620", view_box: "0 0 760 620", "aria-hidden": "true",

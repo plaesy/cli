@@ -3,6 +3,7 @@
 //! Semua teks yang tampil di permukaan editor (palet, tombol, judul, pesan status, dan panel
 //! masalah) diambil dari modul ini, sehingga renderer web dan tes memakai sumber yang sama.
 
+use super::layout::LayoutError;
 use super::model::LocalIssue;
 use super::reducer::{Action, ActionError};
 
@@ -54,6 +55,10 @@ pub fn describe(issue: &LocalIssue) -> String {
         LocalIssue::UnknownSource { module, source } => {
             format!("{module} merujuk ke {source} yang tidak dikenal")
         }
+        LocalIssue::Cycle(ids) => format!(
+            "Tata letak tidak bisa dihitung untuk modul {}: ada siklus, atau modul ini bergantung pada siklus",
+            ids.join(", ")
+        ),
     }
 }
 
@@ -69,6 +74,12 @@ pub fn flow_count_line(readable: usize, unreadable: usize) -> String {
 
 /// Keterangan untuk flow yang ada di daftar tetapi tidak bisa dibaca.
 pub const UNREADABLE_FLOW_NOTE: &str = "Tidak bisa dibaca: dokumen rusak atau tidak bisa dimuat";
+
+/// Keterangan ketika tata letak otomatis gagal dan kanvas memakai kisi sementara (UX-UI-005).
+#[must_use]
+pub fn layout_fallback_notice(error: &LayoutError) -> String {
+    format!("Tata letak otomatis tidak tersedia ({error}); modul ditampilkan dalam kisi sementara.")
+}
 
 /// Pesan status setelah aksi editor berhasil.
 #[must_use]
@@ -93,6 +104,16 @@ pub fn error_message(error: &ActionError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gap_ux_ui_005_pemakaian_kisi_sementara_diberi_tahu() {
+        let notice = layout_fallback_notice(&LayoutError::Cycle(vec!["m2".into(), "m3".into()]));
+        assert!(notice.contains("kisi sementara"), "{notice}");
+        assert!(
+            notice.contains("siklus dependensi pada modul: m2, m3"),
+            "{notice}"
+        );
+    }
 
     #[test]
     fn gap_ux_ui_003_baris_status_diumumkan_ke_teknologi_bantu() {
