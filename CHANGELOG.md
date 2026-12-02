@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ## [Unreleased]
 
+### Added
+
+- New adapter crate `plaesy-adapter-work-management` reads work items and pushes status changes to ClickUp (API v2), Jira Cloud (REST v3), and OpenProject (API v3). The adapter is off unless `enabled = true` is set, so no request is sent by default. Only tasks linked manually to an external item can be updated, and only to a status listed in the configured status map; an unmapped status is refused without a request. Tokens come from an environment variable named in the config and are redacted from errors. See ADR 0014.
+
 ### Fixed
 
 - The web client checks the configured HTTP server once at startup. When the server answers, the editor loads the sample flow from it and saves drafts to it, and the status line says so. It no longer always reports "server tidak tersedia" (`BUG-UI-001`).
@@ -50,6 +54,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy presentation import|export|render` reads and writes `.pptx` for the selected presentation workflow subset: slide order, titles, text paragraphs, layout and theme names, and speaker notes. Images, charts, tables, media, animations, transitions, groups, and connectors are reported on stderr and in the deck's `lost` list, not dropped silently. Reading enforces size, entry-count, and compression-ratio limits. The render output is compared byte for byte against a reference corpus. See `docs/commands/presentation.md` (`high_feature-deliver-selected-presentation-authoring-workflow`).
+- `plaesy portfolio` manages projects, work packages with a status lifecycle and role checks (`--as viewer|member|manager`), finish-to-start scheduling within a project, time entries, and a per-project report (status counts, overdue packages, logged hours). Work packages import from and export to CSV or JSON. Imports report conflicts and rejected rows and never overwrite existing data silently. Stored in `.plaesy/portfolio.json` with `schema` 1. See `docs/commands/portfolio.md` (`high_feature-deliver-selected-project-portfolio-management-workflow`).
 - Web client chat state and screen for the JSON-RPC WebSocket protocol in `plaesy-interface-client`: `adapter/ws/rpc.rs` (request builders, frame parsing, `reconnect_delay`) and `features/chat/state.rs` (threads, streaming, cancel, resume with `last_seq`, resend of unacknowledged `chat.send` with the same `client_msg_id`). The browser connection is refused until the endpoint accepts browser authentication (see `docs/platform/realtime-ws-rpc.md`). The task screen states that no task REST API exists.
 
 - Prototype realtime endpoint `GET /v1/ws` in `plaesy-interface-http` (not mounted in `plaesy server` yet). The handshake requires a bearer access token and an allowlisted `Origin` (401/403 before upgrade). Messages are JSON-RPC 2.0 with `chat.send` (streams `chat.delta` notifications, then a response), `chat.cancel`, and a `notification` event on connect. Messages are limited to 64 KiB. Thread events carry a `seq`, and `session.resume` replays from a 500-event or 1 MiB buffer, or sends `session.resync_required`. `chat.send` needs a `client_msg_id` and is processed once. A 20-second heartbeat closes unanswered connections. The chat method is a dummy echo. See `docs/platform/realtime-ws-rpc.md`.
