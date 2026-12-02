@@ -58,6 +58,37 @@ pub enum Command {
         #[arg(long)]
         principal: Option<String>,
     },
+    /// Start a queued run and execute it through the fake adapter. The outcome and its evidence
+    /// are recorded in the run log. A run left `running` by an earlier process is recovered first.
+    Exec {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
+        #[arg(long)]
+        principal: Option<String>,
+        /// Scripted fake outcome.
+        #[arg(long, value_enum, default_value_t = FakeOutcome::Succeed)]
+        outcome: FakeOutcome,
+        /// Failure reason, used with `--outcome fail`.
+        #[arg(long, default_value = "scripted_failure")]
+        reason: String,
+    },
+    /// List every run in the project's run log. Read-only.
+    List {
+        /// Print a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one run from the run log. Read-only.
+    Show {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Print a JSON object.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// The state change a start or cancel command asks for.
@@ -87,6 +118,14 @@ pub fn run(args: &Args) -> CliResult {
         Command::Cancel { run, principal } => {
             change_at(&root, run, principal.as_deref(), Change::Cancel)
         }
+        Command::Exec {
+            run,
+            principal,
+            outcome,
+            reason,
+        } => run_exec::exec_at(&root, run, principal.as_deref(), *outcome, reason),
+        Command::List { json } => run_exec::list_at(&root, *json),
+        Command::Show { run, json } => run_exec::show_at(&root, run, *json),
     }
 }
 
@@ -154,7 +193,7 @@ pub(crate) fn stamp(log: &RunLog, run: &mut Run) -> Result<(), Box<dyn Error>> {
 }
 
 /// Opens `<root>/.plaesy/runs.log` and migrates it (spec section 12.3).
-pub(crate) fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
+pub(super) fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
     std::fs::create_dir_all(root.join(".plaesy"))?;
     let log = RunLog::open(root.join(".plaesy").join("runs.log"));
     open_run_log(&log)?;
@@ -162,7 +201,7 @@ pub(crate) fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
 }
 
 /// Finds a run by id and replays it. Replay does not apply the controller restart rule.
-fn find_run(log: &RunLog, run_id: &str) -> Result<Run, Box<dyn Error>> {
+pub(super) fn find_run(log: &RunLog, run_id: &str) -> Result<Run, Box<dyn Error>> {
     let (task, _) = list_runs(log)?
         .into_iter()
         .find(|(_, run)| run == run_id)
@@ -176,6 +215,10 @@ fn generated_run_id() -> String {
         .map_or(0, |elapsed| elapsed.as_millis());
     format!("run-{millis}")
 }
+
+#[path = "run_exec.rs"]
+mod run_exec;
+use run_exec::FakeOutcome;
 
 #[cfg(test)]
 #[path = "run_test.rs"]

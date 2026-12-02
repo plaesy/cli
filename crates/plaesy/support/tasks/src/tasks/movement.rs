@@ -170,27 +170,55 @@ fn move_task_as_locked(
         })
         .map_err(|e| TasksError::io(format!("reading {}", task_file.display()), e))?;
     let updated = with_frontmatter_status(&original, to);
-    // Replace atomically so a failed write cannot truncate the original task file.
-    write_file_atomically(&task_handle, TASK_FILE, &updated)
-        .map_err(|e| TasksError::io(format!("writing {}", task_file.display()), e))?;
-    // Windows refuses to rename a directory while a handle to it is open, so
-    // release the handle first and reopen it only if the move must be undone.
+    // Windows refuses to rename a directory while a handle to it is open, so release the handle
+    // before the rename.
     drop(task_handle);
-    if let Err(error) = rename_with_retry(&source, &target) {
-        let restore = crate::memory::fs_safety::DirHandle::open_nofollow(&source)
-            .and_then(|handle| write_file_atomically(&handle, TASK_FILE, &original));
-        if let Err(restore_error) = restore {
+    // Move the folder first, then rewrite task.md inside it. task.md never names the new status
+    // before its folder is there. A kill between the two steps leaves the folder ahead of
+    // task.md; `tasks repair` sets task.md from the folder.
+    rename_with_retry(&source, &target)
+        .map_err(|e| TasksError::io(format!("moving {task} to {to}"), e))?;
+    after_first_move_step();
+    let target_task_file = target.join(TASK_FILE);
+    let written = crate::memory::fs_safety::DirHandle::open_nofollow(&target)
+        .and_then(|handle| write_file_atomically(&handle, TASK_FILE, &updated));
+    if let Err(write_error) = written {
+        // Undo the rename so the folder and task.md agree again.
+        if let Err(restore_error) = rename_with_retry(&target, &source) {
             return Err(TasksError::io(
                 format!(
-                    "moving {task} to {to} failed ({error}); restoring source task failed: {restore_error}"
+                    "writing {} failed; moving {task} back failed: {restore_error}",
+                    target_task_file.display()
                 ),
-                error,
+                write_error,
             ));
         }
-        return Err(TasksError::io(format!("moving {task} to {to}"), error));
+        return Err(TasksError::io(
+            format!("writing {}", target_task_file.display()),
+            write_error,
+        ));
     }
     Ok(())
 }
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam: runs once, between the two steps of a move. A kill at that point leaves the
+    /// disk in the state the test inspects.
+    pub(super) static AFTER_FIRST_MOVE_STEP: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn after_first_move_step() {
+    let hook = AFTER_FIRST_MOVE_STEP.with(|hook| hook.borrow_mut().take());
+    if let Some(run) = hook {
+        run();
+    }
+}
+
+#[cfg(not(test))]
+fn after_first_move_step() {}
 
 /// Renames a task folder, retrying briefly on `PermissionDenied`. On Windows a
 /// concurrent reader can hold a handle inside the folder for a moment, and the

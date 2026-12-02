@@ -92,3 +92,48 @@ fn pending_background_work_releases_the_stop() {
         0
     );
 }
+
+#[test]
+fn a_scheduled_wakeup_releases_the_stop_while_the_driver_is_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let heartbeat = Utc::now().to_rfc3339();
+    write_state(
+        dir.path(),
+        &format!(
+            r#"{{"status":"running","driver_pid":{},"heartbeat_at":"{heartbeat}"}}"#,
+            std::process::id()
+        ),
+    );
+    let mut err = Vec::new();
+    assert_eq!(
+        exit_code(
+            dir.path(),
+            &br#"{"session_crons":[{"id":"w1"}]}"#[..],
+            &mut err
+        ),
+        0
+    );
+    assert!(err.is_empty(), "a released stop prints nothing");
+}
+
+#[test]
+fn empty_pending_lists_still_block_a_live_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let heartbeat = Utc::now().to_rfc3339();
+    write_state(
+        dir.path(),
+        &format!(
+            r#"{{"status":"running","driver_pid":{},"heartbeat_at":"{heartbeat}"}}"#,
+            std::process::id()
+        ),
+    );
+    let mut err = Vec::new();
+    assert_eq!(
+        exit_code(
+            dir.path(),
+            &br#"{"background_tasks":[],"session_crons":[]}"#[..],
+            &mut err
+        ),
+        2
+    );
+}

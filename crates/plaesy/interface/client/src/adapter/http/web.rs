@@ -9,7 +9,11 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 pub enum FetchError {
     Network(String),
-    HttpStatus(u16),
+    /// Non-success status. `reason` is the server's `error` text when the body has one.
+    HttpStatus {
+        status: u16,
+        reason: Option<String>,
+    },
     InvalidJson(String),
 }
 
@@ -17,7 +21,14 @@ impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Network(msg) => write!(f, "jaringan: {msg}"),
-            Self::HttpStatus(status) => write!(f, "HTTP status: {status}"),
+            Self::HttpStatus {
+                status,
+                reason: None,
+            } => write!(f, "HTTP status: {status}"),
+            Self::HttpStatus {
+                status,
+                reason: Some(reason),
+            } => write!(f, "HTTP status: {status}: {reason}"),
             Self::InvalidJson(msg) => write!(f, "JSON tidak valid: {msg}"),
         }
     }
@@ -80,11 +91,14 @@ pub struct ValidationOutcome {
 }
 
 /// Reject non-success HTTP responses before decoding an API body.
-pub(super) fn ensure_success_status(status: u16) -> Result<(), FetchError> {
+pub(super) fn ensure_success_status(status: u16, body: &str) -> Result<(), FetchError> {
     if (200..300).contains(&status) {
         Ok(())
     } else {
-        Err(FetchError::HttpStatus(status))
+        Err(FetchError::HttpStatus {
+            status,
+            reason: super::error_reason(body),
+        })
     }
 }
 
@@ -442,11 +456,12 @@ pub async fn authorized_json_get(
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }
 
@@ -484,12 +499,138 @@ pub async fn authorized_json_mutation(
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
+}
+
+/// Prefiks rute BFF. API tenancy dipanggil lewat `/bff/api/...` dengan cookie sesi; token akses
+/// tidak pernah sampai ke browser.
+pub const BFF_API_PREFIX: &str = "/bff/api";
+
+/// Header yang membawa token CSRF pada permintaan tak-aman dengan cookie sesi.
+pub const CSRF_HEADER: &str = "x-plaesy-csrf";
+
+/// Sesi aktif dari `GET /auth/session`: identitas (`sub`) dan token CSRF untuk halaman ini.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub user: String,
+    pub csrf: String,
+}
+
+/// Membaca body `/auth/session`: `{ "user": string, "csrf": string }`.
+///
+/// # Errors
+///
+/// Field `user` atau `csrf` tidak ada atau bukan string.
+pub fn decode_session(value: &Value) -> Result<SessionInfo, FetchError> {
+    let field = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| FetchError::InvalidJson(format!("field {name} tidak ada")))
+    };
+    Ok(SessionInfo {
+        user: field("user")?,
+        csrf: field("csrf")?,
+    })
+}
+
+/// GET same-origin tanpa header otorisasi. Cookie sesi ikut terkirim oleh browser.
+async fn same_origin_get(path: &str) -> Result<Value, FetchError> {
+    let response = FetchRequest::get(path)
+        .send()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
+    serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
+}
+
+/// Membaca sesi aktif. `HttpStatus { status: 401 }` berarti belum login; `503` berarti sign-in
+/// tidak tersedia di server ini.
+///
+/// # Errors
+///
+/// Galat jaringan, status non-sukses, atau body yang tidak sesuai kontrak.
+pub async fn bff_session() -> Result<SessionInfo, FetchError> {
+    decode_session(&same_origin_get("/auth/session").await?)
+}
+
+/// GET tenancy lewat BFF. `path` adalah path API, misalnya `/v1/tenancy/orgs`.
+///
+/// # Errors
+///
+/// Galat jaringan, status non-sukses (termasuk `401` bila sesi habis), atau body bukan JSON.
+pub async fn bff_get(path: &str) -> Result<Value, FetchError> {
+    same_origin_get(&format!("{BFF_API_PREFIX}{path}")).await
+}
+
+/// Mutasi tenancy lewat BFF dengan token CSRF pada header `x-plaesy-csrf`. Token dipegang
+/// pemanggil dalam memori dan tidak disimpan di sini.
+///
+/// # Errors
+///
+/// Galat jaringan, status non-sukses (`403` bila CSRF salah), atau body bukan JSON.
+pub async fn bff_mutation(request: &super::Request, csrf: &str) -> Result<Value, FetchError> {
+    let url = format!("{BFF_API_PREFIX}{}", request.path);
+    let builder = match request.method {
+        "POST" => FetchRequest::post(&url),
+        "PUT" => FetchRequest::put(&url),
+        _ => {
+            return Err(FetchError::Network(
+                "unsupported mutation method".to_owned(),
+            ))
+        }
+    };
+    let body = request
+        .body
+        .as_ref()
+        .map_or_else(String::new, Value::to_string);
+    let response = builder
+        .header("Content-Type", "application/json")
+        .header(CSRF_HEADER, csrf)
+        .body(body)
+        .map_err(|error| FetchError::Network(error.to_string()))?
+        .send()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
+    serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
+}
+
+/// Mengakhiri sesi di server (`POST /auth/logout`, tanggapan `204`). Cookie sesi dihapus oleh
+/// server lewat `Set-Cookie`.
+///
+/// # Errors
+///
+/// Galat jaringan atau status non-sukses (`401` bila sesi sudah tidak ada).
+pub async fn bff_logout(csrf: &str) -> Result<(), FetchError> {
+    let response = FetchRequest::post("/auth/logout")
+        .header(CSRF_HEADER, csrf)
+        .send()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)
 }
 
 /// Membuat endpoint dan request validasi menggunakan route builder kanonis.
@@ -531,11 +672,12 @@ pub async fn post_json(url: &str, body: &Value) -> Result<Value, FetchError> {
         .send()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
-    ensure_success_status(response.status())?;
+    let status = response.status();
     let text = response
         .text()
         .await
         .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }
 
