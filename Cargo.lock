@@ -6720,9 +6720,11 @@ dependencies = [
 name = "plaesy-adapter-runtime"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "plaesy-domain-workflow",
  "sha2 0.10.9",
  "tempfile",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
