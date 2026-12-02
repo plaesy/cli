@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Fixed
 
+- The web admin forms show each label above its field, with space between fields and a visible button style. Before, the labels and fields ran together with no styling.
 - The web admin page gives a reason beside its disabled actions: no admin session yet, or the API URL is missing. Before, a valid OIDC setting read "valid" while every action stayed disabled with no explanation.
 - The web admin page names the missing setting in its status area when `PLAESY_ADMIN_API_BASE_URL` was not set at build time. Before, the only sign was disabled buttons.
 - The web admin page no longer tells the reader to sign in before the organization list. The not-loaded message says the list loads once an admin session is configured, since the page offers no sign-in step.

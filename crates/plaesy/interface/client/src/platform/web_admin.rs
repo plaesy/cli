@@ -6,7 +6,9 @@ use crate::adapter::http::web::{
     tenancy_define_role_request, tenancy_list_org_members_path, tenancy_list_orgs_path, OrgMember,
     OrgSummary,
 };
-use crate::features::admin::{action_block_reason, api_missing_notice, ORGS_NOT_LOADED};
+use crate::features::admin::{
+    action_block_reason, api_missing_notice, FORM_STYLE, ORGS_NOT_LOADED,
+};
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -297,7 +299,7 @@ fn AdminApp() -> Element {
     let mut members = use_signal(|| None::<(String, Vec<OrgMember>)>);
     let mut members_error = use_signal(|| None::<String>);
     rsx! {
-        style { {STYLE} }
+        style { {STYLE} {FORM_STYLE} }
         div { class: "admin-shell",
             header { class: "topbar",
                 span { class: "brand-mark", "P" }
