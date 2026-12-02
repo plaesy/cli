@@ -21,10 +21,19 @@ fn list_reads_every_page_and_maps_status() {
     assert_eq!(items[1].plaesy_status, None);
     assert_eq!(items[1].assignee, None);
     let seen = http.seen.borrow();
-    assert_eq!(seen[0].url, "https://example.invalid/api/v2/list/900100/task?page=0&include_closed=true");
-    assert_eq!(seen[1].url, "https://example.invalid/api/v2/list/900100/task?page=1&include_closed=true");
+    assert_eq!(
+        seen[0].url,
+        "https://example.invalid/api/v2/list/900100/task?page=0&include_closed=true"
+    );
+    assert_eq!(
+        seen[1].url,
+        "https://example.invalid/api/v2/list/900100/task?page=1&include_closed=true"
+    );
     drop(seen);
-    assert_eq!(http.header(0, "Authorization").as_deref(), Some("tok-clickup"));
+    assert_eq!(
+        http.header(0, "Authorization").as_deref(),
+        Some("tok-clickup")
+    );
 }
 
 #[test]

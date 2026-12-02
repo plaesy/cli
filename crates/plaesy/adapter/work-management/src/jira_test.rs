@@ -36,9 +36,15 @@ fn list_uses_jql_on_search_endpoint_with_basic_auth() {
     drop(seen);
     let expected = format!(
         "Basic {}",
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "bot@example.invalid:api-token")
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            "bot@example.invalid:api-token"
+        )
     );
-    assert_eq!(http.header(0, "Authorization").as_deref(), Some(expected.as_str()));
+    assert_eq!(
+        http.header(0, "Authorization").as_deref(),
+        Some(expected.as_str())
+    );
 }
 
 #[test]
@@ -54,8 +60,14 @@ fn push_status_picks_transition_whose_target_matches() {
     let seen = http.seen.borrow();
     assert_eq!(seen[0].method, Method::Get);
     assert_eq!(seen[1].method, Method::Post);
-    assert_eq!(seen[1].url, "https://example.invalid/rest/api/3/issue/OPS-7/transitions");
-    assert_eq!(seen[1].body.as_deref(), Some(r#"{"transition":{"id":"31"}}"#));
+    assert_eq!(
+        seen[1].url,
+        "https://example.invalid/rest/api/3/issue/OPS-7/transitions"
+    );
+    assert_eq!(
+        seen[1].body.as_deref(),
+        Some(r#"{"transition":{"id":"31"}}"#)
+    );
 }
 
 #[test]

@@ -32,7 +32,9 @@ fn mock_server(replies: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Seen>>>, J
             let (mut stream, _) = listener.accept().expect("terima koneksi");
             let mut reader = BufReader::new(stream.try_clone().expect("salin stream"));
             let mut request_line = String::new();
-            reader.read_line(&mut request_line).expect("baris permintaan");
+            reader
+                .read_line(&mut request_line)
+                .expect("baris permintaan");
             let mut parts = request_line.split_whitespace();
             let method = parts.next().unwrap_or_default().to_owned();
             let path = parts.next().unwrap_or_default().to_owned();
@@ -66,7 +68,9 @@ fn mock_server(replies: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Seen>>>, J
                 "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            stream.write_all(response.as_bytes()).expect("tulis balasan");
+            stream
+                .write_all(response.as_bytes())
+                .expect("tulis balasan");
         }
     });
     (base, log, handle)
@@ -113,7 +117,10 @@ fn clickup_lists_and_pushes_status_over_http() {
         Provider::ClickUp,
         &base,
         "900100",
-        map(&[(PlaesyStatus::Doing, "in progress"), (PlaesyStatus::Done, "complete")]),
+        map(&[
+            (PlaesyStatus::Doing, "in progress"),
+            (PlaesyStatus::Done, "complete"),
+        ]),
     );
     let client = UreqClient;
     let adapter = WorkAdapter::new(&cfg, &client, TOKEN).expect("adapter aktif");
@@ -147,7 +154,10 @@ fn jira_lists_and_transitions_over_http() {
         Provider::Jira,
         &base,
         "OPS",
-        map(&[(PlaesyStatus::Doing, "In Progress"), (PlaesyStatus::Done, "Done")]),
+        map(&[
+            (PlaesyStatus::Doing, "In Progress"),
+            (PlaesyStatus::Done, "Done"),
+        ]),
     );
     let client = UreqClient;
     let adapter = WorkAdapter::new(&cfg, &client, TOKEN).expect("adapter aktif");
@@ -165,7 +175,10 @@ fn jira_lists_and_transitions_over_http() {
     assert_eq!(seen[1].path, "/rest/api/3/issue/OPS-7/transitions");
     assert_eq!(seen[2].method, "POST");
     assert_eq!(seen[2].body, r#"{"transition":{"id":"31"}}"#);
-    assert!(seen[0].auth.as_deref().is_some_and(|value| value.starts_with("Basic ")));
+    assert!(seen[0]
+        .auth
+        .as_deref()
+        .is_some_and(|value| value.starts_with("Basic ")));
 }
 
 #[test]
@@ -193,7 +206,10 @@ fn openproject_lists_and_patches_with_lock_version_over_http() {
     server.join().expect("server selesai");
 
     let seen = seen.lock().expect("kunci log");
-    assert_eq!(seen[0].path, "/api/v3/projects/42/work_packages?pageSize=100");
+    assert_eq!(
+        seen[0].path,
+        "/api/v3/projects/42/work_packages?pageSize=100"
+    );
     assert_eq!(seen[1].method, "GET");
     assert_eq!(seen[2].method, "PATCH");
     assert_eq!(seen[2].path, "/api/v3/work_packages/501");
