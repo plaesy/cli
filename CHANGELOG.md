@@ -50,6 +50,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy server` serves the realtime WebSocket (`GET /v1/ws`, JSON-RPC 2.0) and the task list (`GET /v1/tasks`, read from `--tasks-dir`, default `.plaesy/tasks`). On a loopback bind without tenancy, the WebSocket does not need a bearer token and accepts only the server's own origins (`127.0.0.1` and `localhost` on the bind port, plus `cors_origins`). `--web-dir` serves a built web app at `/`.
+
 - Web client chat state and screen for the JSON-RPC WebSocket protocol in `plaesy-interface-client`: `adapter/ws/rpc.rs` (request builders, frame parsing, `reconnect_delay`) and `features/chat/state.rs` (threads, streaming, cancel, resume with `last_seq`, resend of unacknowledged `chat.send` with the same `client_msg_id`). The browser connection is refused until the endpoint accepts browser authentication (see `docs/platform/realtime-ws-rpc.md`). The task screen states that no task REST API exists.
 
 - Prototype realtime endpoint `GET /v1/ws` in `plaesy-interface-http` (not mounted in `plaesy server` yet). The handshake requires a bearer access token and an allowlisted `Origin` (401/403 before upgrade). Messages are JSON-RPC 2.0 with `chat.send` (streams `chat.delta` notifications, then a response), `chat.cancel`, and a `notification` event on connect. Messages are limited to 64 KiB. Thread events carry a `seq`, and `session.resume` replays from a 500-event or 1 MiB buffer, or sends `session.resync_required`. `chat.send` needs a `client_msg_id` and is processed once. A 20-second heartbeat closes unanswered connections. The chat method is a dummy echo. See `docs/platform/realtime-ws-rpc.md`.

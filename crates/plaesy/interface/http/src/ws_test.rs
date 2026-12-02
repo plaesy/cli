@@ -840,3 +840,17 @@ fn reconnect_delay_grows_exponentially_with_jitter_and_cap() {
         Duration::from_millis(50)
     );
 }
+
+#[tokio::test]
+async fn local_mode_accepts_allowed_origin_without_token() {
+    let addr = spawn_server(WsApp::local(vec![ORIGIN.to_owned()])).await;
+    let client = connect(addr, None, Some(ORIGIN)).await;
+    assert!(client.is_ok(), "handshake tanpa token harus diterima: {client:?}");
+}
+
+#[tokio::test]
+async fn local_mode_still_rejects_foreign_origin() {
+    let addr = spawn_server(WsApp::local(vec![ORIGIN.to_owned()])).await;
+    let client = connect(addr, None, Some("https://evil.example.test")).await;
+    assert!(client.is_err(), "origin asing harus ditolak walau tanpa token");
+}
