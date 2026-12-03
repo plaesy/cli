@@ -4,6 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::loop_run::config::Threshold;
+use crate::loop_run::learnings;
 use crate::loop_run::measure::Measurement;
 
 /// A writer that keeps its bytes so a test can read them afterwards.
@@ -26,7 +28,7 @@ fn options(dir: &std::path::Path, step_clean: bool, config: Config) -> (Options,
         state_path: dir.join("state.json"),
         report_dir: dir.join("reports"),
         config,
-        step: Box::new(move |_, _| {
+        step: Box::new(move |_, _, _| {
             Ok(StepResult {
                 clean: step_clean,
                 ..StepResult::default()
@@ -119,7 +121,7 @@ fn iteration_cap_stops_before_the_next_step_and_is_reported() {
 #[test]
 fn token_cap_stops_once_reported_usage_reaches_it() {
     let dir = tempfile::tempdir().unwrap();
-    let step: Step = Box::new(|_, _| {
+    let step: Step = Box::new(|_, _, _| {
         Ok(StepResult {
             clean: true,
             tokens: Some(60),
@@ -149,7 +151,7 @@ fn token_cap_stops_once_reported_usage_reaches_it() {
 #[test]
 fn unreported_token_usage_never_trips_the_token_cap_and_is_disclosed() {
     let dir = tempfile::tempdir().unwrap();
-    let step: Step = Box::new(|_, _| {
+    let step: Step = Box::new(|_, _, _| {
         Ok(StepResult {
             clean: true,
             tokens: None,
@@ -207,7 +209,7 @@ fn each_step_receives_the_remaining_wall_clock_budget() {
     let dir = tempfile::tempdir().unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
-    let step: Step = Box::new(move |_, remaining| {
+    let step: Step = Box::new(move |_, remaining, _| {
         sink.lock().unwrap().push(remaining);
         Ok(StepResult {
             clean: true,
@@ -233,7 +235,7 @@ fn no_wall_clock_remaining_is_passed_when_the_cap_is_off() {
     let dir = tempfile::tempdir().unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
-    let step: Step = Box::new(move |_, remaining| {
+    let step: Step = Box::new(move |_, remaining, _| {
         sink.lock().unwrap().push(remaining);
         Ok(StepResult {
             clean: true,
@@ -248,4 +250,90 @@ fn no_wall_clock_remaining_is_passed_when_the_cap_is_off() {
     };
     driver_with(dir.path(), config, step).run().unwrap();
     assert_eq!(seen.lock().unwrap().as_slice(), &[None]);
+}
+
+#[test]
+fn a_run_that_started_a_step_records_its_failures_and_the_next_run_gets_them_as_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let learnings = dir.path().join("learnings.md");
+    let config = Config {
+        clean_cycles_for_completion: 0,
+        max_run_iterations: 2,
+        thresholds: vec![Threshold {
+            name: "coverage".into(),
+            min: 80.0,
+            mandatory: true,
+        }],
+        ..Config::default()
+    };
+    // First run: every step fails, so the run pauses at the iteration cap.
+    let failing: Step = Box::new(|_, _, _| Err("connection refused by model endpoint".into()));
+    let (mut opt, _out) = options(dir.path(), true, config.clone());
+    opt.step = failing;
+    opt.learnings_path = Some(learnings.clone());
+    Driver::new(opt).unwrap().run().unwrap();
+
+    let records = learnings::read(&learnings).unwrap();
+    assert_eq!(
+        records.len(),
+        1,
+        "one record for the one run that started steps"
+    );
+    assert_eq!(records[0].outcome, "paused");
+    assert_eq!(records[0].attempts, 2);
+    assert_eq!(records[0].clean_steps, 0);
+    assert_eq!(
+        records[0].failures,
+        vec!["connection refused by model endpoint".to_owned()]
+    );
+
+    // Second run (state reset): the step must receive the first run's record as context.
+    std::fs::remove_file(dir.path().join("state.json")).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let step: Step = Box::new(move |_, _, context| {
+        sink.lock().unwrap().push(context.to_owned());
+        Ok(StepResult {
+            clean: true,
+            ..StepResult::default()
+        })
+    });
+    let (mut opt, _out) = options(dir.path(), true, config);
+    opt.step = step;
+    opt.learnings_path = Some(learnings.clone());
+    Driver::new(opt).unwrap().run().unwrap();
+
+    let contexts = seen.lock().unwrap();
+    assert!(!contexts.is_empty());
+    assert!(
+        contexts[0].contains("connection refused by model endpoint"),
+        "{}",
+        contexts[0]
+    );
+    assert_eq!(learnings::read(&learnings).unwrap().len(), 2);
+}
+
+#[test]
+fn a_run_that_never_started_a_step_writes_no_learnings_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let learnings = dir.path().join("learnings.md");
+    let start = Utc::now();
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let config = Config {
+        clean_cycles_for_completion: 0,
+        ..Config::default()
+    };
+    let (mut opt, _out) = options(dir.path(), true, config);
+    opt.learnings_path = Some(learnings.clone());
+    opt.now = Box::new(move || {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            start
+        } else {
+            start + chrono::Duration::seconds(241 * 60)
+        }
+    });
+    let mut driver = Driver::new(opt).unwrap();
+    driver.run().unwrap();
+    assert_eq!(driver.status(), "paused");
+    assert!(!learnings.exists(), "no step ran, so nothing is recorded");
 }

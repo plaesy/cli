@@ -13,6 +13,7 @@ use thiserror::Error;
 
 use super::completion::{read_candidates, unmet_thresholds, write_report};
 use super::config::Config;
+use super::learnings::{self, Record};
 use super::measure::Measurement;
 use super::queue::{Finding, Queue};
 use super::state::{self, State, StateError};
@@ -43,7 +44,8 @@ pub struct Options {
     pub measure: MeasureFn,
     /// `None` means the tree is treated as clean.
     pub dirty: Option<DirtyFn>,
-    /// Learnings file whose candidate rules the reports list.
+    /// Learnings file. The reports list its candidate rules, each run starts from the records in it
+    /// that share topics with the configuration, and each run that started a step appends one record.
     pub learnings_path: Option<PathBuf>,
     /// Receives progress lines. It never receives a question.
     pub out: Box<dyn Write>,
@@ -60,6 +62,14 @@ pub struct Driver {
     last_unmet: Vec<String>,
     cap_ended: Option<String>,
     last_failure: Option<String>,
+    /// Learnings context given to every step of this run. Empty when there is none.
+    context: String,
+    /// Steps this run started. A run with none writes no learnings record.
+    attempts: u32,
+    /// Steps of this run that finished without a failure.
+    clean_steps: u32,
+    /// Distinct failure messages of this run, in order.
+    run_failures: Vec<String>,
 }
 
 impl Driver {
@@ -84,6 +94,10 @@ impl Driver {
             last_unmet: Vec::new(),
             cap_ended: None,
             last_failure: None,
+            context: String::new(),
+            attempts: 0,
+            clean_steps: 0,
+            run_failures: Vec::new(),
         })
     }
 
@@ -106,6 +120,7 @@ impl Driver {
             self.st.started_at = self.now_rfc3339();
         }
         self.beat()?;
+        self.load_context();
 
         loop {
             let iter = self.st.current_iteration + 1;
@@ -121,7 +136,8 @@ impl Driver {
 
             self.beat()?;
             let wall_remaining = self.wall_remaining();
-            let (result, error) = match (self.opt.step)(iter, wall_remaining) {
+            self.attempts += 1;
+            let (result, error) = match (self.opt.step)(iter, wall_remaining, &self.context) {
                 Ok(result) => (result, None),
                 Err(e) => (StepResult::default(), Some(e)),
             };
@@ -145,9 +161,13 @@ impl Driver {
                 self.last_failure = None;
                 self.st.consecutive_failures = 0;
                 self.st.clean_cycles += 1;
+                self.clean_steps += 1;
                 writeln!(self.opt.out, "iteration {iter}: clean")?;
             } else {
                 let failure = error.unwrap_or_else(|| "step reported a failure".into());
+                if !self.run_failures.contains(&failure) {
+                    self.run_failures.push(failure.clone());
+                }
                 self.last_failure = Some(failure.clone());
                 self.st.consecutive_failures += 1;
                 self.st.clean_cycles = 0;
@@ -292,6 +312,59 @@ impl Driver {
         ]
     }
 
+    /// Reads the learnings that share topics with this configuration, once per run.
+    /// An unreadable file leaves the run without context, and that is recorded as a decision.
+    fn load_context(&mut self) {
+        let Some(path) = self.opt.learnings_path.clone() else {
+            return;
+        };
+        let cfg = &self.opt.config;
+        let mut texts: Vec<&str> = cfg.thresholds.iter().map(|t| t.name.as_str()).collect();
+        texts.push(cfg.step_command.as_str());
+        if let Some(step) = cfg.step.as_ref() {
+            texts.push(step.command.as_str());
+        }
+        let query = learnings::topics_of(&texts);
+        match learnings::read(&path) {
+            Ok(records) => self.context = learnings::context_for(&records, &query),
+            Err(e) => self.decide(
+                &format!("learnings not read: {e}"),
+                "run continued without learnings context (default)",
+            ),
+        }
+    }
+
+    /// Appends this run's record when at least one step started. A write failure is reported
+    /// on the output and does not change the run's status.
+    fn record_learnings(&mut self, status: &str, reason: &str) -> Result<(), DriverError> {
+        let Some(path) = self.opt.learnings_path.clone() else {
+            return Ok(());
+        };
+        if self.attempts == 0 {
+            return Ok(());
+        }
+        let cfg = &self.opt.config;
+        let mut texts: Vec<&str> = cfg.thresholds.iter().map(|t| t.name.as_str()).collect();
+        texts.push(cfg.step_command.as_str());
+        if let Some(step) = cfg.step.as_ref() {
+            texts.push(step.command.as_str());
+        }
+        let record = Record {
+            run_id: self.st.started_at.clone(),
+            ended_at: self.now_rfc3339(),
+            outcome: status.to_owned(),
+            reason: reason.to_owned(),
+            attempts: self.attempts,
+            clean_steps: self.clean_steps,
+            failures: self.run_failures.clone(),
+            topics: learnings::topics_of(&texts).into_iter().collect(),
+        };
+        if let Err(e) = learnings::append(&path, &record) {
+            writeln!(self.opt.out, "learnings not written: {e}")?;
+        }
+        Ok(())
+    }
+
     /// Records this process as the live driver, with the current time.
     fn beat(&mut self) -> Result<(), DriverError> {
         self.st.driver_pid = i64::from(std::process::id());
@@ -348,6 +421,7 @@ impl Driver {
         self.st.status = status.to_owned();
         state::save(&self.opt.state_path, &self.st)?;
         writeln!(self.opt.out, "run ended: {status} ({reason})")?;
+        self.record_learnings(status, reason)?;
         Ok(())
     }
 

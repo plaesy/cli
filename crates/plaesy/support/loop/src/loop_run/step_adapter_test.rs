@@ -23,5 +23,5 @@ fn an_openai_step_without_an_endpoint_is_refused() {
 fn no_step_command_fails_the_step_instead_of_passing_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut step = new_step(&Config::default(), dir.path(), dir.path(), process_env()).unwrap();
-    assert!(step(1, None).is_err());
+    assert!(step(1, None, "").is_err());
 }

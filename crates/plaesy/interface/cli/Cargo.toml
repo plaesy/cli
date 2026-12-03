@@ -31,6 +31,7 @@ plaesy-interface-http = { path = "../http" }
 tower-http = { workspace = true }
 plaesy-adapter-tenancy-postgres = { path = "../../adapter/tenancy-postgres" }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
+getrandom = "0.3"
 axum = { workspace = true }
 plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }

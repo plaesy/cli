@@ -35,6 +35,7 @@ pub mod dashboard;
 pub mod decisions;
 pub mod delegate;
 pub mod design_cmd;
+pub mod device;
 pub mod doc_cmd;
 pub mod doctor;
 pub mod export;
@@ -134,6 +135,8 @@ pub enum Command {
     Server(server::Args),
     /// Durable local notifications: input needed, ready to merge, merged, closed
     Notify(notify::Args),
+    /// Device pairing, tokens, rotation, and revocation for the document API.
+    Device(device::Args),
     /// Install the plaesy CLI to a well-known bin directory
     Install,
     /// Remove the installed plaesy binary and PATH entry while preserving user data
@@ -299,6 +302,7 @@ impl Command {
             Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
             Self::Notify(_) => "notify",
+            Self::Device(_) => "device",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
         })
@@ -383,6 +387,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Agent(args) => agent_serve::run_agent(&args),
         Command::Server(args) => server::run(&args),
         Command::Notify(args) => notify::run(&args),
+        Command::Device(args) => device::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
         Command::Repair => install::repair(),

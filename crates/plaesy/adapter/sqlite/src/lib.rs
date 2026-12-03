@@ -10,8 +10,14 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
 
+mod device_store;
+
+#[cfg(test)]
+#[path = "device_store_test.rs"]
+mod device_store_test;
+
 /// Versi skema terbaru yang didukung adapter ini.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Penyimpanan dokumen di satu berkas SQLite.
 #[derive(Debug)]
@@ -68,7 +74,8 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
     if found == SCHEMA_VERSION {
         return Ok(());
     }
-    // Versi 0: database baru atau kosong. Semua langkah dalam satu transaksi.
+    // Versi 0 (kosong) dan versi 1 (hanya dokumen) naik ke 2. Semua langkah dalam satu transaksi,
+    // dan setiap CREATE memakai IF NOT EXISTS agar aman dijalankan ulang.
     conn.execute_batch(
         "BEGIN;
          CREATE TABLE IF NOT EXISTS documents (
@@ -77,7 +84,23 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
              body TEXT NOT NULL,
              PRIMARY KEY (kind, id)
          );
-         PRAGMA user_version = 1;
+         CREATE TABLE IF NOT EXISTS devices (
+             id TEXT PRIMARY KEY,
+             label TEXT NOT NULL,
+             scopes TEXT NOT NULL,
+             token_hash TEXT NOT NULL,
+             token_expires_at INTEGER NOT NULL,
+             previous_hash TEXT,
+             previous_valid_until INTEGER NOT NULL DEFAULT 0,
+             revoked_at INTEGER
+         );
+         CREATE TABLE IF NOT EXISTS pairings (
+             code_hash TEXT PRIMARY KEY,
+             expires_at INTEGER NOT NULL,
+             scopes TEXT NOT NULL,
+             redeemed_at INTEGER
+         );
+         PRAGMA user_version = 2;
          COMMIT;",
     )
     .map_err(|e| backend(&e))
