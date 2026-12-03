@@ -5238,6 +5238,7 @@ dependencies = [
 name = "plaesy-adapter-sqlite"
 version = "0.0.1"
 dependencies = [
+ "plaesy-domain-identity",
  "plaesy-service",
  "rusqlite",
  "serde_json",
