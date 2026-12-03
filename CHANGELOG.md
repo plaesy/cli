@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy agent gc` removes finished agent tasks and messages older than 30 days (`--older-than-days <n>` changes the window, `--dry-run` only counts). Tasks that are still `submitted`, `working`, or `input-required` are never removed, and neither are pending messages whose task was canceled. Purging is explicit: `agent serve` never removes anything. A purged ID is not deduplicated afterwards, so a later send with that ID opens a new task.
 - `plaesy agent serve` publishes an Agent Card at `GET /.well-known/agent.json`, with the name, description, version, capabilities, and skills of the agent protocol. It follows the same bearer-token rule as the other routes, and it carries no token or local path.
 - `plaesy chat` `/goal <objective>` sets the goal and sends the objective as the next turn at once, so the provider starts work without another message. The judge after each turn decides whether to continue, as before. `/goal` alone still shows the goal, and `/goal clear` still removes it.
 - The memory MCP server has `memory_fingerprint`, `memory_update`, and `memory_archive`. An agent reads a note's SHA-256 first; an update or archive is refused unless the hash still matches. Updates need a reason of correction, new-evidence, clarification, or other. Archives need completed, obsolete, superseded, consolidated, or other. The change is audited without note content and reindexed at once.
@@ -43,7 +44,7 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 - Add `plaesy tasks board`, a text view of every spec's tasks as one column per status folder with a count per column and titles cut to 60 characters.
 - Add optional global Codex and Claude lifecycle hooks and a shared `learning-loop` skill to retrieve Plaesy memory at session start and preserve durable project outcomes at closeout. MCP `memory_remember` now accepts typed graph metadata; read-only mode also rejects session-summary writes.
 - Add `plaesy dashboard`: a static offline HTML page of task counts and delegate usage totals.
-- Relay messages report a status (`menunggu`, `diambil`, `selesai`, `gagal`) and attempt count; a released or expired claim retries up to five attempts before it becomes `gagal`, and done messages can be purged after a retention period. The CLI does not yet expose release or purge.
+- Relay messages report a status (`menunggu`, `diambil`, `selesai`, `gagal`) and attempt count; a released or expired claim retries up to five attempts before it becomes `gagal`, and finished messages and tasks can be purged after the retention period with `plaesy agent gc`. The CLI does not yet expose release.
 - Add task comments: `plaesy tasks comment <id> <text>` appends a comment, `plaesy tasks comments <id>`
   lists them with their `@name` mentions, and `plaesy tasks comments <id> --delete <comment-id>` removes
   one. Comments are stored in `comments.jsonl` in the task folder.

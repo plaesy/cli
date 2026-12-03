@@ -49,11 +49,14 @@ pub struct AgentArgs {
 pub enum AgentAction {
     /// Serve the agent protocol routes on loopback.
     Serve(Args),
+    /// Remove finished tasks and messages older than the 30-day retention (or `--older-than-days`).
+    Gc(super::agent_gc::GcArgs),
 }
 
 pub fn run_agent(args: &AgentArgs) -> CliResult {
     match &args.command {
         AgentAction::Serve(serve_args) => run(serve_args),
+        AgentAction::Gc(gc_args) => super::agent_gc::run(gc_args),
     }
 }
 

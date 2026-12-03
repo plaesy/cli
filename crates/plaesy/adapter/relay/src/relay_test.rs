@@ -348,8 +348,9 @@ fn purge_removes_only_done_messages_older_than_limit() {
         .unwrap();
     assert_eq!(
         store
-            .purge_completed(std::time::Duration::from_secs(86_400))
-            .unwrap(),
+            .purge_completed(std::time::Duration::from_secs(86_400), false)
+            .unwrap()
+            .messages,
         1
     );
     assert!(store.find("old-done").unwrap().is_none());
@@ -403,8 +404,9 @@ fn opening_database_with_lease_schema_migrates_attempts_and_ack_times() {
     // The legacy RFC 3339 acknowledgment time was converted, so only the old row is purged.
     assert_eq!(
         store
-            .purge_completed(std::time::Duration::from_secs(3600))
-            .unwrap(),
+            .purge_completed(std::time::Duration::from_secs(3600), false)
+            .unwrap()
+            .messages,
         1
     );
     assert!(store.find("old-acked").unwrap().is_none());
@@ -584,4 +586,166 @@ fn send_task_reuses_an_orphan_task_row_only_when_it_is_still_submitted_to_the_sa
         Err(MessageError::IdempotencyConflict)
     ));
     assert!(store.inbox("gamma", 10).expect("inbox").is_empty());
+}
+
+/// Opens a task and finishes it through each terminal path, then leaves some unfinished.
+/// Returns the store after the setup, with `now` as the clock used for every timestamp.
+fn seeded_gc_store(path: &std::path::Path) -> MessageStore {
+    let mut store = MessageStore::open(path).unwrap();
+    // completed: acknowledged by the recipient.
+    store.send_task("done", "a", "b", "x").unwrap();
+    assert!(store.acknowledge("done", "b").unwrap());
+    // canceled, but its message was already acknowledged: both rows are finished.
+    store.send_task("canceled-done", "a", "b", "x").unwrap();
+    store
+        .set_task_state("a", "canceled-done", TaskState::Canceled)
+        .unwrap();
+    assert!(store.acknowledge("canceled-done", "b").unwrap());
+    // failed: the message is released on every attempt, so it becomes gagal.
+    store.send_task("failed", "a", "b", "x").unwrap();
+    for _ in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("b", 60).unwrap().unwrap();
+        let owner = claimed.lease_owner.clone().unwrap();
+        store.release_claim("failed", "b", &owner, "boom").unwrap();
+    }
+    // canceled, but the message is still pending: it must survive.
+    store.send_task("canceled-pending", "a", "b", "x").unwrap();
+    store
+        .set_task_state("a", "canceled-pending", TaskState::Canceled)
+        .unwrap();
+    // unfinished: never removed, whatever its age.
+    store.send_task("submitted", "a", "b", "x").unwrap();
+    store.send_task("working", "a", "b", "x").unwrap();
+    store
+        .set_task_state("a", "working", TaskState::Working)
+        .unwrap();
+    store
+}
+
+#[test]
+fn gc_removes_finished_tasks_after_retention_and_keeps_unfinished_ones() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("relay.sqlite");
+    let mut store = seeded_gc_store(&path);
+    let now = chrono::Utc::now();
+
+    // Within retention nothing is removed.
+    let early = store.purge_at(now, RETENTION, false).unwrap();
+    assert_eq!(
+        early,
+        PurgeReport {
+            unfinished_tasks: 2,
+            ..PurgeReport::default()
+        }
+    );
+
+    // After retention the three finished paths are removed, and the pending message is kept.
+    let later = now + chrono::Duration::days(31);
+    let report = store.purge_at(later, RETENTION, false).unwrap();
+    assert_eq!(report.messages, 3, "done, canceled-done, failed");
+    assert_eq!(report.tasks, 3, "done, canceled-done, failed");
+    // canceled-pending is terminal but kept (its message is pending), so only these two are unfinished.
+    assert_eq!(report.unfinished_tasks, 2, "submitted, working");
+    assert_eq!(report.unreadable_tasks, 0);
+    assert!(store.task_state("a", "done").unwrap().is_none());
+    assert!(store.task_state("a", "failed").unwrap().is_none());
+    assert!(store.find("failed").unwrap().is_none());
+    assert_eq!(
+        store.task_state("a", "canceled-pending").unwrap(),
+        Some(TaskState::Canceled)
+    );
+    assert!(store.find("canceled-pending").unwrap().is_some());
+    assert_eq!(
+        store.task_state("a", "submitted").unwrap(),
+        Some(TaskState::Submitted)
+    );
+    assert_eq!(
+        store.task_state("a", "working").unwrap(),
+        Some(TaskState::Working)
+    );
+}
+
+#[test]
+fn gc_dry_run_reports_the_same_counts_and_deletes_nothing() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("relay.sqlite");
+    let mut store = seeded_gc_store(&path);
+    let later = chrono::Utc::now() + chrono::Duration::days(31);
+
+    let dry = store.purge_at(later, RETENTION, true).unwrap();
+    assert_eq!(dry.messages, 3);
+    assert_eq!(dry.tasks, 3);
+    assert!(
+        store.find("failed").unwrap().is_some(),
+        "dry run must not delete"
+    );
+    assert!(store.task_state("a", "done").unwrap().is_some());
+
+    let real = store.purge_at(later, RETENTION, false).unwrap();
+    assert_eq!(real, dry);
+    // A second purge finds nothing left to remove.
+    let again = store.purge_at(later, RETENTION, false).unwrap();
+    assert_eq!((again.messages, again.tasks), (0, 0));
+}
+
+#[test]
+fn gc_keeps_terminal_task_whose_timestamp_cannot_be_read() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send_task("broken", "a", "b", "x").unwrap();
+    assert!(store.acknowledge("broken", "b").unwrap());
+    store
+        .connection
+        .execute(
+            "UPDATE relay_tasks SET updated_at='not-a-time' WHERE id='broken'",
+            [],
+        )
+        .unwrap();
+    let report = store
+        .purge_at(
+            chrono::Utc::now() + chrono::Duration::days(365),
+            RETENTION,
+            false,
+        )
+        .unwrap();
+    assert_eq!(report.unreadable_tasks, 1);
+    assert_eq!((report.messages, report.tasks), (0, 0));
+    assert_eq!(
+        store.task_state("a", "broken").unwrap(),
+        Some(TaskState::Completed)
+    );
+}
+
+#[test]
+fn gc_survives_restart_and_keeps_idempotency_for_kept_ids() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("relay.sqlite");
+    {
+        let mut store = seeded_gc_store(&path);
+        let later = chrono::Utc::now() + chrono::Duration::days(31);
+        store.purge_at(later, RETENTION, false).unwrap();
+    }
+    // Reopening the file sees the same rows as the purge left them.
+    let mut store = MessageStore::open(&path).unwrap();
+    assert_eq!(
+        store.task_state("a", "submitted").unwrap(),
+        Some(TaskState::Submitted)
+    );
+    // A kept id replays to its current state, with no new row.
+    assert_eq!(
+        store.send_task("submitted", "a", "b", "x").unwrap(),
+        TaskState::Submitted
+    );
+    assert_eq!(
+        store.send_task("canceled-pending", "a", "b", "x").unwrap(),
+        TaskState::Canceled
+    );
+    assert!(matches!(
+        store.send_task("submitted", "a", "b", "different"),
+        Err(MessageError::IdempotencyConflict)
+    ));
+    // A purged id is a new task; the retention window must exceed the sender's retry window.
+    assert_eq!(
+        store.send_task("done", "a", "b", "x").unwrap(),
+        TaskState::Submitted
+    );
 }

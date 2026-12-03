@@ -20,6 +20,10 @@ const MAX_ERROR_BYTES: usize = 1024;
 /// attempt was released or its lease expired, the message becomes `gagal`.
 pub const MAX_ATTEMPTS: u32 = 5;
 
+/// How long finished messages and tasks are kept before `plaesy agent gc` removes them.
+/// This is the 30-day default in `docs/platform/agent-protocol-design.md`, which the owner can revoke.
+pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
 /// Columns added after the first schema. Each one is added on open when missing.
 const MIGRATED_COLUMNS: [(&str, &str); 6] = [
     ("lease_owner", "TEXT"),
@@ -514,18 +518,144 @@ impl MessageStore {
         Ok(changed == 1)
     }
 
-    /// Deletes done messages whose acknowledgment is older than `older_than`.
-    /// Failed and unfinished messages are kept. A purged ID is no longer deduplicated,
-    /// so choose a retention period longer than any sender's retry window.
-    pub fn purge_completed(&mut self, older_than: Duration) -> Result<usize, MessageError> {
-        let age_ms = i64::try_from(older_than.as_millis()).unwrap_or(i64::MAX);
-        let cutoff_ms = chrono::Utc::now().timestamp_millis().saturating_sub(age_ms);
-        let removed = self.connection.execute(
-            "DELETE FROM relay_messages WHERE acknowledged_at IS NOT NULL AND acked_at_epoch_ms IS NOT NULL AND acked_at_epoch_ms<=?1",
-            params![cutoff_ms],
-        )?;
-        Ok(removed)
+    /// Removes finished messages and tasks older than `older_than`, in one transaction.
+    ///
+    /// Rules, with `cutoff = now - older_than`:
+    /// - A message is removed only when it is finished and old: acknowledged at or before the
+    ///   cutoff, or finally released (`gagal`) at or before the cutoff. A message whose task exists
+    ///   and is not itself finished and old is kept. So a pending or claimed message is never
+    ///   dropped, even when its task was canceled.
+    /// - A task is removed only when it is `completed`, `failed`, or `canceled`, its `updated_at`
+    ///   is at or before the cutoff, and no message with its id remains.
+    /// - `submitted`, `working`, and `input-required` tasks are never removed. A task whose
+    ///   timestamp cannot be read is kept and counted in `unreadable_tasks`.
+    ///
+    /// A purged ID is no longer deduplicated: a later send with that ID opens a new task. Choose
+    /// a retention period longer than any sender's retry window. With `dry_run`, the same logic
+    /// runs and the transaction is rolled back, so the report shows what a real purge would remove.
+    pub fn purge_completed(
+        &mut self,
+        older_than: Duration,
+        dry_run: bool,
+    ) -> Result<PurgeReport, MessageError> {
+        self.purge_at(chrono::Utc::now(), older_than, dry_run)
     }
+
+    /// `purge_completed` with an explicit clock, so tests do not depend on wall time.
+    fn purge_at(
+        &mut self,
+        now: chrono::DateTime<chrono::Utc>,
+        older_than: Duration,
+        dry_run: bool,
+    ) -> Result<PurgeReport, MessageError> {
+        let age_ms = i64::try_from(older_than.as_millis()).unwrap_or(i64::MAX);
+        let cutoff_ms = now.timestamp_millis().saturating_sub(age_ms);
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut report = PurgeReport::default();
+
+        let candidates: Vec<(String, String)> = {
+            let mut statement = tx.prepare(
+                "SELECT id, sender FROM relay_messages
+                 WHERE (acknowledged_at IS NOT NULL AND acked_at_epoch_ms<=?1)
+                    OR (acknowledged_at IS NULL AND failed_at_epoch_ms<=?1)",
+            )?;
+            let rows = statement.query_map([cutoff_ms], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (id, sender) in candidates {
+            let task: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT state, updated_at FROM relay_tasks WHERE sender=?1 AND id=?2",
+                    params![sender, id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let removable = match task {
+                None => true,
+                Some((state, updated_at)) => finished_before(&state, &updated_at, cutoff_ms),
+            };
+            if removable {
+                tx.execute(
+                    "DELETE FROM relay_messages WHERE id=?1 AND sender=?2",
+                    params![id, sender],
+                )?;
+                report.messages += 1;
+            }
+        }
+
+        let finished: Vec<(String, String, String)> = {
+            let mut statement = tx.prepare(
+                "SELECT sender, id, updated_at FROM relay_tasks
+                 WHERE state IN ('completed','failed','canceled')",
+            )?;
+            let rows =
+                statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (sender, id, updated_at) in finished {
+            let Some(updated_ms) = timestamp_ms(&updated_at) else {
+                report.unreadable_tasks += 1;
+                continue;
+            };
+            if updated_ms > cutoff_ms {
+                continue;
+            }
+            let has_message: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM relay_messages WHERE sender=?1 AND id=?2)",
+                params![sender, id],
+                |row| row.get(0),
+            )?;
+            if has_message {
+                continue;
+            }
+            tx.execute(
+                "DELETE FROM relay_tasks WHERE sender=?1 AND id=?2",
+                params![sender, id],
+            )?;
+            report.tasks += 1;
+        }
+
+        report.unfinished_tasks = tx.query_row(
+            "SELECT COUNT(*) FROM relay_tasks WHERE state IN ('submitted','working','input-required')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )? as usize;
+
+        if dry_run {
+            tx.rollback()?;
+        } else {
+            tx.commit()?;
+        }
+        Ok(report)
+    }
+}
+
+/// Counts from one purge. In a dry run they describe what a real purge would remove.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PurgeReport {
+    /// Messages removed.
+    pub messages: usize,
+    /// Task rows removed.
+    pub tasks: usize,
+    /// Tasks still `submitted`, `working`, or `input-required`. These are never removed.
+    pub unfinished_tasks: usize,
+    /// Finished tasks whose `updated_at` cannot be parsed. They are kept.
+    pub unreadable_tasks: usize,
+}
+
+/// Whether `state` is terminal and `updated_at` is at or before `cutoff_ms`.
+fn finished_before(state: &str, updated_at: &str, cutoff_ms: i64) -> bool {
+    TaskState::parse(state).is_some_and(TaskState::is_terminal)
+        && timestamp_ms(updated_at).is_some_and(|ms| ms <= cutoff_ms)
+}
+
+/// Parses an RFC 3339 timestamp into Unix milliseconds. Text that does not parse gives `None`.
+fn timestamp_ms(text: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|parsed| parsed.timestamp_millis())
 }
 
 /// Adds columns missing from an older database. Runs in one immediate transaction,
