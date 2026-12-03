@@ -5,8 +5,8 @@
 //! person still decides what to do. The gateway opens no network port; it only reads the local
 //! relay database of the repository.
 
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::thread;
 use std::time::Duration;
 
 use super::chat_agents;
@@ -20,7 +20,7 @@ pub struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Action {
-    /// Keep polling the relay for messages to one agent name and print each new one.
+    /// Watch the relay for messages to one agent name and print each new one.
     Serve(ServeArgs),
 }
 
@@ -32,7 +32,7 @@ pub struct ServeArgs {
     /// Repository whose relay database is read.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
-    /// Seconds between polls.
+    /// Fallback check interval in seconds, used when file watching is unavailable.
     #[arg(long, default_value_t = 5)]
     pub interval: u64,
 }
@@ -46,14 +46,48 @@ pub fn run(args: &Args) -> CliResult {
 fn serve_forever(serve: &ServeArgs) -> CliResult {
     let interval = Duration::from_secs(serve.interval.max(1));
     eprintln!(
-        "gateway: polling relay for {} every {}s (Ctrl+C to stop)",
+        "gateway: watching relay for {} (fallback check every {}s, Ctrl+C to stop)",
         serve.agent,
         interval.as_secs()
     );
-    chat_agents::spawn_listener(serve.path.clone(), serve.agent.clone(), interval, |text| {
-        println!("{text}");
-    });
-    loop {
-        thread::park();
+    let listener = chat_agents::spawn_listener(
+        serve.path.clone(),
+        serve.agent.clone(),
+        interval,
+        |text| write_line(&mut io::stdout().lock(), &terminal_safe(text)),
+        |problem| eprintln!("gateway: {problem}"),
+    );
+    // The listener runs until it fails. A closed stdout or a panic ends it, and the gateway exits
+    // with that error instead of parking forever.
+    match listener.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => Err(format!("gateway: stopped, stdout could not be written: {err}").into()),
+        Err(_) => Err("gateway: stopped, the listener thread panicked".into()),
     }
 }
+
+/// Writes one line and flushes it. A write error, such as a closed pipe, is returned to the caller.
+fn write_line(out: &mut impl Write, text: &str) -> io::Result<()> {
+    writeln!(out, "{text}")?;
+    out.flush()
+}
+
+/// Makes relay text safe to print. Line feeds and tabs are kept. Every other control character
+/// (escape, carriage return, bell, and the C1 range such as U+009B) is written as a visible
+/// `\u{..}` escape, so a message cannot clear the screen, set colors, or overwrite the line.
+#[must_use]
+pub fn terminal_safe(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '\n' || c == '\t' || !c.is_control() {
+            out.push(c);
+        } else {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "gateway_test.rs"]
+mod gateway_test;

@@ -8,8 +8,14 @@ publish = false
 description = "Antarmuka baris perintah (ADR 0003: interface/cli)."
 
 [dependencies]
+libc = { workspace = true }
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
+plaesy-adapter-design-ir = { path = "../../adapter/design-ir" }
+plaesy-adapter-docx = { path = "../../adapter/docx" }
+plaesy-domain-document = { path = "../../domain/document" }
 plaesy-adapter-runstore = { path = "../../adapter/runstore" }
+plaesy-adapter-worktree = { path = "../../adapter/worktree" }
+plaesy-adapter-runtime = { path = "../../adapter/runtime" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
 plaesy-adapter-codegen-js = { path = "../../adapter/codegen-js" }
 plaesy-adapter-codegen-go = { path = "../../adapter/codegen-go" }
@@ -17,17 +23,26 @@ plaesy-adapter-import-sql = { path = "../../adapter/import-sql" }
 plaesy-adapter-import-code-rust = { path = "../../adapter/import-code-rust" }
 plaesy-adapter-import-code-python = { path = "../../adapter/import-code-python" }
 plaesy-domain-api = { path = "../../domain/api" }
+plaesy-domain-identity = { path = "../../domain/identity" }
 rusqlite = { workspace = true }
 notify = { workspace = true }
 plaesy-interface-acp = { path = "../acp" }
 plaesy-interface-http = { path = "../http" }
-plaesy-domain-identity = { path = "../../domain/identity" }
+tower-http = { workspace = true }
+plaesy-adapter-tenancy-postgres = { path = "../../adapter/tenancy-postgres" }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 getrandom = "0.3"
 axum = { workspace = true }
 plaesy-adapter-model-ollama = { path = "../../adapter/model-ollama" }
 plaesy-adapter-model-openai-tools = { path = "../../adapter/model-openai-tools" }
 plaesy-adapter-memory = { path = "../../adapter/memory" }
+plaesy-adapter-pptx = { path = "../../adapter/pptx" }
+plaesy-adapter-portfolio = { path = "../../adapter/portfolio" }
+plaesy-domain-portfolio = { path = "../../domain/portfolio" }
+plaesy-domain-presentation = { path = "../../domain/presentation" }
 plaesy-adapter-relay = { path = "../../adapter/relay" }
+plaesy-adapter-work-management = { path = "../../adapter/work-management" }
+plaesy-adapter-http-client = { path = "../../adapter/http-client" }
 plaesy-analysis = { path = "../../support/analysis" }
 plaesy-common = { path = "../../support/common" }
 plaesy-designlint = { path = "../../support/designlint" }
@@ -46,6 +61,12 @@ tokio = { workspace = true }
 toml = { workspace = true }
 ureq = { workspace = true }
 ratatui = "0.30.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libc = { workspace = true }
 
 [dev-dependencies]
 plaesy-tasks = { path = "../../support/tasks", features = ["test-support"] }

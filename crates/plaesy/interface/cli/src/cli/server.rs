@@ -10,8 +10,23 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use std::sync::Mutex;
+
 use plaesy_adapter_sqlite::SqliteStore;
-use plaesy_interface_http::{router, SharedStore};
+use plaesy_adapter_tenancy_postgres::TenancyStore;
+use plaesy_domain_identity::tenancy::Tenancy;
+use plaesy_interface_http::api::{api_router, ApiState, TaskSource, TaskSummary};
+use plaesy_interface_http::auth::{KeySource, Verifier};
+use plaesy_interface_http::bff::{
+    authorization_code_form, basic_auth_value, load_settings, parse_discovery,
+    parse_token_response, ws_proxy_routes, BffConfig, BffSetup, BffState, SignInSettings,
+    TokenEndpoint, TokenSet,
+};
+use plaesy_interface_http::tenancy::{
+    tenancy_router_with, SharedTenancy, TenancyApp, TenancyStorage,
+};
+use plaesy_interface_http::ws::{ws_router, WsApp};
+use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::net::TcpListener;
@@ -201,17 +216,125 @@ pub fn run(args: &Args) -> CliResult {
     let env = layer_from_env(|name| std::env::var(name).ok())?;
     let config = resolve(file, env, args.layer())?;
     check_bind(&config, AUTH_ENABLED)?;
+    if !config.bind.ip().is_loopback() && tls_paths().is_none() {
+        return Err("bind non-loopback butuh TLS: set PLAESY_TLS_CERT dan PLAESY_TLS_KEY".into());
+    }
+    // The JWKS fetch and the synchronous PostgreSQL client start their own runtime, so they must
+    // run before the async runtime is entered.
+    let verifier = open_verifier()?;
+    let tenancy = open_tenancy(verifier.clone())?;
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(run_until_shutdown(config))
+    runtime.block_on(run_until_shutdown(config, tenancy, verifier))
 }
 
-async fn run_until_shutdown(config: ServerConfig) -> CliResult {
-    let listener = TcpListener::bind(config.bind).await?;
+async fn run_until_shutdown(
+    config: ServerConfig,
+    tenancy: Option<TenancyApp>,
+    verifier: Option<Arc<Verifier>>,
+) -> CliResult {
     let store = open_store(&config.db)?;
-    log_event("info", "listening", Some(listener.local_addr()?));
-    serve_on(listener, store, shutdown_signal()).await?;
+    let app = build_app(store, tenancy, &config.cors_origins, verifier);
+    match tls_paths() {
+        Some((cert, key)) => {
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
+            let handle = axum_server::Handle::new();
+            let shutdown = handle.clone();
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                shutdown.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
+            });
+            log_event("info", "listening (tls)", Some(config.bind));
+            axum_server::bind_rustls(config.bind, tls)
+                .handle(handle)
+                .serve(app.into_make_service())
+                .await?;
+        }
+        None => {
+            let listener = TcpListener::bind(config.bind).await?;
+            log_event("info", "listening", Some(listener.local_addr()?));
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+        }
+    }
     log_event("info", "stopped", None);
     Ok(())
+}
+
+/// Path sertifikat dan kunci TLS dari `PLAESY_TLS_CERT` dan `PLAESY_TLS_KEY`. Keduanya harus
+/// diisi bersama; bila hanya satu, dianggap tidak ada agar tidak diam-diam jatuh ke HTTP.
+fn tls_paths() -> Option<(PathBuf, PathBuf)> {
+    let cert = std::env::var_os("PLAESY_TLS_CERT")?;
+    let key = std::env::var_os("PLAESY_TLS_KEY")?;
+    Some((PathBuf::from(cert), PathBuf::from(key)))
+}
+
+/// Menggabungkan router dokumen dengan router tenancy bila ada, lalu router realtime (WebSocket dan
+/// REST `/v1`) bila verifier token tersedia. Router realtime ditambahkan setelah layer dokumen, sehingga
+/// timeout dan batas body HTTP tidak berlaku untuk koneksi WebSocket.
+///
+/// Bila tenancy dan verifier keduanya ada, proxy `/bff/api/*` juga meneruskan ke REST `/v1` (chat dan
+/// task), dan `/bff/ws` meneruskan handshake WebSocket dengan bearer dari sesi.
+fn build_app(
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    cors_origins: &[String],
+    verifier: Option<Arc<Verifier>>,
+) -> axum::Router {
+    let realtime = verifier.map(|verifier| {
+        let ws = WsApp::new(verifier, cors_origins.to_vec());
+        let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
+        (ws, api_router(api, cors_origins))
+    });
+    let app = match tenancy.clone() {
+        Some(state) => {
+            let extra = realtime
+                .as_ref()
+                .map_or_else(axum::Router::new, |(_, api)| api.clone());
+            router_with_cors(store, cors_origins).merge(tenancy_router_with(state, extra))
+        }
+        None => router_with_cors(store, cors_origins),
+    };
+    match realtime {
+        Some((ws, api)) => {
+            let mut app = app.merge(ws_router(ws.clone())).merge(api);
+            if let Some(state) = tenancy {
+                app = app.merge(ws_proxy_routes(state, ws_router(ws)));
+            }
+            app
+        }
+        None => {
+            log_event(
+                "warn",
+                "realtime dan API /v1 dinonaktifkan: atur PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE",
+                None,
+            );
+            app
+        }
+    }
+}
+
+/// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
+struct VaultTasks;
+
+impl TaskSource for VaultTasks {
+    fn list(&self) -> Result<Vec<TaskSummary>, String> {
+        let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+        let location =
+            plaesy_tasks::tasks::location::locate(&cwd).map_err(|error| error.to_string())?;
+        let tasks = plaesy_tasks::tasks::list_all_tasks(&location.tasks_dir)
+            .map_err(|error| error.to_string())?;
+        Ok(tasks
+            .into_iter()
+            .map(|task| TaskSummary {
+                spec: task.spec,
+                status: task.status.as_str().to_owned(),
+                name: task.name,
+                title: task.title,
+                phase: task.phase,
+            })
+            .collect())
+    }
 }
 
 /// Opens the SQLite document store and migrates it on open.
@@ -235,9 +358,223 @@ pub async fn serve_on(
     store: SharedStore,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, router(store))
+    serve_on_with_cors(listener, store, &[], shutdown).await
+}
+
+/// Serves the document router with an explicit exact-origin CORS allowlist.
+pub async fn serve_on_with_cors(
+    listener: TcpListener,
+    store: SharedStore,
+    cors_origins: &[String],
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    serve_with_tenancy_and_cors(listener, store, None, cors_origins, shutdown).await
+}
+
+/// Like [`serve_on`], and also mounts the tenancy routes when `tenancy` is set.
+///
+/// # Errors
+///
+/// Accept or serve errors from the listener.
+pub async fn serve_with_tenancy(
+    listener: TcpListener,
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    serve_with_tenancy_and_cors(listener, store, tenancy, &[], shutdown).await
+}
+
+/// Like [`serve_with_tenancy`], with an explicit exact-origin CORS allowlist.
+pub async fn serve_with_tenancy_and_cors(
+    listener: TcpListener,
+    store: SharedStore,
+    tenancy: Option<TenancyApp>,
+    cors_origins: &[String],
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let verifier = tenancy.as_ref().map(|state| Arc::clone(&state.verifier));
+    let app = build_app(store, tenancy, cors_origins, verifier);
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
+}
+
+/// Opens the token verifier when `PLAESY_OIDC_ISSUER` and `PLAESY_OIDC_AUDIENCE` are both set. It
+/// is shared by the tenancy routes, the WebSocket endpoint, and the REST `/v1` routes. Without them,
+/// those routes are not mounted (fail closed). The keys are fetched once here, before the runtime.
+///
+/// # Errors
+///
+/// Discovery or JWKS errors, or a JWKS document that cannot be read.
+pub fn open_verifier() -> Result<Option<Arc<Verifier>>, Box<dyn std::error::Error>> {
+    let (Ok(issuer), Ok(audience)) = (
+        std::env::var("PLAESY_OIDC_ISSUER"),
+        std::env::var("PLAESY_OIDC_AUDIENCE"),
+    ) else {
+        return Ok(None);
+    };
+    let source_issuer = issuer.clone();
+    let source: KeySource = Arc::new(move || fetch_jwks(&source_issuer).map_err(|e| e.to_string()));
+    Ok(Some(Arc::new(Verifier::with_source(
+        issuer, audience, source,
+    )?)))
+}
+
+/// Opens the PostgreSQL tenancy store when `PLAESY_TENANCY_DB` is set. Without it, the tenancy
+/// routes are not mounted. The URL is never printed. The tenancy routes use `verifier`, which
+/// comes from [`open_verifier`].
+///
+/// # Errors
+///
+/// Missing OIDC settings, or connection or migration errors from PostgreSQL.
+pub fn open_tenancy(
+    verifier: Option<Arc<Verifier>>,
+) -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> {
+    let Ok(url) = std::env::var("PLAESY_TENANCY_DB") else {
+        return Ok(None);
+    };
+    let verifier = verifier.ok_or(
+        "PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE wajib diisi bila PLAESY_TENANCY_DB dipakai",
+    )?;
+    let mut store = TenancyStore::connect(&url)?;
+    store.migrate()?;
+    let shared: SharedTenancy = Arc::new(Mutex::new(PgTenancy { store }));
+    Ok(Some(TenancyApp {
+        store: shared,
+        verifier,
+        bff: build_bff_setup(),
+    }))
+}
+
+/// Membangun keadaan sign-in saat startup. Gagal tertutup: pengaturan yang kurang atau tidak valid
+/// menghasilkan [`BffSetup::Disabled`], dan discovery atau JWKS yang gagal menghasilkan
+/// [`BffSetup::Unavailable`]. Keduanya menjawab `503` di rute `/auth/*`. Nama pengaturan dicatat ke
+/// stderr; nilai rahasia tidak pernah dicatat.
+fn build_bff_setup() -> BffSetup {
+    let settings = match load_settings(
+        |name| std::env::var(name).ok(),
+        |path| std::fs::read_to_string(path).map_err(|e| e.to_string()),
+    ) {
+        Ok(settings) => settings,
+        Err(problems) => {
+            let names: Vec<&str> = problems.iter().map(|p| p.name).collect();
+            eprintln!(
+                "sign-in dinonaktifkan: pengaturan kurang atau tidak valid: {}",
+                names.join(", ")
+            );
+            return BffSetup::Disabled(problems);
+        }
+    };
+    match start_bff(&settings) {
+        Ok(state) => BffSetup::Enabled(Arc::new(state)),
+        Err(reason) => {
+            eprintln!("sign-in tidak tersedia: {reason}");
+            BffSetup::Unavailable
+        }
+    }
+}
+
+/// Mengambil discovery (dari `PLAESY_OIDC_DISCOVERY_URL` bila diisi), memeriksa issuer-nya, lalu
+/// menyiapkan verifier ID token berbasis JWKS dan klien token endpoint.
+fn start_bff(settings: &SignInSettings) -> Result<BffState, String> {
+    let discovery_url = settings.discovery_url.clone().unwrap_or_else(|| {
+        format!(
+            "{}/.well-known/openid-configuration",
+            settings.issuer.trim_end_matches('/')
+        )
+    });
+    let discovery = parse_discovery(&http_get(&discovery_url)?, &settings.issuer)?;
+    let config = BffConfig::new(
+        settings.issuer.clone(),
+        settings.client_id.clone(),
+        settings.client_secret().to_owned(),
+        settings.redirect_uri.clone(),
+        discovery.authorization_endpoint.clone(),
+        settings.session_ttl,
+    )?;
+    // ID token: issuer publik, dan audience berupa client ID sesuai OIDC.
+    let jwks_uri = discovery.jwks_uri.clone();
+    let source: KeySource = Arc::new(move || http_get(&jwks_uri));
+    let id_verifier =
+        Verifier::with_source(settings.issuer.clone(), settings.client_id.clone(), source)?;
+    let tokens = Arc::new(HttpTokenEndpoint {
+        token_endpoint: discovery.token_endpoint,
+        client_id: settings.client_id.clone(),
+        client_secret: settings.client_secret().to_owned(),
+    });
+    Ok(BffState::new(config, tokens, id_verifier))
+}
+
+/// Mengambil dokumen HTTP sebagai teks. Galat hanya menyebut URL, tidak menyebut isi respons.
+fn http_get(url: &str) -> Result<String, String> {
+    ureq::get(url)
+        .call()
+        .and_then(|mut response| response.body_mut().read_to_string())
+        .map_err(|_| format!("gagal mengambil {url}"))
+}
+
+/// Klien token endpoint nyata: POST form dengan `client_secret_basic` dan `code_verifier` PKCE.
+struct HttpTokenEndpoint {
+    token_endpoint: String,
+    client_id: String,
+    client_secret: String,
+}
+
+impl TokenEndpoint for HttpTokenEndpoint {
+    fn exchange_code(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<TokenSet, String> {
+        let form = authorization_code_form(code, code_verifier, redirect_uri);
+        let text = ureq::post(&self.token_endpoint)
+            .header(
+                "Authorization",
+                basic_auth_value(&self.client_id, &self.client_secret),
+            )
+            .send_form(form)
+            .and_then(|mut response| response.body_mut().read_to_string())
+            .map_err(|_| "permintaan ke token endpoint gagal".to_owned())?;
+        parse_token_response(&text)
+    }
+}
+
+/// Mengambil JWKS dari discovery issuer. Hanya HTTPS, kecuali loopback untuk pengembangan lokal.
+fn fetch_jwks(issuer: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let issuer = issuer.trim_end_matches('/');
+    let local = issuer.starts_with("https://localhost")
+        || issuer.starts_with("http://localhost")
+        || issuer.starts_with("http://127.0.0.1");
+    if !issuer.starts_with("https://") && !local {
+        return Err("issuer OIDC harus HTTPS".into());
+    }
+    let discovery = ureq::get(&format!("{issuer}/.well-known/openid-configuration"))
+        .call()?
+        .body_mut()
+        .read_to_string()?;
+    let jwks_uri = serde_json::from_str::<serde_json::Value>(&discovery)?
+        .get("jwks_uri")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("discovery tanpa jwks_uri")?
+        .to_owned();
+    Ok(ureq::get(&jwks_uri).call()?.body_mut().read_to_string()?)
+}
+
+/// Adapter from the HTTP port to the PostgreSQL store.
+struct PgTenancy {
+    store: TenancyStore,
+}
+
+impl TenancyStorage for PgTenancy {
+    fn load(&mut self) -> Result<Tenancy, String> {
+        self.store.load().map_err(|e| e.to_string())
+    }
+
+    fn save(&mut self, tenancy: &Tenancy) -> Result<(), String> {
+        self.store.save(tenancy).map_err(|e| e.to_string())
+    }
 }
 
 /// Completes on Ctrl+C, or on SIGTERM where the platform has it.

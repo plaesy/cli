@@ -1,8 +1,28 @@
 //! Klien HTTP murni untuk rute `plaesy-interface-http`. Membangun [`Request`] dan
 //! menerjemahkan [`Response`]. Pengiriman sebenarnya dilakukan [`Transport`] milik platform.
+//!
+//! Fitur `web` aktif: modul [`web`] menyediakan async fetch-based client terpisah.
 
 use serde_json::Value;
 use std::fmt;
+
+#[cfg(feature = "web")]
+pub mod web;
+
+#[cfg(all(test, feature = "web"))]
+#[path = "web_test.rs"]
+mod web_test;
+
+/// Reason from a `{"error": "..."}` error body. `None` when the body has no non-empty string.
+#[must_use]
+pub fn error_reason(body: &str) -> Option<String> {
+    serde_json::from_str::<Value>(body)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .filter(|reason| !reason.trim().is_empty())
+        .map(str::to_owned)
+}
 
 /// Satu permintaan HTTP yang akan dikirim.
 #[derive(Debug, Clone, PartialEq)]
@@ -178,3 +198,5 @@ pub fn execute(transport: &mut dyn Transport, request: &Request) -> Result<Value
 #[cfg(test)]
 #[path = "http_test.rs"]
 mod http_test;
+
+pub mod contract;

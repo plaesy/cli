@@ -6,17 +6,21 @@ resolver = "2"
 members = [
     "crates/plaesy/interface/client",
     "crates/plaesy/adapter/design-ir",
+    "crates/plaesy/adapter/docx",
     "crates/plaesy/adapter/import-tasks",
     "crates/plaesy/adapter/memory",
     "crates/plaesy/adapter/pty",
     "crates/plaesy/adapter/relay",
     "crates/plaesy/adapter/runstore",
+    "crates/plaesy/adapter/worktree",
     "crates/plaesy/adapter/sqlite",
+    "crates/plaesy/adapter/tenancy-postgres",
     "crates/plaesy/interface/http",
     "crates/plaesy/interface/mcp",
     "crates/plaesy/interface/ws",
     "crates/plaesy/adapter/sync",
     "crates/plaesy/adapter/http-client",
+    "crates/plaesy/adapter/work-management",
     "crates/plaesy/adapter/import-sql",
     "crates/plaesy/adapter/import-code-rust",
     "crates/plaesy/plugin/sdk",
@@ -37,6 +41,11 @@ members = [
     "crates/plaesy/domain/data",
     "crates/plaesy/domain/design",
     "crates/plaesy/domain/flow",
+    "crates/plaesy/domain/document",
+    "crates/plaesy/domain/presentation",
+    "crates/plaesy/domain/portfolio",
+    "crates/plaesy/adapter/portfolio",
+    "crates/plaesy/adapter/pptx",
     "crates/plaesy/domain/identity",
     "crates/plaesy/domain/workflow",
     "crates/plaesy/dto",
@@ -58,6 +67,8 @@ default-members = ["crates/plaesy/plaesy"]
 [workspace.dependencies]
 axum = { version = "0.8", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+url = "2"
 tokio-tungstenite = "0.26"
 syn = { version = "2", features = ["full", "extra-traits", "parsing"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -81,6 +92,7 @@ notify = { version = "8", features = ["macos_fsevent"] }
 ort = { version = "2.0.0-rc.14", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-31"] }
 parking_lot = "0.12"
 portable-pty = "0.9"
+postgres = "0.19"
 proptest = "1.4"
 pulldown-cmark = "0.12"
 quick-xml = "0.37"
@@ -90,6 +102,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde_yaml = "0.9"
+ring = "0.17"
 sha2 = "0.10"
 tempfile = "3.8"
 thiserror = "1.0"

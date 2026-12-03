@@ -8,6 +8,7 @@ Command behavior and options are described in the pages below. The executable is
 | `advisor` | [Advisor](advisor.md) |
 | `decisions` | [Decisions](decisions.md) |
 | `delegate` | [Delegate to a configured model provider](delegate.md) |
+| `design`, `doc` | [Design and document workflows](design-and-doc.md) |
 | `doctor` | [Check provider/platform health](doctor.md) |
 | `eval` | [Evaluation](eval.md) |
 | `files` | [Advisory file claims](files.md) |
@@ -17,9 +18,13 @@ Command behavior and options are described in the pages below. The executable is
 | `loop` | [Run an iteration loop](loop.md) |
 | `mcp` | [MCP server](mcp.md) |
 | `memory` | [Memory subsystem CLI](memory.md) |
+| `automation`, `chat-schedule`, `memory schedule` | [Scheduled work](schedules.md) |
 | `projects` | [Local project registry](projects.md) |
+| `run`, `principal` | [Run and principal](run.md) |
+| `operator` | [Operator](operator.md) |
 | `reach` | [External data sources](reach.md) |
 | `relay` | [Durable direct messaging between agents](relay.md) |
+| `agent serve` | [Agent relay over authenticated loopback HTTP](agent.md) |
 | `repair` | [Repair installation](repair.md) |
 | `status` | [Status](status.md) |
 | `sessions` | [Session status registry](sessions.md) |

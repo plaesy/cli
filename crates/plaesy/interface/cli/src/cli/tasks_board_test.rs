@@ -43,6 +43,7 @@ fn tasks_go_to_their_own_status_column() {
             (Status::Review, 0),
             (Status::Done, 0),
             (Status::Blocked, 1),
+            (Status::Archive, 0),
         ]
     );
 }

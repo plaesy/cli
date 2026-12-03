@@ -25,6 +25,11 @@ use thiserror::Error;
 /// - **Config**: Configuration validation, missing required fields
 #[derive(Error, Debug)]
 pub enum MemoryError {
+    /// The command failed and must exit the process with `code`. `message` is printed to
+    /// stderr by the CLI layer. Library code never calls `std::process::exit`.
+    #[error("{message}")]
+    Exit { code: u8, message: String },
+
     /// File I/O operation failed (reading, writing, watching).
     #[error("I/O error while accessing {path}: {source}")]
     IoError {

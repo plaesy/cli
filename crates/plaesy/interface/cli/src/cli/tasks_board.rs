@@ -53,7 +53,11 @@ fn card_title(task: &TaskRef) -> &str {
 /// The board as lines of text: a header, then one section per status column.
 pub fn render_board(refs: &[TaskRef]) -> Vec<String> {
     let mut lines = vec![
-        format!("📋 Task Board ({} tasks)", refs.len()),
+        format!(
+            "{}Task Board ({} tasks)",
+            crate::cli::output::glyph_or("📋 ", ""),
+            refs.len()
+        ),
         String::new(),
     ];
     for (status, column) in group_by_status(refs) {

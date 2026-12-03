@@ -2,7 +2,7 @@
 //!
 //! Every decision is recorded in an [`AuditLog`], whether it allows or denies.
 
-use crate::identity::{IdentityStore, PrincipalId, ProjectId};
+use crate::identity::{IdentityStore, PrincipalId, ProjectId, Role};
 
 pub mod export;
 
@@ -11,14 +11,27 @@ pub mod export;
 pub enum Action {
     /// Submit a task to the controller.
     Submit,
-    /// Start a queued run.
-    Start,
+    /// Start a queued run. `run_owner` is the principal that submitted the run.
+    Start { run_owner: PrincipalId },
     /// Request use of a tool. Needs a grant for that tool.
     ToolRequest { tool: String },
     /// Send a message to another principal in the same project.
     MessageSend,
-    /// Cancel a run.
-    Cancel,
+    /// Cancel a run. `run_owner` is the principal that submitted the run.
+    Cancel { run_owner: PrincipalId },
+    /// Queue a new run of the same task after a run ended in failure, timeout, or cancellation.
+    /// `target` is `task/run` of the run being retried, for the audit label.
+    Retry {
+        run_owner: PrincipalId,
+        target: String,
+    },
+    /// Recover a run left running or interrupted. `target` is `task/run` of that run.
+    Recover {
+        run_owner: PrincipalId,
+        target: String,
+    },
+    /// Add a principal or change a principal's role. Only the owner role may do this.
+    ManageRoles,
 }
 
 impl Action {
@@ -27,10 +40,13 @@ impl Action {
     pub fn label(&self) -> String {
         match self {
             Self::Submit => "submit".to_owned(),
-            Self::Start => "start".to_owned(),
+            Self::Start { .. } => "start".to_owned(),
             Self::ToolRequest { tool } => format!("tool:{tool}"),
             Self::MessageSend => "message_send".to_owned(),
-            Self::Cancel => "cancel".to_owned(),
+            Self::Cancel { .. } => "cancel".to_owned(),
+            Self::Retry { target, .. } => format!("retry:{target}"),
+            Self::Recover { target, .. } => format!("recover:{target}"),
+            Self::ManageRoles => "manage_roles".to_owned(),
         }
     }
 }
@@ -46,6 +62,10 @@ pub enum Denial {
     NoGrant,
     /// The tool grant was revoked.
     GrantRevoked,
+    /// The principal is neither the run owner nor an owner or operator of the project.
+    NotRunOwner,
+    /// The principal does not hold the owner role.
+    NotOwner,
 }
 
 impl Denial {
@@ -57,6 +77,8 @@ impl Denial {
             Self::WrongProject => "wrong_project",
             Self::NoGrant => "no_grant",
             Self::GrantRevoked => "grant_revoked",
+            Self::NotRunOwner => "not_run_owner",
+            Self::NotOwner => "not_owner",
         }
     }
 }
@@ -139,7 +161,29 @@ fn decide(
                 Err(Denial::NoGrant)
             }
         }
-        Action::Submit | Action::Start | Action::MessageSend | Action::Cancel => Ok(()),
+        Action::Start { run_owner }
+        | Action::Cancel { run_owner }
+        | Action::Retry { run_owner, .. }
+        | Action::Recover { run_owner, .. } => {
+            // An owner or operator controls every run in the project. Anyone else controls only
+            // the runs they submitted. A run with no recorded owner has an empty owner id, which
+            // matches no principal.
+            let controls_all = matches!(record.role(), Some(Role::Owner | Role::Operator));
+            let own_run = principal == run_owner && !run_owner.as_str().is_empty();
+            if controls_all || own_run {
+                Ok(())
+            } else {
+                Err(Denial::NotRunOwner)
+            }
+        }
+        Action::ManageRoles => {
+            if record.role() == Some(Role::Owner) {
+                Ok(())
+            } else {
+                Err(Denial::NotOwner)
+            }
+        }
+        Action::Submit | Action::MessageSend => Ok(()),
     }
 }
 

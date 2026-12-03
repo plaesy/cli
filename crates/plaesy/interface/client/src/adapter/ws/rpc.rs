@@ -1,0 +1,298 @@
+//! Protokol JSON-RPC 2.0 sisi klien untuk `GET /v1/ws`. Spesifikasi server:
+//! `docs/platform/realtime-ws-rpc.md`.
+//!
+//! Murni: membangun baris JSON permintaan dan menerjemahkan pesan masuk. Tidak ada I/O dan tidak
+//! ada tipe platform, sehingga bisa diuji tanpa WebSocket. Protokol lama di [`super::protocol`]
+//! (`last_seq`, `gap`, `topic`) tidak dipakai di sini.
+
+use serde_json::{json, Value};
+use std::fmt;
+use std::time::Duration;
+
+/// Panjang maksimum `client_msg_id` dalam byte.
+pub const MAX_CLIENT_MSG_ID_BYTES: usize = 128;
+/// Ukuran maksimum satu pesan WebSocket dalam byte (sama dengan batas HTTP).
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// Galat server: thread sudah punya aliran aktif dengan `client_msg_id` lain.
+pub const ERR_THREAD_BUSY: i64 = -32000;
+/// Galat server: permintaan dibatalkan dengan `chat.cancel`. Bukan kegagalan.
+pub const ERR_CANCELLED: i64 = -32800;
+
+/// Galat validasi `client_msg_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientMsgIdError {
+    Empty,
+    TooLong { bytes: usize },
+}
+
+/// `client_msg_id` harus tidak kosong dan paling banyak 128 byte. Panjang dihitung dalam byte UTF-8.
+///
+/// # Errors
+///
+/// [`ClientMsgIdError::Empty`] bila kosong, [`ClientMsgIdError::TooLong`] bila melebihi batas.
+pub fn validate_client_msg_id(id: &str) -> Result<(), ClientMsgIdError> {
+    if id.is_empty() {
+        return Err(ClientMsgIdError::Empty);
+    }
+    if id.len() > MAX_CLIENT_MSG_ID_BYTES {
+        return Err(ClientMsgIdError::TooLong { bytes: id.len() });
+    }
+    Ok(())
+}
+
+/// Satu permintaan JSON-RPC dalam bentuk teks.
+#[must_use]
+pub fn request(id: u64, method: &str, params: Value) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+}
+
+/// `chat.send`. `client_msg_id` harus sama saat dikirim ulang.
+#[must_use]
+pub fn chat_send(id: u64, thread_id: &str, client_msg_id: &str, text: &str) -> String {
+    request(
+        id,
+        "chat.send",
+        json!({ "thread_id": thread_id, "client_msg_id": client_msg_id, "text": text }),
+    )
+}
+
+/// `chat.cancel` untuk satu thread.
+#[must_use]
+pub fn chat_cancel(id: u64, thread_id: &str) -> String {
+    request(id, "chat.cancel", json!({ "thread_id": thread_id }))
+}
+
+/// `session.resume` dengan `last_seq` terakhir yang sudah diproses (`0` bila belum ada).
+#[must_use]
+pub fn session_resume(id: u64, thread_id: &str, last_seq: u64) -> String {
+    request(
+        id,
+        "session.resume",
+        json!({ "thread_id": thread_id, "last_seq": last_seq }),
+    )
+}
+
+/// Isi satu event aliran sebuah pesan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamEvent {
+    /// Potongan teks (`chat.delta`).
+    Delta(String),
+    /// Penutup normal dengan teks lengkap (`chat.done`).
+    Done(String),
+    /// Penutup karena dibatalkan (`chat.cancelled`).
+    Cancelled,
+}
+
+/// Event per thread yang membawa `seq`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    pub thread_id: String,
+    pub seq: u64,
+    pub client_msg_id: String,
+    pub kind: StreamEvent,
+}
+
+/// Objek `error` JSON-RPC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RpcError {
+    pub code: i64,
+    pub message: String,
+}
+
+/// Pesan masuk yang sudah diterjemahkan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Incoming {
+    /// Event thread dengan `seq`.
+    Event(Event),
+    /// `session.resync_required`: buffer tidak memuat `last_seq` klien, atau langganan live dihentikan.
+    ResyncRequired { thread_id: String, last_seq: u64 },
+    /// Balasan permintaan. `id` `None` bila server mengirim `null` (galat parse atau bentuk).
+    Response {
+        id: Option<u64>,
+        outcome: Result<Value, RpcError>,
+    },
+    /// Notification lain, misalnya `notification` (terhubung). Diabaikan oleh state.
+    Notification { method: String },
+}
+
+/// Pesan yang bentuknya tidak sesuai spesifikasi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError {
+    NotJson,
+    NotObject,
+    /// Nama field yang hilang atau salah tipe.
+    Malformed(&'static str),
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotJson => write!(f, "pesan bukan JSON"),
+            Self::NotObject => write!(f, "pesan bukan objek JSON"),
+            Self::Malformed(field) => write!(f, "field tidak valid: {field}"),
+        }
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// Menerjemahkan satu frame teks dari server.
+///
+/// # Errors
+///
+/// Teks bukan JSON, bukan objek, atau event thread kehilangan field wajib.
+pub fn parse(text: &str) -> Result<Incoming, ParseError> {
+    let value: Value = serde_json::from_str(text).map_err(|_| ParseError::NotJson)?;
+    let object = value.as_object().ok_or(ParseError::NotObject)?;
+
+    // Notification dari server tidak punya `id`. Dicek dulu agar `method` tidak tertukar dengan balasan.
+    if let Some(method) = object.get("method").and_then(Value::as_str) {
+        let params = object.get("params").unwrap_or(&Value::Null);
+        return parse_notification(method, params);
+    }
+
+    let id = object.get("id").and_then(Value::as_u64);
+    if let Some(result) = object.get("result") {
+        return Ok(Incoming::Response {
+            id,
+            outcome: Ok(result.clone()),
+        });
+    }
+    if let Some(error) = object.get("error") {
+        let code = error
+            .get("code")
+            .and_then(Value::as_i64)
+            .ok_or(ParseError::Malformed("error.code"))?;
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        return Ok(Incoming::Response {
+            id,
+            outcome: Err(RpcError { code, message }),
+        });
+    }
+    Err(ParseError::Malformed("result atau error"))
+}
+
+fn parse_notification(method: &str, params: &Value) -> Result<Incoming, ParseError> {
+    match method {
+        "chat.delta" => event(params, |p| Ok(StreamEvent::Delta(str_field(p, "delta")?))),
+        "chat.done" => event(params, |p| Ok(StreamEvent::Done(str_field(p, "text")?))),
+        "chat.cancelled" => event(params, |_| Ok(StreamEvent::Cancelled)),
+        "session.resync_required" => Ok(Incoming::ResyncRequired {
+            thread_id: str_field(params, "thread_id")?,
+            last_seq: uint_field(params, "last_seq")?,
+        }),
+        other => Ok(Incoming::Notification {
+            method: other.to_owned(),
+        }),
+    }
+}
+
+fn event(
+    params: &Value,
+    kind: impl FnOnce(&Value) -> Result<StreamEvent, ParseError>,
+) -> Result<Incoming, ParseError> {
+    Ok(Incoming::Event(Event {
+        thread_id: str_field(params, "thread_id")?,
+        seq: uint_field(params, "seq")?,
+        client_msg_id: str_field(params, "client_msg_id")?,
+        kind: kind(params)?,
+    }))
+}
+
+fn str_field(value: &Value, name: &'static str) -> Result<String, ParseError> {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or(ParseError::Malformed(name))
+}
+
+fn uint_field(value: &Value, name: &'static str) -> Result<u64, ParseError> {
+    value
+        .get(name)
+        .and_then(Value::as_u64)
+        .ok_or(ParseError::Malformed(name))
+}
+
+/// Hasil `chat.send`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendResult {
+    pub thread_id: String,
+    pub client_msg_id: String,
+    pub text: String,
+    /// `true` bila server mengembalikan hasil yang sudah ada untuk `client_msg_id` ini.
+    pub duplicate: bool,
+}
+
+/// Menguraikan `result` dari `chat.send`. `None` bila field wajib hilang.
+#[must_use]
+pub fn parse_send_result(value: &Value) -> Option<SendResult> {
+    Some(SendResult {
+        thread_id: value.get("thread_id")?.as_str()?.to_owned(),
+        client_msg_id: value.get("client_msg_id")?.as_str()?.to_owned(),
+        text: value.get("text")?.as_str()?.to_owned(),
+        duplicate: value.get("duplicate")?.as_bool()?,
+    })
+}
+
+/// Hasil `session.resume`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumeResult {
+    pub thread_id: String,
+    /// `seq` terbaru thread di server.
+    pub last_seq: u64,
+    pub replayed: u64,
+    pub resync_required: bool,
+}
+
+/// Menguraikan `result` dari `session.resume`.
+#[must_use]
+pub fn parse_resume_result(value: &Value) -> Option<ResumeResult> {
+    Some(ResumeResult {
+        thread_id: value.get("thread_id")?.as_str()?.to_owned(),
+        last_seq: value.get("last_seq")?.as_u64()?,
+        replayed: value.get("replayed")?.as_u64()?,
+        resync_required: value.get("resync_required")?.as_bool()?,
+    })
+}
+
+/// Hasil `chat.cancel`. `cancelled` `false` berarti tidak ada aliran aktif.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelResult {
+    pub thread_id: String,
+    pub cancelled: bool,
+}
+
+/// Menguraikan `result` dari `chat.cancel`.
+#[must_use]
+pub fn parse_cancel_result(value: &Value) -> Option<CancelResult> {
+    Some(CancelResult {
+        thread_id: value.get("thread_id")?.as_str()?.to_owned(),
+        cancelled: value.get("cancelled")?.as_bool()?,
+    })
+}
+
+/// Jeda sebelum percobaan reconnect ke-`attempt` (mulai dari 0). Sama dengan `reconnect_delay`
+/// di server: `base * 2^attempt` dibatasi `max`, lalu dikali faktor `[0.5, 1.0]` dari `jitter`.
+#[must_use]
+pub fn reconnect_delay(attempt: u32, base: Duration, max: Duration, jitter: f64) -> Duration {
+    let exponential = base
+        .checked_mul(2_u32.saturating_pow(attempt.min(31)))
+        .unwrap_or(max)
+        .min(max);
+    // NaN dianggap 0 agar `mul_f64` tidak panik.
+    let jitter = if jitter.is_nan() {
+        0.0
+    } else {
+        jitter.clamp(0.0, 1.0)
+    };
+    exponential.mul_f64(0.5 + 0.5 * jitter)
+}
+
+#[cfg(test)]
+#[path = "rpc_test.rs"]
+mod rpc_test;

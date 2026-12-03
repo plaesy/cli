@@ -10,9 +10,11 @@ pub(super) async fn dispatch(
     match command {
         Command::Config { sub: _ }
         | Command::Serve { .. }
+        | Command::Token { .. }
         | Command::Onboard { .. }
         | Command::CodeFind { .. }
-        | Command::CodeAudit { .. } => {
+        | Command::CodeAudit { .. }
+        | Command::Pending { .. } => {
             unreachable!("handled above")
         }
         Command::Schedule { mode } => {
@@ -69,7 +71,10 @@ pub(super) async fn dispatch(
                 eprintln!("  failed: {path}: {error}");
             }
             if !s.failed.is_empty() {
-                std::process::exit(2);
+                return Err(MemoryError::Exit {
+                    code: 2,
+                    message: format!("{} berkas gagal diindeks", s.failed.len()),
+                });
             }
         }
         Command::Fingerprint { path } => {
@@ -267,7 +272,10 @@ pub(super) async fn dispatch(
                 }
             }
             if hygiene_strict_failure(&report, strict, strict_facts) {
-                std::process::exit(1);
+                return Err(MemoryError::Exit {
+                    code: 1,
+                    message: "hygiene --strict menemukan masalah".to_owned(),
+                });
             }
         }
         Command::Curate {
@@ -509,6 +517,29 @@ pub(super) async fn dispatch(
                     "off (keyword-only)"
                 }
             );
+            match crate::memory::pending::pending_report(
+                &engine.database(),
+                &config.watch_dir,
+                &config.search.exclude_dirs,
+            )
+            .await
+            {
+                Ok(p) => {
+                    println!(
+                        "last indexed: {}",
+                        p.last_indexed_at.as_deref().unwrap_or("never")
+                    );
+                    println!(
+                        "pending:    {} (new {}, changed {}, deleted {}, outbox {})",
+                        p.pending_total(),
+                        p.new.len(),
+                        p.changed.len(),
+                        p.deleted.len(),
+                        p.outbox.len()
+                    );
+                }
+                Err(e) => println!("pending:    unavailable ({e})"),
+            }
         }
         Command::Watch { dir } => {
             let root = dir.unwrap_or_else(|| config.watch_dir.clone());

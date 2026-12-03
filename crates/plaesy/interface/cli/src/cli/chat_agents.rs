@@ -8,6 +8,7 @@
 //! the person, not for the chat.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -18,6 +19,8 @@ use notify::Watcher;
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+
+use super::gateway::terminal_safe;
 
 pub const MAX_DEPTH: u32 = 3;
 pub const MAX_TEXT: usize = 4096;
@@ -155,7 +158,9 @@ pub fn ack_args(id: &str, agent: &str) -> Vec<String> {
     ]
 }
 
-/// Shown to the person: sender, depth, and text, with the id needed to reply or acknowledge.
+/// Shown to the person: sender, depth, and text, with the id needed to reply or acknowledge. Every
+/// field passes through [`terminal_safe`], so control characters from another agent stay visible
+/// text and cannot reach the terminal.
 pub fn render_incoming(items: &[Incoming]) -> String {
     if items.is_empty() {
         return "no messages".to_owned();
@@ -166,24 +171,38 @@ pub fn render_incoming(items: &[Incoming]) -> String {
             let envelope = decode(&item.body);
             format!(
                 "{} from {} (depth {}): {}",
-                item.id, item.sender, envelope.depth, envelope.text
+                terminal_safe(&item.id),
+                terminal_safe(&item.sender),
+                envelope.depth,
+                terminal_safe(&envelope.text)
             )
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// How often the listener checks the relay for new messages.
+/// Fallback check interval for the listener, used when file watching is unavailable.
 pub const LISTEN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Starts a background listener for `agent`. It polls the relay and passes each new message to
-/// `show`, once. Messages are shown, never acted on. The thread ends with the process; relay errors
-/// are ignored, so a missing relay only stops the listener, not the chat.
-pub fn spawn_listener<F>(repo: PathBuf, agent: String, interval: Duration, mut show: F)
+/// `show`, once. Messages are shown, never acted on. The thread ends with the process. A failed relay
+/// read goes to `report` and the listener keeps polling; a caller that does not want those reports
+/// passes a no-op.
+///
+/// The returned handle yields an error when `show` fails (for example, stdout is closed), and the
+/// thread ends there. The caller decides what that means.
+pub fn spawn_listener<F, E>(
+    repo: PathBuf,
+    agent: String,
+    interval: Duration,
+    mut show: F,
+    mut report: E,
+) -> thread::JoinHandle<io::Result<()>>
 where
-    F: FnMut(&str) + Send + 'static,
+    F: FnMut(&str) -> io::Result<()> + Send + 'static,
+    E: FnMut(&str) + Send + 'static,
 {
-    thread::spawn(move || {
+    thread::spawn(move || -> io::Result<()> {
         let (wake_tx, wake_rx) = mpsc::channel::<()>();
         // Wake on any write to the repository's `.plaesy` folder, where the relay database lives.
         // If the watcher cannot start (for example the folder does not exist yet), the loop falls
@@ -197,8 +216,8 @@ where
             Ok(watcher)
         })
         .ok();
-        let mut seen: HashSet<String> = HashSet::new();
-        show_new(&repo, &agent, &mut seen, &mut show);
+        let mut poll = Poll::default();
+        poll.poll_once(&repo, &agent, &mut show, &mut report)?;
         loop {
             match wake_rx.recv_timeout(interval) {
                 Ok(()) => {
@@ -209,27 +228,90 @@ where
                 // The watcher is gone; keep checking on the interval instead of spinning.
                 Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(interval),
             }
-            show_new(&repo, &agent, &mut seen, &mut show);
+            poll.poll_once(&repo, &agent, &mut show, &mut report)?;
         }
-    });
+    })
 }
 
-/// Reads the inbox once and passes the messages not seen before to `show`.
-fn show_new<F>(repo: &Path, agent: &str, seen: &mut HashSet<String>, show: &mut F)
-where
-    F: FnMut(&str),
-{
-    let fetched = run_relay(repo, &inbox_args(agent))
-        .ok()
-        .and_then(|raw| parse_inbox(&raw).ok());
-    if let Some(items) = fetched {
+/// What one listener has already shown. Messages waiting when it starts are shown under their own
+/// heading, so the person can tell them apart from messages that arrive while it runs.
+#[derive(Debug, Default)]
+pub struct Poll {
+    seen: HashSet<String>,
+    started: bool,
+    failing: bool,
+}
+
+impl Poll {
+    /// Returns the text to show for the messages in `items` that were not shown before, or `None`
+    /// when there are none.
+    pub fn accept(&mut self, items: Vec<Incoming>) -> Option<String> {
         let fresh: Vec<Incoming> = items
             .into_iter()
-            .filter(|item| seen.insert(item.id.clone()))
+            .filter(|item| self.seen.insert(item.id.clone()))
             .collect();
-        if !fresh.is_empty() {
-            show(&format!("[pesan baru]\n{}", render_incoming(&fresh)));
+        let heading = if self.started {
+            "[pesan baru]"
+        } else {
+            "[pesan sebelumnya]"
+        };
+        self.started = true;
+        if fresh.is_empty() {
+            None
+        } else {
+            Some(format!("{heading}\n{}", render_incoming(&fresh)))
         }
+    }
+
+    /// Handles the outcome of one poll. Messages not shown before go to `show`. A failed read goes
+    /// to `report`, so a missing or locked relay is visible instead of silent. The first failure of
+    /// a run of failures is reported, and so is the recovery; the polls in between stay quiet.
+    pub fn handle<F, E>(
+        &mut self,
+        fetched: Result<Vec<Incoming>, String>,
+        show: &mut F,
+        report: &mut E,
+    ) -> io::Result<()>
+    where
+        F: FnMut(&str) -> io::Result<()>,
+        E: FnMut(&str),
+    {
+        match fetched {
+            Ok(items) => {
+                if self.failing {
+                    self.failing = false;
+                    report("relay inbox readable again; new messages arrive as before");
+                }
+                if let Some(text) = self.accept(items) {
+                    show(&text)?;
+                }
+            }
+            Err(err) => {
+                if !self.failing {
+                    self.failing = true;
+                    report(&format!(
+                        "relay inbox could not be read ({err}); still checking, no messages until it recovers"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads the inbox once and hands the outcome to [`Poll::handle`].
+    fn poll_once<F, E>(
+        &mut self,
+        repo: &Path,
+        agent: &str,
+        show: &mut F,
+        report: &mut E,
+    ) -> io::Result<()>
+    where
+        F: FnMut(&str) -> io::Result<()>,
+        E: FnMut(&str),
+    {
+        let fetched = run_relay(repo, &inbox_args(agent)).and_then(|raw| parse_inbox(&raw));
+        self.handle(fetched, show, report)
     }
 }
 

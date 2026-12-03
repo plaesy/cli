@@ -1,5 +1,6 @@
 use super::*;
 use std::process::Stdio;
+use std::sync::OnceLock;
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -133,13 +134,29 @@ fn bounded_runtime_container_user_must_not_be_root() {
         "1000:0",
         "",
         ":1000",
+        "00",
+        "000",
+        "+0",
+        "-0",
+        "0x0",
+        "00:1000",
+        "1000:00",
+        "1000:+0",
+        "1000:0x0",
     ] {
         let mut spec = sample_spec();
         spec.user = user.to_owned();
         let error = spec.docker_args().unwrap_err();
         assert_eq!(error.field, "user", "user {user:?} must be rejected");
     }
-    for user in ["1000", "1000:1000", "nobody", "65534:65534"] {
+    for user in [
+        "1000",
+        "1000:1000",
+        "nobody",
+        "65534:65534",
+        "0100",
+        "1000:0100",
+    ] {
         let mut spec = sample_spec();
         spec.user = user.to_owned();
         assert!(spec.docker_args().is_ok(), "user {user:?} must be accepted");
@@ -286,16 +303,34 @@ fn bounded_runtime_container_cancel_before_start_spawns_nothing() {
 }
 
 fn docker_available() -> bool {
-    let ok = Command::new("docker")
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(docker_available_uncached)
+}
+
+fn docker_available_uncached() -> bool {
+    let daemon_ok = Command::new("docker")
         .arg("info")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success());
-    if !ok {
+    if !daemon_ok {
         eprintln!("skipping bounded_runtime_container live test: `docker info` failed or docker is not installed");
+        return false;
     }
-    ok
+    let image = test_image();
+    let image_ok = Command::new("docker")
+        .args(["run", "--rm", &image, "true"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !image_ok {
+        eprintln!(
+            "skipping bounded_runtime_container live test: docker cannot run test image {image}"
+        );
+    }
+    image_ok
 }
 
 fn test_image() -> String {
@@ -366,4 +401,16 @@ fn bounded_runtime_container_live_cancel_stops_run() {
     });
     assert_eq!(adapter.execute("task-live-3", &cancel), Outcome::Cancelled);
     let _ = canceller.join();
+}
+
+/// Regresi BUG-RUN-004: setiap penulisan uid 0 (desimal, dengan nol di depan, dengan tanda `+`,
+/// atau dalam bentuk `uid:gid`) ditolak sebagai user root.
+#[test]
+fn gap_bug_run_004() {
+    for user in ["00", "000", "+0", "00:1000", "1000:00", "1000:+0"] {
+        let mut spec = sample_spec();
+        spec.user = user.to_owned();
+        let error = spec.docker_args().unwrap_err();
+        assert_eq!(error.field, "user", "user {user:?} harus ditolak");
+    }
 }

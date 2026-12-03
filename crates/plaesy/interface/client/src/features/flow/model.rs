@@ -1,10 +1,14 @@
 //! Model view flow untuk editor: modul, edge dari ekspresi input, dan validasi lokal sederhana.
 
+use super::layout::{layout, LayoutError};
+
 /// Satu modul di kanvas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleView {
     pub id: String,
     pub kind: String,
+    /// Nama operasi dari dokumen (mis. `billing.get_invoice`). Kosong bila tidak ada.
+    pub operation: String,
     /// Pasangan (nama input, ekspresi sumber).
     pub inputs: Vec<(String, String)>,
 }
@@ -21,7 +25,12 @@ pub struct Edge {
 pub enum LocalIssue {
     EmptyId,
     DuplicateId(String),
-    UnknownSource { module: String, source: String },
+    UnknownSource {
+        module: String,
+        source: String,
+    },
+    /// Modul yang tidak bisa diurutkan topologis: ada siklus, atau modul bergantung padanya.
+    Cycle(Vec<String>),
 }
 
 /// Edge dari ekspresi input yang berbentuk `mID.path`. `flow.input.x` tidak membuat edge.
@@ -66,6 +75,15 @@ pub fn validate(modules: &[ModuleView]) -> Vec<LocalIssue> {
             }
         }
     }
+    // Tata letak menolak siklus. Galat lain (sumber tak dikenal, id ganda) sudah dilaporkan di atas.
+    let layout_ids: Vec<String> = modules.iter().map(|m| m.id.clone()).collect();
+    let layout_edges: Vec<(String, String)> = edges(modules)
+        .into_iter()
+        .map(|edge| (edge.from, edge.to))
+        .collect();
+    if let Err(LayoutError::Cycle(cycle)) = layout(&layout_ids, &layout_edges) {
+        issues.push(LocalIssue::Cycle(cycle));
+    }
     issues
 }
 
@@ -108,6 +126,11 @@ pub fn modules_from_flow_json(text: &str) -> Result<(String, Vec<ModuleView>), S
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .to_owned();
+            let operation = m
+                .get("operation")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let inputs = m
                 .get("inputs")
                 .and_then(serde_json::Value::as_object)
@@ -117,10 +140,26 @@ pub fn modules_from_flow_json(text: &str) -> Result<(String, Vec<ModuleView>), S
                         .collect()
                 })
                 .unwrap_or_default();
-            ModuleView { id, kind, inputs }
+            ModuleView {
+                id,
+                kind,
+                operation,
+                inputs,
+            }
         })
         .collect();
     Ok((name, views))
+}
+
+/// Id modul berikutnya berbentuk `mN`, dengan N lebih besar dari setiap N yang sudah dipakai.
+#[must_use]
+pub fn next_module_id(modules: &[ModuleView]) -> String {
+    let highest = modules
+        .iter()
+        .filter_map(|m| m.id.strip_prefix('m')?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("m{}", highest + 1)
 }
 
 #[cfg(test)]
@@ -149,6 +188,7 @@ mod tests {
         ModuleView {
             id: id.to_owned(),
             kind: "action".to_owned(),
+            operation: String::new(),
             inputs: inputs
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -185,6 +225,30 @@ mod tests {
             module: "m1".into(),
             source: "m9".into()
         }));
+    }
+
+    #[test]
+    fn gap_ux_ui_005_siklus_dilaporkan_validasi() {
+        let modules = vec![
+            module("m1", &[]),
+            module("m2", &[("x", "m3.out")]),
+            module("m3", &[("x", "m2.out")]),
+        ];
+        let issues = validate(&modules);
+        assert!(
+            issues.iter().any(|issue| matches!(
+                issue,
+                LocalIssue::Cycle(ids) if ids.contains(&"m2".to_owned()) && ids.contains(&"m3".to_owned())
+            )),
+            "siklus m2 <-> m3 harus dilaporkan: {issues:?}"
+        );
+    }
+
+    #[test]
+    fn next_module_id_follows_the_highest_free_number() {
+        assert_eq!(next_module_id(&[]), "m1");
+        let modules = vec![module("m1", &[]), module("m3", &[]), module("x", &[])];
+        assert_eq!(next_module_id(&modules), "m4");
     }
 
     #[test]

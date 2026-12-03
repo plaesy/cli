@@ -9,7 +9,7 @@ pub mod platform;
 pub mod shared;
 pub mod shell;
 pub mod state;
-// Skeleton only. The Dioxus web editor is added by `high_feature-implement-visual-flow-dioxus-web-editor`.
-// `ui::flow_view` is a framework-free HTML renderer until then.
+// Renderer web (Dioxus) tersedia di `platform/web`, aktif melalui fitur `web`.
+// `ui::flow_view` renderer HTML bebas framework sebagai cadangan non-web.
 
 pub mod ui;

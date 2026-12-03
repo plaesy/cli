@@ -4,7 +4,7 @@
 use super::*;
 
 fn project() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     fs::create_dir_all(dir.path().join(".plaesy")).unwrap();
     let tasks = tasks_dir(dir.path());
     (dir, tasks)
@@ -12,7 +12,7 @@ fn project() -> (tempfile::TempDir, PathBuf) {
 
 #[test]
 fn write_task_files_failure_removes_the_already_written_task_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let dir = temp.path().join("task");
     fs::create_dir(&dir).unwrap();
     fs::create_dir(dir.join(CONTRACT_FILE)).unwrap();
@@ -31,6 +31,24 @@ fn status_round_trips_and_rejects_unknown() {
         "later".parse::<Status>(),
         Err(TasksError::InvalidStatus(_))
     ));
+}
+
+#[test]
+fn archive_status_retains_task_and_can_be_reversed() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "keep-task", "Keep task").unwrap();
+    move_task(&tasks, &name, Status::Backlog, Status::Archive).unwrap();
+
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Archive);
+    assert!(tasks.join("archive").join(&name).join(TASK_FILE).is_file());
+    assert!(list_tasks(&tasks, Status::Archive)
+        .unwrap()
+        .unwrap()
+        .contains(&name));
+
+    move_task(&tasks, &name, Status::Archive, Status::Done).unwrap();
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Done);
+    assert!(tasks.join("done").join(&name).join(TASK_FILE).is_file());
 }
 
 #[cfg(unix)]
@@ -235,7 +253,7 @@ fn spec_and_plan_doc_keep_invalid_topics_inside_plaesy() {
 
 #[test]
 fn read_frontmatter_does_not_strip_unmatched_quotes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let path = dir.path().join("task.md");
     fs::write(&path, "---\ntitle: \"keep opening quote\n---\n").unwrap();
     assert_eq!(read_frontmatter(&path)["title"], "\"keep opening quote");
@@ -243,7 +261,7 @@ fn read_frontmatter_does_not_strip_unmatched_quotes() {
 
 #[test]
 fn read_frontmatter_uses_last_colon_in_value() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let path = dir.path().join("task.md");
     fs::write(&path, "---\ntitle: https://example.test/a:b\n---\n").unwrap();
     assert_eq!(read_frontmatter(&path)["title"], "https://example.test/a:b");
@@ -306,7 +324,7 @@ fn spec_and_topic_helpers_reject_symlinked_task_file() {
 
 #[test]
 fn read_frontmatter_parses_top_level_keys_only() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let path = dir.path().join("spec.md");
     fs::write(
         &path,
@@ -323,7 +341,7 @@ fn read_frontmatter_parses_top_level_keys_only() {
 #[cfg(unix)]
 #[test]
 fn task_status_save_failure_preserves_original_and_cleans_temporary_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let task_dir = temp.path().join("task");
     fs::create_dir(&task_dir).unwrap();
     fs::create_dir(task_dir.join(TASK_FILE)).unwrap();
@@ -646,7 +664,8 @@ fn concurrent_add_task_creates_one_folder_without_overwriting() {
     use std::thread;
 
     for round in 0..25 {
-        let root = tempfile::tempdir().unwrap();
+        let root =
+            tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
         let tasks = tasks_dir(root.path());
         let backlog = tasks.join(Status::Backlog.as_str());
         fs::create_dir_all(&backlog).unwrap();
@@ -695,4 +714,100 @@ fn invalid_slug_and_duplicate_are_rejected() {
         add_task(&tasks, "s", "low", "dup", "t"),
         Err(TasksError::Duplicate(_))
     ));
+}
+
+// Symlink guard scope: only components at and below `.plaesy` are checked. A symlink above the
+// project root (macOS `/var` -> `/private/var`, a home directory behind a link) is the user's
+// choice, so it must not block the project. A symlink inside the project still must.
+#[cfg(unix)]
+#[test]
+fn symlink_above_project_root_is_accepted_but_inside_project_is_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let real = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let alias = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let alias_root = alias.path().join("link-to-real");
+    symlink(real.path(), &alias_root).unwrap();
+
+    // Project reached through a symlinked prefix: accepted.
+    let project = real.path().join("proj");
+    fs::create_dir_all(project.join(".plaesy/tasks")).unwrap();
+    let via_alias = alias_root.join("proj/.plaesy/tasks");
+    assert!(!path_has_symlink_component(&via_alias));
+
+    // `.plaesy` itself is a symlink to outside the project: rejected.
+    let outside = real.path().join("outside");
+    fs::create_dir_all(outside.join("tasks")).unwrap();
+    let hostile = real.path().join("hostile");
+    fs::create_dir_all(&hostile).unwrap();
+    symlink(&outside, hostile.join(".plaesy")).unwrap();
+    assert!(path_has_symlink_component(&hostile.join(".plaesy/tasks")));
+
+    // A symlink to the tasks folder inside a real project: rejected.
+    let linked = real.path().join("linked");
+    fs::create_dir_all(linked.join(".plaesy")).unwrap();
+    symlink(&outside, linked.join(".plaesy/tasks")).unwrap();
+    assert!(path_has_symlink_component(&linked.join(".plaesy/tasks")));
+}
+
+#[test]
+fn gap_bug_dash_002_folder_without_task_md_is_not_listed() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-valid", "Gap valid").unwrap();
+    // An empty folder left behind by a manual move: no task.md inside.
+    fs::create_dir_all(tasks.join("doing").join("high_feature-alpha")).unwrap();
+
+    let refs = list_all_tasks(&tasks).unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].name, name);
+}
+
+#[test]
+fn gap_bug_task_001_interrupted_move_never_names_a_status_its_folder_lacks() {
+    use super::movement::AFTER_FIRST_MOVE_STEP;
+
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-move", "Gap move").unwrap();
+    let hook_tasks = tasks.clone();
+    let hook_name = name.clone();
+    AFTER_FIRST_MOVE_STEP.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            // Stands in for a kill at this point. The state on disk must already agree.
+            let folder = [Status::Backlog, Status::Doing]
+                .into_iter()
+                .find(|s| hook_tasks.join(s.as_str()).join(&hook_name).is_dir())
+                .unwrap();
+            let declared = read_task_frontmatter(&hook_tasks, folder, &hook_name).unwrap();
+            assert!(
+                declared.get("status").map(String::as_str) != Some("doing")
+                    || folder == Status::Doing,
+                "task.md names doing while its folder is {folder}"
+            );
+        }));
+    });
+
+    move_task(&tasks, &name, Status::Backlog, Status::Doing).unwrap();
+    assert_eq!(find_task(&tasks, &name).unwrap().0, Status::Doing);
+}
+
+#[test]
+fn gap_ux_task_001_repair_sets_frontmatter_from_folder_and_validate_names_it() {
+    let (_root, tasks) = project();
+    let name = add_task(&tasks, "spec", "low", "gap-repair", "Gap repair").unwrap();
+    fs::create_dir_all(tasks.join("doing")).unwrap();
+    fs::rename(
+        tasks.join("backlog").join(&name),
+        tasks.join("doing").join(&name),
+    )
+    .unwrap();
+
+    let problems = check_integrity(&tasks).unwrap();
+    assert!(problems
+        .iter()
+        .any(|p| p.task == name && p.message.contains("tasks repair")));
+
+    assert_eq!(repair_statuses(&tasks).unwrap(), vec![name.clone()]);
+    assert!(check_integrity(&tasks).unwrap().is_empty());
+    let fm = read_task_frontmatter(&tasks, Status::Doing, &name).unwrap();
+    assert_eq!(fm.get("status").map(String::as_str), Some("doing"));
 }

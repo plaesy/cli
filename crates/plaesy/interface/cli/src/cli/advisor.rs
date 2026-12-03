@@ -213,8 +213,7 @@ fn compare(args: &CompareArgs) -> CliResult {
 
 fn triage(args: &TriageArgs) -> CliResult {
     let path = args.delegate.path.canonicalize()?;
-    let root = tasks::find_project_root(&path)?;
-    let tasks_dir = tasks::tasks_dir(&root);
+    let tasks_dir = tasks::location::locate(&path)?.tasks_dir;
     let task_name = resolve_task_directory(&tasks_dir, &args.task)?;
     let Some((status, _task_dir)) = tasks::find_task(&tasks_dir, &task_name) else {
         return Err(format!("task not found: {task_name}").into());

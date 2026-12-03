@@ -91,7 +91,9 @@ fn ensure_private_model_directories_at(
             use std::os::unix::fs::MetadataExt;
             let metadata = current.metadata().map_err(|e| e.to_string())?;
             let uid = unsafe { libc::geteuid() };
-            let root_sticky = metadata.uid() == 0 && metadata.mode() & libc::S_ISVTX != 0;
+            // Sticky bit (S_ISVTX) is 0o1000 on every Unix. `libc::S_ISVTX` is u16 on macOS and u32
+            // elsewhere, while `mode()` is u32, so the literal avoids a per-platform type mismatch.
+            let root_sticky = metadata.uid() == 0 && metadata.mode() & 0o1000 != 0;
             if metadata.uid() != 0 && metadata.uid() != uid {
                 return Err(format!(
                     "cache ancestor {} is not owned by root or the current user",
@@ -299,7 +301,9 @@ fn open_or_create_directory_path(
     Ok(handle)
 }
 
-#[cfg(all(test, unix))]
+// Only the Linux-gated tests in decisions_test.rs call this, so it must match their cfg;
+// otherwise macOS test builds fail with `dead_code` under `-D warnings`.
+#[cfg(all(test, target_os = "linux"))]
 fn save_config_at(config: &DecisionsConfig, path: &Path) -> Result<(), String> {
     save_config_with_path(config, path)
 }

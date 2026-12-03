@@ -8,6 +8,7 @@ publish = false
 description = "Log run berbasis file dengan checksum dan ekor terpotong (adapter untuk port RunSink)."
 
 [dependencies]
+plaesy-domain-identity = { path = "../../domain/identity" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
 sha2 = { workspace = true }
 

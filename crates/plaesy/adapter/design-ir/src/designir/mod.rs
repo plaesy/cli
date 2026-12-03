@@ -14,9 +14,13 @@
 //!   for each (ADR 0009, section 2).
 
 pub mod codegen;
+pub mod convert;
 pub mod css;
 pub mod dioxus_codegen;
+pub mod dioxus_managed;
+pub mod edit;
 pub mod lenient;
+pub mod render;
 pub mod roundtrip;
 pub mod validate;
 
@@ -27,6 +31,10 @@ use thiserror::Error;
 #[path = "designir_test.rs"]
 mod designir_test;
 
+#[cfg(test)]
+#[path = "design_code_ir_test.rs"]
+mod design_code_ir_test;
+
 /// Typed errors for design IR operations.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DesignError {
@@ -36,6 +44,25 @@ pub enum DesignError {
     /// The document or generated module does not have the expected shape.
     #[error("bentuk dokumen design tidak sesuai: {0}")]
     Malformed(String),
+    /// The input is larger than the configured limit (ADR 0009: 5 MB).
+    #[error("ukuran dokumen melebihi batas {limit} byte")]
+    TooLarge { limit: usize },
+    /// The input nests deeper than the configured limit (ADR 0009: 64).
+    #[error("kedalaman dokumen melebihi batas {limit}")]
+    TooDeep { limit: usize },
+}
+
+/// One construct that a conversion could not carry across. Every loss is reported; none is
+/// dropped silently (ADR 0009, section 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loss {
+    /// The node ID the construct belongs to.
+    pub node: String,
+    /// Short name of the construct, for example `opaque`, `vector`, `layout`, `position`,
+    /// or `style.shadow`.
+    pub construct: String,
+    /// What was not carried, in words for the reader of the report.
+    pub detail: String,
 }
 
 /// Returns the string value of `key` in `value`, if it is a string.

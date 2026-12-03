@@ -25,10 +25,12 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 | `list-status` | `<status>` | List tasks in one status |
 | `create-subtask` | `<parent> <priority> <category> <title>` | Create a backlog task of type `subtask` under an existing parent. A missing parent is refused and no task is created |
 | `children` | `<parent>` | List the direct child issues of a parent with type, status, and title; grandchildren are not included. Refuses an unknown parent or an invalid issue collection |
-| `issues` | `[--spec NAME]`, `[--type TYPE]`, repeatable `[--label LABEL]`, `[--assignee NAME]`, `[--milestone NAME]`, `[--status STATUS]`, `[--dependencies]` | Filter issue metadata and optionally display dependency readiness (derived; does not rewrite lifecycle status) |
-| `update-issue` | `<task-id>`, metadata flags, explicit `--clear-*` options | Update issue metadata while preserving fields not supplied; refuses invalid types, missing references, and cycles |
+| `issues` | `[--spec NAME]`, `[--type TYPE]`, repeatable `[--label LABEL]`, `[--assignee NAME]`, `[--milestone NAME]`, `[--status STATUS]`, `[--search TEXT]`, `[--due-before YYYY-MM-DD]`, `[--overdue]`, `[--dependencies]` | Filter issue metadata and optionally display dependency readiness (derived; does not rewrite lifecycle status). Shows a DUE column. `--search` matches the ID or title, ignoring case |
+| `update-issue` | `<task-id>`, metadata flags, explicit `--clear-*` options | Update issue metadata while preserving fields not supplied; refuses invalid types, missing references, cycles, and start dates after due dates |
 | `label add` | `<task-id> <LABEL>...` | Add labels to one issue; labels it already has are skipped |
 | `label remove` | `<task-id> <LABEL>...` | Remove labels from one issue; labels it lacks are skipped |
+| `time log` | `<task-id> <duration> [--date YYYY-MM-DD] [--note TEXT]` | Append a time entry to one issue. Duration is `90m`, `2h`, or `1h30m`; the date defaults to today |
+| `time show` | `<task-id>` | Print the estimate, total logged time, remaining or overrun effort, and each entry |
 | `next` | — | Move the next backlog task into `todo` and report it |
 | `start` | `<task>` | Move task to `doing` |
 | `complete` | `<task>` | Move a task from `review` to `done`. A reviewer runs this after checking the evidence. Refuses any other status. |
@@ -37,11 +39,36 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 | `move` | `<task_file> <from> <to>` | Move between arbitrary statuses |
 | `show` | `<task_file> [status]` | Display task content |
 | `run` | `--chain <name>` or `--provider <name>`, `[--max N]`, `[--parallel N]`, `[--timeout D]`, `[--confirm]` | Claim todo tasks of the current spec (highest priority first) and send each to a delegate provider or chain, in the project root. `--parallel N` runs up to N tasks at once in the same project directory; it does not create an isolated branch/worktree per task. Avoid parallel tasks that edit overlapping files. Output goes to `<task>/runs/`; the task stays in `doing` until reviewed, and a failed run moves it to `blocked` |
-| `validate` | `[task]`, `[--spec <folder>]` | Run the checklist of each unfinished task (`contracts.json`) and record each result. A task whose checks all pass and whose items invoke the `plaesy` binary moves to `review`. It never moves to `done`. |
+| `validate` | `[task]`, `[--spec <folder>]`, `[--run]` | Without `--run`, checks the format and completeness of every task (or one task) and changes nothing: runs no command, moves no folder, and rewrites no file. With `--run`, runs the checklist of each unfinished task (`contracts.json`) and records each result; a task whose checks all pass and whose items invoke the `plaesy` binary moves to `review`. It never moves to `done`. |
 
-`complete` is the only way to reach `done`, and it is reserved for a reviewer. It refuses a task that is not in `review`. `validate` moves a passing task to `review` and never to `done`.
+`validate` without `--run` reports these problems per task: `task.md` with no `spec` in its frontmatter, or a frontmatter `status` that differs from its folder; `issue.json` that is missing, malformed, has an `id` that differs from the folder, or breaks a label, type, date, parent, or dependency rule (missing dependency, self-dependency, or cycle); `contracts.json` that is missing, malformed, has an `id` that differs from the folder, an empty checklist, a duplicate check `id`, a check with no description, or an empty `evidence` value. It also reports a task name that appears in two status folders.
 
-`update-issue` supports `--type`, `--parent` / `--clear-parent`, repeatable `--dep` / `--clear-deps`, repeatable `--label` / `--clear-labels`, `--assignee` / `--clear-assignee`, and `--milestone` / `--clear-milestone`. Repeated `--dep` and `--label` values replace their respective lists; use `--clear-*` to remove them. Parent types are unrestricted: hierarchy is independent of issue type and dependency edges. Parent references must exist, cannot point to the issue itself, and parent/dependency graphs must remain acyclic.
+`complete` is the only way to reach `done`, and it is reserved for a reviewer. It refuses a task that is not in `review`. `validate --run` moves a passing task to `review` and never to `done`.
+
+`update-issue` supports `--type`, `--parent` / `--clear-parent`, repeatable `--dep` / `--clear-deps`, repeatable `--label` / `--clear-labels`, `--assignee` / `--clear-assignee`, `--milestone` / `--clear-milestone`, `--start` / `--clear-start`, `--due` / `--clear-due` (both `YYYY-MM-DD`), and `--estimate` / `--clear-estimate` (`90m`, `2h`, or `1h30m`). Repeated `--dep` and `--label` values replace their respective lists; use `--clear-*` to remove them. Parent types are unrestricted: hierarchy is independent of issue type and dependency edges. Parent references must exist, cannot point to the issue itself, and parent/dependency graphs must remain acyclic.
+
+Dates and time are stored in `issue.json` and are optional. Older files without these keys load unchanged and are written back without them. A start date after the due date is refused, and so is a zero estimate or a zero-length time entry. `--overdue` lists issues past their due date that are not `done`; it uses the local date when the command runs. `tasks time log` and `update-issue` take the same collection lock as the other metadata writes. Estimates and logged time are not rolled up to parents, and no Gantt or scheduling is computed.
+
+### Tasks in a vault
+
+By default the tasks are read from the repository's `<repo>/.plaesy/`. To keep them in a vault, set two keys:
+
+- `PLAESY_VAULT_ROOT`, once per machine: the environment variable, or a top-level key in `~/.plaesy/config.toml`. The environment variable wins when both are set.
+- `PLAESY_PROJECT_KEY`, once per repository: a top-level key in `<repo>/.plaesy/config.toml`.
+
+```toml
+# ~/.plaesy/config.toml
+PLAESY_VAULT_ROOT = "C:/Users/User/_"
+```
+
+```toml
+# <repo>/.plaesy/config.toml
+PLAESY_PROJECT_KEY = "plaesy-cli"
+```
+
+With both keys set, the project's `.plaesy` folder is `<PLAESY_VAULT_ROOT>/projects/<PLAESY_PROJECT_KEY>`. Its `tasks/`, `spec/`, `plan/`, `context.md`, and `analysis/` are read from there. Both values must be absolute and the key must be one folder name. If the folder does not exist, the command stops with an error that names the path it looked for. If either key is missing, the repository's `.plaesy/` is used, as before.
+
+The `tasks` commands, `dashboard`, `export`, `remote`, and `advisor triage` follow these keys. Contract commands (`tasks validate`) and the delegate config (`tasks run`) still run in the repository. Validation receipts (`.plaesy/receipts/`) stay in the repository, because they record the output of commands run there. The repository keeps its `.plaesy/config.toml`, so the project key can be read. Other commands, such as `validate`, `chat`, and the memory engine, keep using the repository's `.plaesy/`.
 
 ### Concurrent claims
 
@@ -49,7 +76,7 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 
 `tasks update-issue` takes a persistent collection-level advisory lock at `.claims/issue-metadata.lock` before loading metadata and holds it through validation and rollback. Concurrent updates using this CLI serialize, preventing lost updates between these cooperating invocations. This does not coordinate arbitrary tools, older binaries, or lifecycle operations that write the same `issue.json` without taking this lock. The lock file must not be removed or replaced; `.claims/` must be trusted. Network/shared filesystem semantics are not verified.
 
-Validation prints the running Plaesy version and binary path. It warns when the `plaesy` executable found on `PATH` resolves to a different file; the warning does not change validation results.
+`validate --run` prints the running Plaesy version and binary path. It warns when the `plaesy` executable found on `PATH` resolves to a different file; the warning does not change validation results.
 
 Valid statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`. `review` means the checks passed and a reviewer decides. `blocked` is only for a task waiting on something outside the work.
 
@@ -58,7 +85,7 @@ Valid statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`. `review
 Each checklist item has an `expected` value. Its command must exit with code `0`; except for
 `pass`/`yes`/`true`/`present`, the CLI compares the last non-empty output line with `expected`.
 
-**Trust boundary:** `tasks validate` executes each checklist item's `run` command through Bash in the project root, with the permissions of the Plaesy process. Treat `contracts.json` as executable code: validate only repositories and task metadata you trust. This is not a sandbox; a failed check may still have changed project files or caused other side effects.
+**Trust boundary:** `tasks validate --run` executes each checklist item's `run` command through Bash in the project root, with the permissions of the Plaesy process. Treat `contracts.json` as executable code: validate only repositories and task metadata you trust. This is not a sandbox; a failed check may still have changed project files or caused other side effects.
 
 The output comparison and behavior-evidence rule do not limit what a checklist command can do; use checks with effects you understand and avoid destructive commands.
 

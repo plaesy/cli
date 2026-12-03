@@ -1,4 +1,5 @@
 //! Task lifecycle for a spec.
+//! Status folders include archive; moving a task there retains it without deleting it.
 //!
 //! A task is a folder:
 //!
@@ -20,9 +21,10 @@ pub mod check;
 pub mod claim;
 pub mod comments;
 pub mod contracts;
-pub mod history;
+pub mod format;
 pub mod inflight;
 pub mod issue;
+pub mod location;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -56,7 +58,7 @@ pub const PLAN_FILE: &str = "plan.md";
 /// Errors from task operations.
 #[derive(Debug, Error)]
 pub enum TasksError {
-    #[error("invalid status: {0} (must be: backlog, todo, doing, done, blocked)")]
+    #[error("invalid status: {0} (must be: backlog, todo, doing, review, done, blocked, archive)")]
     InvalidStatus(String),
     #[error("invalid priority: {0} (must be: critical, high, medium, low)")]
     InvalidPriority(String),
@@ -93,6 +95,29 @@ pub enum TasksError {
     MissingReferences(usize),
     #[error("project root not found (.plaesy directory not found)")]
     ProjectRootNotFound,
+    #[error(
+        "vault folder for PLAESY_PROJECT_KEY {key:?} not found: looked for {path} (vault from {origin})"
+    )]
+    VaultFolderMissing {
+        path: PathBuf,
+        origin: location::VaultSource,
+        key: String,
+    },
+    #[error("{origin} must be an absolute path, got {value:?}")]
+    VaultNotAbsolute {
+        value: String,
+        origin: location::VaultSource,
+    },
+    #[error("PLAESY_PROJECT_KEY must be one folder name, got {value:?}")]
+    InvalidProjectKey { value: String },
+    #[error("{0}")]
+    ConfigRead(String),
+    #[error("PLAESY_VAULT_ROOT must be a string")]
+    VaultKeyNotString,
+    #[error("PLAESY_PROJECT_KEY must be a string")]
+    ProjectKeyNotString,
+    #[error("PLAESY_VAULT_ROOT is not valid UTF-8")]
+    VaultEnvNotUnicode,
     #[error("{context}: {source}")]
     Io {
         context: String,
@@ -119,16 +144,18 @@ pub enum Status {
     Review,
     Done,
     Blocked,
+    Archive,
 }
 
-/// All statuses, in lifecycle order.
-pub const STATUSES: [Status; 6] = [
+/// All statuses, in lifecycle order, including terminal archive.
+pub const STATUSES: [Status; 7] = [
     Status::Backlog,
     Status::Todo,
     Status::Doing,
     Status::Review,
     Status::Done,
     Status::Blocked,
+    Status::Archive,
 ];
 
 impl Status {
@@ -142,6 +169,7 @@ impl Status {
             Self::Review => "review",
             Self::Done => "done",
             Self::Blocked => "blocked",
+            Self::Archive => "archive",
         }
     }
 }
@@ -235,7 +263,14 @@ pub fn find_project_root(start: &Path) -> Result<PathBuf, TasksError> {
 /// `<root>/.plaesy/tasks`, where every task of every spec lives.
 #[must_use]
 pub fn tasks_dir(project_root: &Path) -> PathBuf {
-    project_root.join(".plaesy").join("tasks")
+    tasks_in(&project_root.join(".plaesy"))
+}
+
+/// `<plaesy_dir>/tasks`. `plaesy_dir` is the `.plaesy` folder, or the folder that stands in for it
+/// when the tasks live in a vault (see [`location`]).
+#[must_use]
+pub fn tasks_in(plaesy_dir: &Path) -> PathBuf {
+    plaesy_dir.join("tasks")
 }
 
 /// Task folder names in one status, sorted. `None` when the status folder is absent.
@@ -295,7 +330,12 @@ pub fn list_tasks(tasks_dir: &Path, status: Status) -> Result<Option<Vec<String>
     for entry in entries {
         let entry = entry.map_err(|e| TasksError::io(format!("reading {}", dir.display()), e))?;
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            names.push(entry.file_name().to_string_lossy().into_owned());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // Legacy version snapshots live under this reserved archive folder, not as tasks.
+            if status == Status::Archive && name == ".legacy-snapshots" {
+                continue;
+            }
+            names.push(name);
         }
     }
     names.sort();
@@ -305,31 +345,35 @@ pub fn list_tasks(tasks_dir: &Path, status: Status) -> Result<Option<Vec<String>
 /// `<root>/.plaesy/spec/<topic>/spec.md`.
 #[must_use]
 pub fn spec_doc(project_root: &Path, topic: &str) -> PathBuf {
+    spec_in(&project_root.join(".plaesy"), topic)
+}
+
+/// `<plaesy_dir>/spec/<topic>/spec.md`. An invalid topic is replaced so it stays inside the folder.
+#[must_use]
+pub fn spec_in(plaesy_dir: &Path, topic: &str) -> PathBuf {
     let topic = if validate_task_name(topic).is_ok() {
         topic
     } else {
         "__invalid_topic__"
     };
-    project_root
-        .join(".plaesy")
-        .join(SPEC_DIR)
-        .join(topic)
-        .join(SPEC_FILE)
+    plaesy_dir.join(SPEC_DIR).join(topic).join(SPEC_FILE)
 }
 
 /// `<root>/.plaesy/plan/<topic>/plan.md`.
 #[must_use]
 pub fn plan_doc(project_root: &Path, topic: &str) -> PathBuf {
+    plan_in(&project_root.join(".plaesy"), topic)
+}
+
+/// `<plaesy_dir>/plan/<topic>/plan.md`. An invalid topic is replaced so it stays inside the folder.
+#[must_use]
+pub fn plan_in(plaesy_dir: &Path, topic: &str) -> PathBuf {
     let topic = if validate_task_name(topic).is_ok() {
         topic
     } else {
         "__invalid_topic__"
     };
-    project_root
-        .join(".plaesy")
-        .join(PLAN_DIR)
-        .join(topic)
-        .join(PLAN_FILE)
+    plaesy_dir.join(PLAN_DIR).join(topic).join(PLAN_FILE)
 }
 
 /// Keeps the names that belong to `spec`. An empty spec keeps all of them.
@@ -388,7 +432,8 @@ pub fn list_all_tasks(tasks_dir: &Path) -> Result<Vec<TaskRef>, TasksError> {
             }
             let fm = match read_task_frontmatter(tasks_dir, status, &name) {
                 Ok(frontmatter) => frontmatter,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+                // A folder without task.md is not a task. Leave it out of the list.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
                     return Err(TasksError::io(
                         format!("reading task file {}", task_file.display()),
@@ -491,13 +536,63 @@ pub fn check_integrity(tasks_dir: &Path) -> Result<Vec<Problem>, TasksError> {
                 }),
                 Some(declared) if declared != status.as_str() => problems.push(Problem {
                     task: name,
-                    message: format!("frontmatter status {declared}, folder is {status}"),
+                    message: format!(
+                        "frontmatter status {declared}, folder is {status}; run `plaesy tasks repair` to set it from the folder"
+                    ),
                 }),
                 Some(_) => {}
             }
         }
     }
     Ok(problems)
+}
+
+/// Sets the frontmatter status of every task whose `status:` differs from its folder. The folder
+/// is the source of truth. Returns the names of the tasks it rewrote.
+///
+/// # Errors
+///
+/// I/O failures while reading or rewriting a task file.
+pub fn repair_statuses(tasks_dir: &Path) -> Result<Vec<String>, TasksError> {
+    let mut repaired = Vec::new();
+    for status in STATUSES {
+        for name in list_tasks(tasks_dir, status)?.unwrap_or_default() {
+            let frontmatter = match read_task_frontmatter(tasks_dir, status, &name) {
+                Ok(frontmatter) => frontmatter,
+                // No task.md: check_integrity reports it, and there is no status to copy.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(TasksError::io(
+                        format!("reading task file for {name}"),
+                        error,
+                    ))
+                }
+            };
+            if frontmatter
+                .get("status")
+                .is_none_or(|declared| declared == status.as_str())
+            {
+                continue;
+            }
+            let folder = tasks_dir.join(status.as_str()).join(&name);
+            let handle = crate::memory::fs_safety::DirHandle::open_nofollow(&folder)
+                .map_err(|e| TasksError::io(format!("opening {}", folder.display()), e))?;
+            let original = handle
+                .open_file_read_relative_nofollow(Path::new(TASK_FILE))
+                .and_then(|mut file| {
+                    use std::io::Read;
+                    let mut bytes = Vec::new();
+                    file.read_to_end(&mut bytes)?;
+                    Ok(bytes)
+                })
+                .map_err(|e| TasksError::io(format!("reading {name}/{TASK_FILE}"), e))?;
+            let updated = with_frontmatter_status(&original, status);
+            write_file_atomically(&handle, TASK_FILE, &updated)
+                .map_err(|e| TasksError::io(format!("writing {name}/{TASK_FILE}"), e))?;
+            repaired.push(name);
+        }
+    }
+    Ok(repaired)
 }
 
 #[cfg(test)]

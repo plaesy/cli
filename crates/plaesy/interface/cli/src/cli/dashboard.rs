@@ -75,11 +75,11 @@ pub struct UsageSummary {
 /// No project root is found, the task or usage files cannot be read, or the output cannot be written.
 pub fn run(args: &Args) -> CliResult {
     let start = env::current_dir()?.join(&args.path);
-    let root = tasks::find_project_root(&start).map_err(DashboardError::from)?;
-    let tasks_dir = tasks::tasks_dir(&root);
-    let refs = tasks::list_all_tasks(&tasks_dir).map_err(DashboardError::from)?;
+    let loc = tasks::location::locate(&start).map_err(DashboardError::from)?;
+    let root = loc.repo_root;
+    let refs = tasks::list_all_tasks(&loc.tasks_dir).map_err(DashboardError::from)?;
 
-    let analysis = root.join(".plaesy").join("analysis");
+    let analysis = loc.plaesy_dir.join("analysis");
     let usage_path = usage::usage_path(&analysis);
     let records = usage::read(&usage_path).map_err(|source| DashboardError::Usage {
         path: usage_path.clone(),
@@ -167,6 +167,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 th.num, td.num { text-align: right; }
 tfoot td { font-weight: 600; }
+.table-wrap { overflow-x: auto; }
 ";
 
 /// Renders the page. The result is a complete HTML document with inline styles only.
@@ -215,7 +216,7 @@ pub fn render_html(snapshot: &Snapshot) -> String {
 
 fn render_usage(out: &mut String, summary: &UsageSummary) {
     out.push_str(
-        "<table>\n<thead><tr><th>Provider</th><th class=\"num\">Calls</th>\
+        "<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Provider</th><th class=\"num\">Calls</th>\
 <th class=\"num\">Input tokens</th><th class=\"num\">Output tokens</th>\
 <th class=\"num\">Calls without token counts</th><th class=\"num\">Wall time (ms)</th></tr></thead>\n<tbody>\n",
     );
@@ -224,7 +225,7 @@ fn render_usage(out: &mut String, summary: &UsageSummary) {
     }
     out.push_str("</tbody>\n<tfoot>\n");
     push_usage_row(out, "Total", &summary.total);
-    out.push_str("</tfoot>\n</table>\n");
+    out.push_str("</tfoot>\n</table>\n</div>\n");
 }
 
 fn push_usage_row(out: &mut String, label: &str, t: &Totals) {
@@ -242,7 +243,24 @@ fn write_dashboard(path: &Path, html: &str) -> Result<(), DashboardError> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(wrap)?;
     }
-    fs::write(path, html).map_err(wrap)
+    // Stage the whole page beside the target, then rename it over the target. A failed write
+    // leaves the previous page in place, and the target is never a partly written page.
+    let staged = staged_path(path);
+    if let Err(source) = fs::write(&staged, html) {
+        let _ = fs::remove_file(&staged);
+        return Err(wrap(source));
+    }
+    fs::rename(&staged, path).map_err(|source| {
+        let _ = fs::remove_file(&staged);
+        wrap(source)
+    })
+}
+
+/// Staging file for `path`: the same folder, with `.tmp` added to the file name.
+fn staged_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
 }
 
 #[cfg(test)]

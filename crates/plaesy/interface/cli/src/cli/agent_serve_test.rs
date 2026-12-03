@@ -69,12 +69,21 @@ fn a_token_is_required_when_configured() {
         status_of(&request(addr, &post("/message:send", body, Some("wrong")))),
         401
     );
+    // The environment token authenticates the `default` client, which may send only as `default`.
+    let as_default = r#"{"id":"s-3","from":"default","to":"beta","text":"halo"}"#;
+    assert_eq!(
+        status_of(&request(
+            addr,
+            &post("/message:send", as_default, Some("secret-token"))
+        )),
+        201
+    );
     assert_eq!(
         status_of(&request(
             addr,
             &post("/message:send", body, Some("secret-token"))
         )),
-        201
+        403
     );
 }
 

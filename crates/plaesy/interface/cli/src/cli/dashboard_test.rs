@@ -72,6 +72,7 @@ fn count_tasks_reports_every_status_in_lifecycle_order() {
             (Status::Review, 0),
             (Status::Done, 1),
             (Status::Blocked, 1),
+            (Status::Archive, 0),
         ]
     );
 }
@@ -160,4 +161,24 @@ fn write_dashboard_creates_parent_folders() {
     let out = temp.path().join("nested").join("dashboard.html");
     write_dashboard(&out, "<!doctype html>\n").unwrap();
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "<!doctype html>\n");
+}
+
+#[test]
+fn gap_bug_dash_001_failed_write_keeps_previous_page() {
+    let temp = tempfile::tempdir().unwrap();
+    let out = temp.path().join("dashboard.html");
+    std::fs::write(&out, "previous page").unwrap();
+    // A folder at the staging path makes the staged write fail.
+    std::fs::create_dir(temp.path().join("dashboard.html.tmp")).unwrap();
+    assert!(write_dashboard(&out, "new page").is_err());
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "previous page");
+}
+
+#[test]
+fn gap_ux_dash_001_usage_table_scrolls_inside_its_box() {
+    let records = [record("alpha", Some(10), Some(5), 100)];
+    let html = render_html(&snapshot("proyek", summarize_usage(&records)));
+    assert!(html.contains("<div class=\"table-wrap\">\n<table>\n"));
+    assert!(html.contains("</table>\n</div>\n"));
+    assert!(STYLE.contains(".table-wrap { overflow-x: auto; }"));
 }

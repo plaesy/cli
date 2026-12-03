@@ -2,45 +2,69 @@
 //! `DocumentStore`; tidak mengenal SQLite atau berkas.
 //!
 //! Rute:
-//! - `GET /v1/health` dan `GET /v1/ready` (ready memeriksa penyimpanan bisa dibaca)
+//! - `GET /v1/health`
+//! - `GET /v1/ready` kesiapan store
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
+//! - `GET /v1/ws` realtime JSON-RPC (router terpisah, lihat [`ws::ws_router`])
+//! - `GET /v1/status`, `GET /v1/chat/threads[/{id}]`, `GET /v1/tasks` (router terpisah, lihat
+//!   [`api::api_router`]); semua memerlukan bearer token
 //!
 //! `kind` dikirim sebagai satu segmen dengan `/` di-encode (`flow-ir%2F1`).
 //!
-//! Setiap permintaan punya `x-request-id` (dipakai ulang bila valid, dibuat bila tidak).
-//! Pemanggilan penyimpanan dan validasi berjalan di pool blocking, bukan di worker async.
-//! Body dibatasi [`MAX_BODY_BYTES`] dan permintaan dibatasi [`REQUEST_TIMEOUT`].
+//! Setiap panggilan `DocumentStore` (sinkron) dijalankan di `spawn_blocking`
+//! agar tidak menstall event-loop async. Middleware melindungi dari body yang
+//! terlalu besar (`413`) dan permintaan yang terlalu lama (`503`), serta
+//! menambahkan header `X-Request-ID` ke setiap respons.
 
 use axum::{
+    body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, Request, State},
-    http::{HeaderName, HeaderValue, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use plaesy_service::port::{DocumentStore, StoreError};
+use plaesy_service::validate::validate_document;
+use plaesy_service::ValidationReport;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use tokio::time::timeout;
+use tower_http::cors::CorsLayer;
+use uuid::Uuid;
 
-/// Penyimpanan yang dipakai router. `Arc` agar bisa dibagikan ke setiap permintaan.
+pub mod api;
+pub mod auth;
+pub mod bff;
+pub mod tenancy;
+pub mod ws;
+
+/// Maksimum body permintaan yang diterima (64 KiB).
+const MAX_BODY_BYTES: u64 = 64 * 1024;
+/// Waktu tunggu maksimum per permintaan.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Nama header untuk ID permintaan.
+const REQUEST_ID_HEADER: &str = "x-request-id";
+
 pub type SharedStore = Arc<dyn DocumentStore + Send + Sync>;
 
-/// Ukuran body terbesar yang diterima (1 MiB). Lebih dari itu dijawab 413.
-pub const MAX_BODY_BYTES: usize = 1024 * 1024;
-/// Batas waktu satu permintaan. Lebih dari itu dijawab 408.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-/// Nama header korelasi permintaan.
-pub const REQUEST_ID_HEADER: &str = "x-request-id";
-/// Kind yang dipakai `/v1/ready` untuk memeriksa bahwa penyimpanan bisa dibaca.
-const READY_PROBE_KIND: &str = "ready-probe/1";
-
-/// Membangun router untuk `store`, dengan batas body, timeout, dan request id.
 pub fn router(store: SharedStore) -> Router {
+    router_with_cors(store, &[])
+}
+
+/// Builds the document API router with a strict cross-origin allowlist.
+///
+/// Only the configured exact origins may use browser CORS; the allowed request
+/// surface is limited to POST with Content-Type, which covers JSON validation.
+pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
+    let allowed_origins: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/ready", get(ready))
@@ -53,32 +77,115 @@ pub fn router(store: SharedStore) -> Router {
         .route("/v1/openapi", post(openapi))
         .route("/v1/codegen/flow/{lang}", post(codegen_flow))
         .with_state(store)
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(middleware::from_fn_with_state(
-            REQUEST_TIMEOUT,
-            enforce_timeout,
-        ))
-        .layer(middleware::from_fn(attach_request_id))
+        // Batas yang membaca body sebenarnya (termasuk chunked, tanpa Content-Length).
+        // Extractor `Json` menolaknya dengan 413 saat batas terlampaui.
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES as usize))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(allowed_origins)
+                .allow_methods([Method::POST])
+                .allow_headers([header::CONTENT_TYPE]),
+        )
+        // Layer terakhir adalah yang terluar: request_id paling luar (keluar pertama, kembali
+        // terakhir), lalu timeout, lalu body limit. Urutan ini menjaga X-Request-ID di respons 413.
+        .layer(middleware::from_fn(body_limit_middleware))
+        .layer(middleware::from_fn(timeout_middleware))
+        .layer(middleware::from_fn(request_id_middleware))
 }
 
-async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
+/// Menyiapkan tugas pemblokir (sinkron) di luar runtime async agar panggilan
+/// `DocumentStore` yang panjang tidak menstall event-loop.
+async fn run_blocking<F, T>(f: F) -> Result<T, StoreError>
+where
+    F: FnOnce() -> Result<T, StoreError> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| StoreError::Backend(format!("tugas pemblokir ditutup: {e}")))?
 }
 
-async fn ready(State(store): State<SharedStore>) -> Response {
-    match store_call(store, |s| s.list(READY_PROBE_KIND)).await {
-        Ok(_) => Json(json!({ "ok": true })).into_response(),
-        Err(error) => {
-            log_store_error(&error);
-            error_json(StatusCode::SERVICE_UNAVAILABLE, "penyimpanan belum siap")
+/// Middleware: menambah/mengisi header `X-Request-ID` pada setiap respons.
+async fn request_id_middleware(request: Request, next: Next) -> Response {
+    let request_id = request
+        .headers()
+        .get(REQUEST_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(|s| s.to_owned())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+    let mut response = next.run(request).await;
+    if let Ok(value) = HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert(REQUEST_ID_HEADER, value);
+    }
+    response
+}
+
+/// Middleware: menolak body permintaan yang melebihi batas dengan `413`.
+async fn body_limit_middleware(request: Request, next: Next) -> Response {
+    if request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|length| length > MAX_BODY_BYTES)
+    {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": "body permintaan terlalu besar" })),
+        )
+            .into_response();
+    }
+
+    let (parts, body) = request.into_parts();
+    let body = match to_bytes(body, MAX_BODY_BYTES as usize).await {
+        Ok(body) => body,
+        Err(_) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({ "error": "body permintaan terlalu besar" })),
+            )
+                .into_response();
         }
+    };
+
+    next.run(Request::from_parts(parts, Body::from(body))).await
+}
+
+/// Middleware: membatalkan permintaan yang melebihi timeout dengan `503`.
+pub(crate) async fn timeout_middleware(request: Request, next: Next) -> Response {
+    match timeout(REQUEST_TIMEOUT, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "waktu tunggu permintaan habis" })),
+        )
+            .into_response(),
+    }
+}
+
+async fn health() -> Response {
+    Json(json!({ "ok": true })).into_response()
+}
+
+/// Memeriksa kesiapan store dengan operasi baca ringan.
+async fn ready(State(store): State<SharedStore>) -> Response {
+    let store = Arc::clone(&store);
+    match run_blocking(move || store.list("__readiness__")).await {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "ok": false })),
+        )
+            .into_response(),
     }
 }
 
 async fn list_documents(State(store): State<SharedStore>, Path(kind): Path<String>) -> Response {
-    let echo = kind.clone();
-    match store_call(store, move |s| s.list(&kind)).await {
-        Ok(ids) => Json(json!({ "kind": echo, "ids": ids })).into_response(),
+    let store = Arc::clone(&store);
+    let kind_for_response = kind.clone();
+    match run_blocking(move || store.list(&kind)).await {
+        Ok(ids) => Json(json!({ "kind": kind_for_response, "ids": ids })).into_response(),
         Err(error) => error_response(&error),
     }
 }
@@ -87,9 +194,14 @@ async fn get_document(
     State(store): State<SharedStore>,
     Path((kind, id)): Path<(String, String)>,
 ) -> Response {
-    match store_call(store, move |s| s.get(&kind, &id)).await {
+    let store = Arc::clone(&store);
+    match run_blocking(move || store.get(&kind, &id)).await {
         Ok(Some(document)) => Json(document).into_response(),
-        Ok(None) => error_json(StatusCode::NOT_FOUND, "tidak ditemukan"),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "tidak ditemukan" })),
+        )
+            .into_response(),
         Err(error) => error_response(&error),
     }
 }
@@ -99,7 +211,8 @@ async fn put_document(
     Path((kind, id)): Path<(String, String)>,
     Json(document): Json<Value>,
 ) -> Response {
-    match store_call(store, move |s| s.put(&kind, &id, &document)).await {
+    let store = Arc::clone(&store);
+    match run_blocking(move || store.put(&kind, &id, &document)).await {
         Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
         Err(error) => error_response(&error),
     }
@@ -109,35 +222,22 @@ async fn delete_document(
     State(store): State<SharedStore>,
     Path((kind, id)): Path<(String, String)>,
 ) -> Response {
-    match store_call(store, move |s| s.delete(&kind, &id)).await {
+    let store = Arc::clone(&store);
+    match run_blocking(move || store.delete(&kind, &id)).await {
         Ok(existed) => Json(json!({ "deleted": existed })).into_response(),
         Err(error) => error_response(&error),
     }
 }
 
 async fn validate_ir(Json(doc): Json<Value>) -> Response {
-    let report = match tokio::task::spawn_blocking(move || {
-        plaesy_service::validate::validate_document(&doc)
-    })
-    .await
-    {
-        Ok(report) => report,
-        Err(_) => return internal_error(),
-    };
+    let report: ValidationReport = validate_document(&doc);
     let valid = report.errors.is_empty();
     let errors: Vec<String> = report.errors.iter().map(ToString::to_string).collect();
     Json(json!({ "ir": report.ir, "valid": valid, "errors": errors })).into_response()
 }
 
 async fn openapi(Json(doc): Json<Value>) -> Response {
-    let outcome =
-        match tokio::task::spawn_blocking(move || plaesy_domain_api::openapi::to_openapi(&doc))
-            .await
-        {
-            Ok(outcome) => outcome,
-            Err(_) => return internal_error(),
-        };
-    match outcome {
+    match plaesy_domain_api::openapi::to_openapi(&doc) {
         Ok(spec) => Json(spec).into_response(),
         Err(errors) => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -148,30 +248,6 @@ async fn openapi(Json(doc): Json<Value>) -> Response {
 }
 
 async fn codegen_flow(Path(lang): Path<String>, Json(doc): Json<Value>) -> Response {
-    let language = lang.clone();
-    let outcome = match tokio::task::spawn_blocking(move || generate_flow(&language, &doc)).await {
-        Ok(outcome) => outcome,
-        Err(_) => return internal_error(),
-    };
-    match outcome {
-        None => error_json(
-            StatusCode::NOT_FOUND,
-            &format!("bahasa {lang:?} tidak didukung"),
-        ),
-        Some(Ok((source, report))) => {
-            Json(json!({ "source": source, "report": report })).into_response()
-        }
-        Some(Err(error)) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "errors": [error] })),
-        )
-            .into_response(),
-    }
-}
-
-/// Menghasilkan kode untuk satu bahasa. `None` berarti bahasa tidak didukung.
-fn generate_flow(lang: &str, doc: &Value) -> Option<Result<(String, Value), String>> {
-    // Setiap bahasa punya tipe Report sendiri, jadi laporan diubah ke JSON per arm.
     macro_rules! report_json {
         ($report:expr) => {
             json!({
@@ -180,107 +256,40 @@ fn generate_flow(lang: &str, doc: &Value) -> Option<Result<(String, Value), Stri
             })
         };
     }
-    match lang {
-        "js" => Some(
-            plaesy_adapter_codegen_js::generate(doc)
-                .map(|g| (g.source, report_json!(g.report)))
-                .map_err(|error| error.to_string()),
-        ),
-        "go" => Some(
-            plaesy_adapter_codegen_go::generate(doc)
-                .map(|g| (g.source, report_json!(g.report)))
-                .map_err(|error| error.to_string()),
-        ),
-        _ => None,
-    }
-}
-
-/// Menjalankan satu panggilan `DocumentStore` di pool blocking. Panik atau pembatalan tugas
-/// menjadi galat backend, bukan membuat worker async ikut berhenti.
-async fn store_call<T, F>(store: SharedStore, work: F) -> Result<T, StoreError>
-where
-    T: Send + 'static,
-    F: FnOnce(&(dyn DocumentStore + Send + Sync)) -> Result<T, StoreError> + Send + 'static,
-{
-    match tokio::task::spawn_blocking(move || work(&*store)).await {
-        Ok(result) => result,
-        Err(_) => Err(StoreError::Backend("tugas penyimpanan gagal".to_owned())),
-    }
-}
-
-/// Memberi batas waktu satu permintaan. Melewati `limit` dijawab 408.
-async fn enforce_timeout(
-    axum::extract::State(limit): axum::extract::State<Duration>,
-    request: Request,
-    next: Next,
-) -> Response {
-    match tokio::time::timeout(limit, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => error_json(
-            StatusCode::REQUEST_TIMEOUT,
-            "permintaan melewati batas waktu",
-        ),
-    }
-}
-
-/// Memakai `x-request-id` dari klien bila formatnya aman, dan membuat yang baru bila tidak.
-/// Id dikembalikan di header respons, termasuk untuk galat.
-async fn attach_request_id(request: Request, next: Next) -> Response {
-    let id = incoming_request_id(&request).unwrap_or_else(new_request_id);
-    let mut response = next.run(request).await;
-    let value = HeaderValue::from_str(&id).unwrap_or_else(|_| HeaderValue::from_static("invalid"));
-    response
-        .headers_mut()
-        .insert(HeaderName::from_static(REQUEST_ID_HEADER), value);
-    response
-}
-
-static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-fn incoming_request_id(request: &Request) -> Option<String> {
-    let value = request.headers().get(REQUEST_ID_HEADER)?.to_str().ok()?;
-    let safe = !value.is_empty()
-        && value.len() <= 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
-    safe.then(|| value.to_owned())
-}
-
-fn new_request_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
-    let sequence = REQUEST_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    format!("{nanos:x}-{sequence:x}")
-}
-
-/// Memetakan galat port ke status HTTP. Kunci tidak valid menjadi 400. Galat penyimpanan
-/// dicatat di stderr dan dijawab generik, supaya path atau detail DB tidak bocor ke klien.
-fn error_response(error: &StoreError) -> Response {
-    match error {
-        StoreError::InvalidKey(_) => error_json(StatusCode::BAD_REQUEST, &error.to_string()),
-        StoreError::Backend(_) | StoreError::UnsupportedSchema { .. } => {
-            log_store_error(error);
-            internal_error()
+    let generated: Result<(String, Value), String> = match lang.as_str() {
+        "js" => plaesy_adapter_codegen_js::generate(&doc)
+            .map(|g| (g.source, report_json!(g.report)))
+            .map_err(|error| error.to_string()),
+        "go" => plaesy_adapter_codegen_go::generate(&doc)
+            .map(|g| (g.source, report_json!(g.report)))
+            .map_err(|error| error.to_string()),
+        other => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("bahasa {other:?} tidak didukung") })),
+            )
+                .into_response();
         }
+    };
+    match generated {
+        Ok((source, report)) => Json(json!({ "source": source, "report": report })).into_response(),
+        Err(error) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "errors": [error] })),
+        )
+            .into_response(),
     }
 }
 
-fn internal_error() -> Response {
-    error_json(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan internal")
-}
-
-fn error_json(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({ "error": message }))).into_response()
-}
-
-fn log_store_error(error: &StoreError) {
-    eprintln!(
-        "{}",
-        json!({ "level": "error", "event": "store_error", "detail": error.to_string() })
-    );
+/// Memetakan galat port ke status HTTP. Kunci tidak valid menjadi 400, sisanya 500.
+fn error_response(error: &StoreError) -> Response {
+    let status = match error {
+        StoreError::InvalidKey(_) => StatusCode::BAD_REQUEST,
+        StoreError::Backend(_) | StoreError::UnsupportedSchema { .. } => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    };
+    (status, Json(json!({ "error": error.to_string() }))).into_response()
 }
 
 #[cfg(test)]

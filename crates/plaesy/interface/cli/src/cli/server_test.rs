@@ -195,3 +195,95 @@ async fn serve_answers_health_and_stops_on_shutdown() {
     stop.send(()).expect("shutdown signal");
     server.await.expect("join").expect("serve returns cleanly");
 }
+
+/// Mengirim satu permintaan mentah ke `app` dan mengembalikan baris status serta header-nya.
+async fn raw_request(app: axum::Router, request: &str) -> String {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut stream = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connect");
+    stream.write_all(request.as_bytes()).await.expect("write");
+    // Server boleh membiarkan koneksi terbuka (keep-alive) setelah 401, jadi jangan menunggu EOF:
+    // baca sampai respons lengkap, EOF, atau jeda 5 detik.
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read =
+            tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut chunk)).await;
+        match read {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(n)) => buffer.extend_from_slice(&chunk[..n]),
+        }
+        if response_complete(&buffer) {
+            break;
+        }
+    }
+    server.abort();
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// `true` ketika header sudah lengkap dan, bila ada `Content-Length`, badan sudah sepanjang itu.
+fn response_complete(buffer: &[u8]) -> bool {
+    let Some(end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&buffer[..end]).to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .and_then(|value| value.trim().parse::<usize>().ok());
+    match length {
+        Some(length) => buffer.len() >= end + 4 + length,
+        None => true,
+    }
+}
+
+#[tokio::test]
+async fn realtime_routes_are_not_mounted_without_oidc_settings() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    let app = build_app(store, None, &[], None);
+    let response = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+}
+
+#[tokio::test]
+async fn realtime_handshake_and_rest_reject_requests_without_token() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    // Verifier tanpa kunci: token apa pun ditolak, jadi uji ini hanya membuktikan penolakan tanpa token.
+    let source: KeySource = Arc::new(|| Ok(r#"{"keys":[]}"#.to_owned()));
+    let verifier = Arc::new(
+        Verifier::with_source(
+            "https://auth.example.test/realms/plaesy",
+            "plaesy-api",
+            source,
+        )
+        .expect("verifier"),
+    );
+    let handshake = "GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: https://app.example.test\r\n\r\n";
+    let response = raw_request(
+        build_app(store.clone(), None, &[], Some(verifier.clone())),
+        handshake,
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains("www-authenticate: bearer"),
+        "{response}"
+    );
+
+    let rest = "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+}
