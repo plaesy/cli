@@ -10,7 +10,8 @@ default = []
 # Komponen rsx! yang dipakai semua platform (ADR 0011). Tanpa renderer tertentu.
 ui = ["dep:dioxus", "dep:dioxus-signals", "dep:dioxus-shadcn"]
 # Renderer web: fitur `ui` plus peluncuran, logger browser, dan transport HTTP.
-web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dep:gloo-net"]
+# `dioxus/document` dipakai untuk mendengarkan popstate (tombol kembali) lewat `document::eval`.
+web = ["ui", "dioxus/web", "dioxus/launch", "dioxus/logger", "dioxus/document", "dep:gloo-net", "dep:futures-util", "dep:gloo-timers", "dep:js-sys"]
 # Renderer desktop (S10): fitur `ui` plus peluncuran Dioxus desktop, penyimpanan token di keychain
 # OS (keyring), dan HTTP native sinkron (ureq) untuk pairing.
 desktop = ["ui", "dioxus/desktop", "dioxus/launch", "dep:keyring", "dep:ureq"]
@@ -19,6 +20,9 @@ mobile = []
 
 [dependencies]
 serde_json = { workspace = true }
+# Codegen flow-ir/1 ke Rust untuk panel "Kode" di editor (murni Rust, berjalan di wasm).
+plaesy-adapter-codegen-rust = { path = "../../adapter/codegen-rust" }
+url = { workspace = true }
 # Renderer Dioxus (ADR 0011, delegasi owner). Hanya aktif dengan fitur `ui`.
 dioxus = { version = "0.7", optional = true, default-features = false, features = ["macro", "html", "hooks"] }
 # Dipakai langsung oleh makro rsx! yang dihasilkan Dioxus.
@@ -26,11 +30,22 @@ dioxus-signals = { version = "0.7", optional = true }
 # shadcn/ui-style components for Dioxus (diaktifkan dengan fitur `web`).
 dioxus-shadcn = { workspace = true, optional = true }
 # HTTP transport di browser: fetch lewat gloo-net (diaktifkan dengan fitur `web`).
-gloo-net = { version = "0.6", optional = true }
+gloo-net = { version = "0.6", optional = true, features = ["websocket"] }
+# Sambungan WebSocket browser (`platform/web_chat`): membagi socket dan memilih antara frame dan perintah.
+futures-util = { workspace = true, optional = true }
+# Jeda reconnect di browser. Memakai `setTimeout`.
+gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
+# Angka acak dan waktu untuk `client_msg_id` di browser.
+js-sys = { version = "0.3", optional = true }
 # Penyimpanan token per perangkat di keychain OS (Windows Credential Manager di Windows). Fitur `desktop`.
 keyring = { version = "3", optional = true }
 # HTTP native sinkron untuk pairing di desktop. Fitur `desktop`.
 ureq = { version = "2", optional = true }
+
+[[bin]]
+name = "plaesy-web"
+path = "src/bin/web.rs"
+required-features = ["web"]
 
 [[example]]
 name = "web"
@@ -41,12 +56,18 @@ name = "admin"
 required-features = ["web"]
 
 [[example]]
+name = "chat"
+required-features = ["web"]
+
+[[example]]
 name = "desktop"
 required-features = ["desktop"]
 
 [lints]
 workspace = true
 
-[dev-dependencies]
+# Dev-dependency native saja. `dx` membangun example untuk wasm dengan dev-dependency ikut serta, dan
+# `playwright-rs` menarik `openssl-sys`, yang tidak bisa dibangun untuk wasm.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 playwright-rs = "=0.21.1"
 tokio = { workspace = true }

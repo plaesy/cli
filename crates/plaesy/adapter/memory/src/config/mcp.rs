@@ -24,16 +24,15 @@ pub async fn run(
             if let Some(snippet) = snippets.get(name.as_str()) {
                 println!("{}", snippet);
             } else {
-                eprintln!("error: unknown app '{name}'");
-                eprintln!(
-                    "available: {}",
-                    snippets
-                        .keys()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-                std::process::exit(2);
+                let available = snippets
+                    .keys()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(crate::memory::MemoryError::Exit {
+                    code: 2,
+                    message: format!("error: unknown app '{name}'\navailable: {available}"),
+                });
             }
         }
         None => {
@@ -352,3 +351,7 @@ mod tests {
         assert!(config.get("type").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_test.rs"]
+mod mcp_test;

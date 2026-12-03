@@ -6,20 +6,31 @@
 //! atau fallback ke MemoryStore.
 
 use crate::adapter::http::document_path;
+use crate::adapter::http::web::{
+    configured_api_base_url, get_json, is_server_available, put_json, validate_document,
+};
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
-use crate::features::flow::layout::{layout, Position};
-use crate::features::flow::model::{
-    edges, modules_from_flow_json, next_module_id, validate, LocalIssue, ModuleView,
+use crate::features::flow::layout::{
+    canvas_size, grid_positions, layout, screen_origin, Position, CARD_HEIGHT, CARD_WIDTH,
 };
-use crate::features::flow::reducer::{apply as apply_action, selection_after, Action, ActionError};
-use crate::features::flow::services::{self, load_request, FLOW_KIND};
+use crate::features::flow::messages::{
+    self as msg, action_message, describe, error_message, initial_status, palette_label,
+    use_http_store,
+};
+use crate::features::flow::model::{
+    edges, modules_from_flow_json, next_module_id, validate, ModuleView,
+};
+use crate::features::flow::reducer::{apply as apply_action, selection_after, Action};
+use crate::features::flow::services::{self, generate_rust, list_flows, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
-use crate::shell::{Guard, Page};
+use crate::shell::{breadcrumb, nav, path_for, route, start_page, Guard, Page};
+use crate::ui::editor_style::{EXTRA_STYLE, STYLE};
 use dioxus::prelude::*;
-use serde_json::Value;
+use plaesy_adapter_codegen_rust::Generated;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -33,10 +44,59 @@ pub fn run() {
 fn App() -> Element {
     // Penyimpanan sesi diisi dengan dokumen contoh sekali saat aplikasi dimuat.
     let store = use_hook(|| Rc::new(seeded_store()));
-    let mut page = use_signal(|| Page::FlowEditor(seed_flow_id()));
-    // Server availability diperiksa sekali saat aplikasi dimuat.
-    let server_available = use_hook(check_server_available);
+    // Halaman awal mengikuti path di bilah alamat, sehingga reload membuka halaman yang sama.
+    let mut page = use_signal(|| start_page(&current_path()));
+    // Setiap perubahan halaman dicatat di riwayat browser, kecuali URL sudah sesuai.
+    use_effect(move || {
+        let current = page();
+        if matches!(current, Page::NotFound) {
+            return;
+        }
+        let target = path_for(&current);
+        if current_path() != target {
+            push_path(&target);
+        }
+    });
+    // Tombol kembali dan maju mengubah URL. Halaman mengikuti path yang baru.
+    use_future(move || async move {
+        let mut popped = dioxus::document::eval(
+            "window.addEventListener('popstate', () => dioxus.send(window.location.pathname));",
+        );
+        while let Ok(path) = popped.recv::<String>().await {
+            page.set(route(&path));
+        }
+    });
+    // Jawaban probe: `Some(true)` bila server dipakai sebagai penyimpanan. Diisi sekali.
+    let mut probe = use_signal(|| None::<bool>);
+    let probe_store = store.clone();
+    use_future(move || {
+        let store = probe_store.clone();
+        async move {
+            let configured = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL"));
+            let answered = match &configured {
+                Some(base_url) => is_server_available(base_url).await,
+                None => false,
+            };
+            if let (true, Some(base_url)) = (answered, &configured) {
+                load_seed_from_server(base_url, &store).await;
+            }
+            probe.set(Some(use_http_store(configured.is_some(), answered)));
+        }
+    });
+    // Server diperiksa sekali saat aplikasi dimuat. Bila server menjawab, draf disimpan ke server
+    // dan flow contoh dimuat dari sana. Sebelum jawaban probe, halaman belum menampilkan editor.
+    let Some(server_available) = probe() else {
+        return rsx! { main { class: "error-page", h1 { "Memeriksa server" } } };
+    };
     let guard = Guard::new(&["flow:read", "data:read", "documents:read"]);
+    // Tab navigasi hanya untuk halaman yang punya layar, dan labelnya berasal dari breadcrumb.
+    let tabs: Vec<(Page, String)> = nav(&guard)
+        .into_iter()
+        .map(|tab| {
+            let label = breadcrumb(&tab).first().cloned().unwrap_or_default();
+            (tab, label)
+        })
+        .collect();
     let current = page();
     let content = if guard.allows(&current) {
         match current {
@@ -44,6 +104,13 @@ fn App() -> Element {
                 FlowList {
                     store: store.clone(),
                     on_open: move |id: String| page.set(Page::FlowEditor(id)),
+                    on_create: {
+                        let store = store.clone();
+                        move |_| {
+                            let id = create_flow(&store);
+                            page.set(Page::FlowEditor(id));
+                        }
+                    },
                 }
             },
             Page::FlowEditor(id) => {
@@ -69,8 +136,9 @@ fn App() -> Element {
                 div { class: "brand-lockup", span { class: "brand-mark", "aria-hidden": "true" }, strong { "Plaesy" } }
                 span { class: "topbar-divider", "aria-hidden": "true" }
                 nav { class: "nav-tabs", "aria-label": "Navigasi utama",
-                    button { class: "nav-tab", onclick: move |_| page.set(Page::FlowList), "Flow" }
-                    button { class: "nav-tab", onclick: move |_| page.set(Page::DataList), "Data" }
+                    for (tab, label) in tabs {
+                        button { class: "nav-tab", onclick: move |_| page.set(tab.clone()), "{label}" }
+                    }
                 }
             }
             {content}
@@ -78,12 +146,29 @@ fn App() -> Element {
     }
 }
 
-/// Memeriksa apakah server HTTP tersedia (non-blocking dengan fallback).
-fn check_server_available() -> bool {
-    // Implementasi sederhana: cek availability secara async di background.
-    // Untuk S2b MVP, selalu return false dulu (fallback ke MemoryStore).
-    // Implementasi penuh memerlukan use_future atau effect untuk async check.
-    false
+/// Path di bilah alamat browser. Bila tidak bisa dibaca, dipakai "/".
+fn current_path() -> String {
+    js_sys::eval("window.location.pathname")
+        .ok()
+        .and_then(|value| value.as_string())
+        .unwrap_or_else(|| "/".to_owned())
+}
+
+/// Menambah entri riwayat browser untuk `path`. Path di-encode sebagai literal JavaScript.
+fn push_path(path: &str) {
+    if let Ok(literal) = serde_json::to_string(path) {
+        let _ = js_sys::eval(&format!("history.pushState(null, '', {literal})"));
+    }
+}
+
+/// Menyalin flow contoh dari server ke penyimpanan sesi, bila server punya salinannya. Kalau
+/// server belum punya, flow contoh tetap dari fixture dan disimpan ke server saat draf disimpan.
+async fn load_seed_from_server(base_url: &str, store: &MemoryStore) {
+    let id = seed_flow_id();
+    let url = format!("{base_url}{}", services::flow_path(&id));
+    if let Ok(document) = get_json(&url).await {
+        let _ = services::save(store, &id, &document.to_string());
+    }
 }
 
 /// Id flow dari dokumen contoh. Dipakai sebagai halaman pertama.
@@ -100,25 +185,56 @@ fn seeded_store() -> MemoryStore {
     store
 }
 
+/// Membuat flow kosong dengan id yang belum dipakai, menyimpannya, dan mengembalikan id-nya.
+fn create_flow(store: &MemoryStore) -> String {
+    let mut n = 1;
+    let id = loop {
+        let candidate = format!("flw_baru_{n}");
+        if store.send(load_request(&candidate)).is_err() {
+            break candidate;
+        }
+        n += 1;
+    };
+    let doc = json!({
+        "ir": "flow-ir/1",
+        "id": id,
+        "version": 1,
+        "name": "Flow baru",
+        "inputs": {},
+        "outputs": {},
+        "scope": [],
+        "modules": [],
+        "failure_handler": null,
+        "early_return": null
+    });
+    let _ = services::save(store, &id, &doc.to_string());
+    id
+}
+
 #[component]
-fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
+fn FlowList(
+    store: Rc<MemoryStore>,
+    on_open: EventHandler<String>,
+    on_create: EventHandler<()>,
+) -> Element {
     let prefix = document_path(FLOW_KIND, "");
-    let flows: Vec<(String, String)> = store
+    let ids: Vec<String> = store
         .paths_with_prefix(&prefix)
         .iter()
-        .filter_map(|path| {
-            let id = path.strip_prefix(prefix.as_str())?.to_owned();
-            let text = store.send(load_request(&id)).ok()?;
-            let name = modules_from_flow_json(&text).map_or_else(|_| id.clone(), |(name, _)| name);
-            Some((id, name))
-        })
+        .filter_map(|path| path.strip_prefix(prefix.as_str()).map(str::to_owned))
         .collect();
-    let count = flows.len();
+    let listing = list_flows(&*store, &ids);
+    let count_line = msg::flow_count_line(listing.readable.len(), listing.unreadable.len());
+    let flows = listing.readable;
+    let unreadable = listing.unreadable;
     rsx! {
         main { class: "canvas-panel list-page",
-            div { class: "canvas-header", div { h1 { "Flow" }, p { "{count} flow tersimpan di sesi ini" } } }
+            div { class: "canvas-header",
+                div { h1 { "Flow" }, p { "{count_line}" } }
+                button { class: "button button-save", onclick: move |_| on_create.call(()), "Flow baru" }
+            }
             div { class: "list-body",
-                if flows.is_empty() {
+                if flows.is_empty() && unreadable.is_empty() {
                     p { class: "empty-inspector", "Belum ada flow." }
                 } else {
                     ul { class: "flow-list", "aria-label": "Daftar flow",
@@ -128,6 +244,12 @@ fn FlowList(store: Rc<MemoryStore>, on_open: EventHandler<String>) -> Element {
                                     span { "{name}" }
                                     small { class: "library-path", "{id}" }
                                 }
+                            }
+                        }
+                        for id in unreadable {
+                            li { class: "flow-unreadable", style: "padding:12px 14px;border-radius:8px;background:#3A2A2E;color:#F6C9CE;font-size:12px",
+                                strong { "{id}" }
+                                small { " · {msg::UNREADABLE_FLOW_NOTE}" }
                             }
                         }
                     }
@@ -182,9 +304,63 @@ struct Editor {
     connect_input: Signal<String>,
     connect_module: Signal<String>,
     connect_path: Signal<String>,
+    /// Posisi modul yang digeser pengguna. Modul yang tidak ada di sini memakai auto-layout.
+    manual: Signal<BTreeMap<String, Position>>,
+    /// Geseran yang sedang berjalan, bila pengguna sedang menarik sebuah modul.
+    drag: Signal<Option<Drag>>,
+}
+
+/// Keadaan satu geseran: modul, posisi penunjuk saat mulai, dan posisi modul saat itu.
+#[derive(Debug, Clone, PartialEq)]
+struct Drag {
+    id: String,
+    pointer_x: f64,
+    pointer_y: f64,
+    origin: Position,
 }
 
 impl Editor {
+    /// Mulai menggeser `id` dari posisi penunjuk `(x, y)` dalam koordinat layar.
+    fn begin_drag(mut self, id: String, x: f64, y: f64, origin: Position) {
+        self.drag.set(Some(Drag {
+            id,
+            pointer_x: x,
+            pointer_y: y,
+            origin,
+        }));
+    }
+
+    /// Menggeser modul yang sedang di-drag sesuai penunjuk. Hasil dibagi zoom agar sesuai kanvas.
+    /// Posisi tidak boleh negatif.
+    fn drag_to(mut self, x: f64, y: f64) {
+        let Some(drag) = (self.drag)() else {
+            return;
+        };
+        let zoom = (self.viewport)().zoom.max(0.1);
+        let to = Position {
+            x: (drag.origin.x as f64 + (x - drag.pointer_x) / zoom)
+                .round()
+                .max(0.0) as i64,
+            y: (drag.origin.y as f64 + (y - drag.pointer_y) / zoom)
+                .round()
+                .max(0.0) as i64,
+        };
+        self.manual.write().insert(drag.id, to);
+    }
+
+    fn end_drag(mut self) {
+        self.drag.set(None);
+    }
+
+    /// Menggeser modul sebesar `(dx, dy)` dari `from` lewat keyboard. Posisi tidak negatif.
+    fn nudge(mut self, id: String, from: Position, dx: i64, dy: i64) {
+        let to = Position {
+            x: (from.x + dx).max(0),
+            y: (from.y + dy).max(0),
+        };
+        self.manual.write().insert(id, to);
+    }
+
     fn apply(mut self, action: Action) {
         let current = (self.modules)();
         match apply_action(&current, &action) {
@@ -211,6 +387,11 @@ impl Editor {
     }
 
     fn select(mut self, id: String) {
+        // BUG-UI-002: the connect draft belongs to the module it was typed for. A source left
+        // over from another module could equal the newly selected target.
+        self.connect_input.set(String::new());
+        self.connect_module.set(String::new());
+        self.connect_path.set(String::new());
         self.status.set(format!("Dipilih {id}"));
         self.selected.set(Some(id));
     }
@@ -254,7 +435,7 @@ impl Editor {
             Some(snap) => {
                 let current = (self.modules)();
                 self.redo.write().push(current);
-                self.restore(snap, "Undo");
+                self.restore(snap, msg::UNDO_LABEL);
             }
             None => self.status.set("Tidak ada yang bisa di-undo".to_owned()),
         }
@@ -266,7 +447,7 @@ impl Editor {
             Some(snap) => {
                 let current = (self.modules)();
                 self.history.write().push(current);
-                self.restore(snap, "Redo");
+                self.restore(snap, msg::REDO_LABEL);
             }
             None => self.status.set("Tidak ada yang bisa di-redo".to_owned()),
         }
@@ -283,6 +464,7 @@ impl Editor {
         self.viewport.write().zoom_at(0.0, 0.0, factor);
     }
 
+    #[cfg(not(feature = "web"))]
     fn check(mut self) {
         let issues = validate(&(self.modules)());
         let message = if issues.is_empty() {
@@ -293,18 +475,69 @@ impl Editor {
         self.status.set(message.to_owned());
     }
 
-    fn save(mut self, store: &MemoryStore, flow_id: &str) {
+    /// Validasi lokal, lalu validasi server bila API dikonfigurasi (fitur dari
+    /// checkpoint HEAD, dipertahankan saat menggabungkan UX-UI).
+    #[cfg(feature = "web")]
+    fn check_with_server(mut self) {
+        let local_issues = validate(&(self.modules)());
+        let local_message = if local_issues.is_empty() {
+            "Validasi lolos: tidak ada masalah lokal"
+        } else {
+            "Validasi menemukan masalah, lihat panel Masalah"
+        };
+        self.status.set(local_message.to_owned());
+        let Some(base_url) = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL")) else {
+            return;
+        };
+        let document = patch_document(&(self.original)(), &(self.modules)());
+        let mut status = self.status;
+        spawn(async move {
+            if let Ok(report) = validate_document(&base_url, &document).await {
+                let message = if report.valid {
+                    "Validasi server lolos"
+                } else {
+                    "Validasi server menemukan masalah"
+                };
+                status.set(message.to_owned());
+            }
+        });
+    }
+
+    fn save(mut self, store: &MemoryStore, flow_id: &str, server_available: bool) {
         let document = patch_document(&(self.original)(), &(self.modules)());
         let body = document.to_string();
         match services::save(store, flow_id, &body) {
             Ok(_) => {
-                self.original.set(document);
-                self.status.set(
-                    "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)".to_owned(),
-                );
+                self.original.set(document.clone());
+                if server_available {
+                    self.save_to_server(flow_id, document);
+                } else {
+                    self.status.set(
+                        "Tersimpan di penyimpanan sesi (hilang saat halaman dimuat ulang)"
+                            .to_owned(),
+                    );
+                }
             }
             Err(error) => self.status.set(format!("Gagal menyimpan: {error}")),
         }
+    }
+
+    /// Mengirim draf ke server HTTP. Status diperbarui setelah jawaban server datang.
+    fn save_to_server(mut self, flow_id: &str, document: Value) {
+        let Some(base_url) = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL")) else {
+            self.status.set(msg::SAVE_TO_SERVER_FAILED.to_owned());
+            return;
+        };
+        let url = format!("{base_url}{}", services::flow_path(flow_id));
+        self.status.set("Menyimpan ke server HTTP…".to_owned());
+        let mut status = self.status;
+        spawn(async move {
+            let message = match put_json(&url, &document).await {
+                Ok(code) if (200..300).contains(&code) => msg::SAVED_TO_SERVER,
+                _ => msg::SAVE_TO_SERVER_FAILED,
+            };
+            status.set(message.to_owned());
+        });
     }
 }
 
@@ -315,11 +548,6 @@ fn FlowWorkspace(
     flow: LoadedFlow,
     server_available: bool,
 ) -> Element {
-    let storage_note = if server_available {
-        "Tersimpan ke server HTTP"
-    } else {
-        "Tersimpan ke sesi (server tidak tersedia)"
-    };
     let editor = Editor {
         modules: use_signal(|| flow.modules.clone()),
         original: use_signal(|| flow.original.clone()),
@@ -327,12 +555,12 @@ fn FlowWorkspace(
         viewport: use_signal(Viewport::default),
         history: use_signal(Vec::new),
         redo: use_signal(Vec::new),
-        status: use_signal(move || {
-            format!("Perubahan baru tersimpan setelah Save draft · {storage_note}")
-        }),
+        status: use_signal(move || initial_status(server_available)),
         connect_input: use_signal(String::new),
         connect_module: use_signal(String::new),
         connect_path: use_signal(String::new),
+        manual: use_signal(BTreeMap::new),
+        drag: use_signal(|| None),
     };
 
     let modules = (editor.modules)();
@@ -347,7 +575,20 @@ fn FlowWorkspace(
         .iter()
         .map(|e| (e.from.clone(), e.to.clone()))
         .collect();
-    let positions = layout(&ids, &edge_pairs).unwrap_or_else(|_| fallback_positions(&ids));
+    let layout_result = layout(&ids, &edge_pairs);
+    let layout_notice = layout_result
+        .as_ref()
+        .err()
+        .map(msg::layout_fallback_notice);
+    // Auto-layout sebagai dasar, lalu posisi hasil geseran pengguna menimpanya.
+    let mut positions = layout_result.unwrap_or_else(|_| grid_positions(&ids));
+    for (id, at) in (editor.manual)().iter() {
+        if positions.contains_key(id) {
+            positions.insert(id.clone(), *at);
+        }
+    }
+    // Kode Rust dihitung dari dokumen yang sudah diedit, sehingga selalu sesuai kanvas.
+    let codegen = generate_rust(&patch_document(&(editor.original)(), &modules));
     let selected_module = selected
         .as_deref()
         .and_then(|id| modules.iter().find(|m| m.id == id));
@@ -356,10 +597,25 @@ fn FlowWorkspace(
         .map(|id| connect_candidates(&modules, id))
         .unwrap_or_default();
     let zoom_percent = (viewport.zoom * 100.0).round() as i64;
+    let (stage_width, stage_height) = canvas_size(&positions);
     let stage_style = format!(
-        "transform:translate({}px,{}px) scale({});transform-origin:top left;",
+        "transform:translate({}px,{}px) scale({});transform-origin:top left;width:{stage_width}px;height:{stage_height}px;",
         viewport.pan_x, viewport.pan_y, viewport.zoom
     );
+    // Garis edge dihitung dari posisi layar kartu, sama dengan posisi kartu di `module_card`.
+    let edge_lines: Vec<(i64, i64, i64, i64)> = edge_list
+        .iter()
+        .filter_map(|edge| {
+            let from = screen_origin(positions.get(&edge.from)?);
+            let to = screen_origin(positions.get(&edge.to)?);
+            Some((
+                from.0 + CARD_WIDTH,
+                from.1 + CARD_HEIGHT / 2,
+                to.0,
+                to.1 + CARD_HEIGHT / 2,
+            ))
+        })
+        .collect();
     let module_count = modules.len();
     let edge_count = edge_list.len();
     let title = flow.name.clone();
@@ -368,17 +624,17 @@ fn FlowWorkspace(
 
     rsx! { div { class: "workspace",
         aside { class: "palette",
-            div { class: "eyebrow", "NODE PALETTE" }
-            for (label, kind, color) in [
-                ("Action", "action", "#7BA7FF"),
-                ("Branch", "branch_one", "#C6A9FF"),
-                ("Approval", "approval", "#F7C879"),
-                ("For each", "for_each", "#71E6C1"),
-                ("Subflow", "subflow", "#F29D9D"),
+            div { class: "eyebrow", "{msg::PALETTE_HEADING}" }
+            for (kind, color) in [
+                ("action", "#7BA7FF"),
+                ("branch_one", "#C6A9FF"),
+                ("approval", "#F7C879"),
+                ("for_each", "#71E6C1"),
+                ("subflow", "#F29D9D"),
             ] {
                 button { class: "palette-item", onclick: move |_| editor.add_module(kind),
                     span { class: "palette-dot", style: "background:{color}" }
-                    span { "{label}" }
+                    span { "{palette_label(kind)}" }
                 }
             }
             div { class: "palette-separator" }
@@ -391,25 +647,39 @@ fn FlowWorkspace(
                 div { h1 { "{title}" }, p { "{module_count} modul · {edge_count} alur" } }
                 div { class: "top-actions",
                     div { class: "zoom-controls",
-                        button { "aria-label": "Zoom out", onclick: move |_| editor.zoom_by(1.0 / 1.1), "−" }
+                        button { "aria-label": msg::ZOOM_OUT_LABEL, onclick: move |_| editor.zoom_by(1.0 / 1.1), "−" }
                         span { "{zoom_percent}%" }
-                        button { "aria-label": "Zoom in", onclick: move |_| editor.zoom_by(1.1), "+" }
+                        button { "aria-label": msg::ZOOM_IN_LABEL, onclick: move |_| editor.zoom_by(1.1), "+" }
                     }
-                    button { class: "button button-save", onclick: move |_| editor.undo_step(), "Undo" }
-                    button { class: "button button-save", onclick: move |_| editor.redo_step(), "Redo" }
-                    button { class: "button button-validate", onclick: move |_| editor.check(), "Validate" }
-                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id), "Save draft" }
+                    button { class: "button button-save", onclick: move |_| editor.undo_step(), "{msg::UNDO_LABEL}" }
+                    button { class: "button button-save", onclick: move |_| editor.redo_step(), "{msg::REDO_LABEL}" }
+                    button { class: "button button-validate", onclick: move |_| {
+                        #[cfg(feature = "web")]
+                        editor.check_with_server();
+                        #[cfg(not(feature = "web"))]
+                        editor.check();
+                    }, "{msg::VALIDATE_LABEL}" }
+                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, server_available), "{msg::SAVE_DRAFT_LABEL}" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",
                 h2 { "Modul" }
+                if let Some(notice) = &layout_notice {
+                    p { class: "layout-notice", role: "status", style: "margin:8px 26px 0;color:#F7C879;font-size:12px", "{notice}" }
+                }
                 div { class: "canvas-viewport",
+                    onmousemove: move |evt| {
+                        let at = evt.client_coordinates();
+                        editor.drag_to(at.x, at.y);
+                    },
+                    onmouseup: move |_| editor.end_drag(),
+                    onmouseleave: move |_| editor.end_drag(),
                     div { class: "canvas-stage", style: "{stage_style}",
-                        svg { class: "edge-layer", width: "760", height: "620", view_box: "0 0 760 620", "aria-hidden": "true",
+                        svg { class: "edge-layer", width: "{stage_width}", height: "{stage_height}", view_box: "0 0 {stage_width} {stage_height}", "aria-hidden": "true",
                             defs { marker { id: "arrow", marker_width: "8", marker_height: "8", ref_x: "6", ref_y: "3", orient: "auto", marker_units: "strokeWidth", path { d: "M0,0 L0,6 L6,3 z", fill: "#718CA0" } } }
-                            for edge in edge_list.iter() { if let (Some(from), Some(to)) = (positions.get(&edge.from), positions.get(&edge.to)) {
-                                line { x1: "{node_x(from) + 176}", y1: "{node_y(from) + 44}", x2: "{node_x(to)}", y2: "{node_y(to) + 44}", stroke: "#718CA0", stroke_width: "2", marker_end: "url(#arrow)" }
-                            } }
+                            for (x1, y1, x2, y2) in edge_lines {
+                                line { x1: "{x1}", y1: "{y1}", x2: "{x2}", y2: "{y2}", stroke: "#718CA0", stroke_width: "2", marker_end: "url(#arrow)" }
+                            }
                         }
                         for module in modules.iter() { {module_card(module, positions.get(&module.id), editor, selected.as_deref(), flagged.contains(&module.id))} }
                     }
@@ -427,12 +697,16 @@ fn FlowWorkspace(
                     }
                 }
             }
-            div { class: "status-line", "{status}" }
+            section { class: "codegen-panel", "aria-label": "Kode Rust",
+                h2 { "Kode Rust" }
+                {codegen_view(&codegen)}
+            }
+            div { class: "status-line", role: msg::STATUS_LINE_ROLE, "aria-live": msg::STATUS_LINE_LIVE, "{status}" }
         }
         aside { class: "inspector",
-            h2 { "Inspector" }
+            h2 { "{msg::INSPECTOR_HEADING}" }
             div { class: "inspector-divider" }
-            div { class: "eyebrow", "SELECTED MODULE" }
+            div { class: "eyebrow", "{msg::SELECTED_HEADING}" }
             if let Some(module) = selected_module {
                 {inspector(module, editor, &candidates)}
             } else {
@@ -450,6 +724,32 @@ fn FlowWorkspace(
     } }
 }
 
+/// Tampilan hasil codegen: kode Rust, jumlah modul, dan daftar kehilangan. Galat codegen tampil
+/// sebagai pesan, bukan kode kosong.
+fn codegen_view(codegen: &Result<Generated, String>) -> Element {
+    match codegen {
+        Ok(generated) => {
+            let mapped = generated.report.mapped.len();
+            let lost = generated.report.lost.clone();
+            let summary = format!("{mapped} modul diterjemahkan · {} hilang", lost.len());
+            rsx! {
+                p { class: "codegen-summary", "{summary}" }
+                if !lost.is_empty() {
+                    ul { class: "codegen-losses", "aria-label": "Modul yang hilang",
+                        for loss in lost {
+                            li { "{loss.module} ({loss.kind}): {loss.reason}" }
+                        }
+                    }
+                }
+                pre { class: "codegen-source", "{generated.source}" }
+            }
+        }
+        Err(message) => rsx! {
+            p { class: "layout-notice", role: "status", "Kode belum bisa dibuat: {message}" }
+        },
+    }
+}
+
 fn module_card(
     module: &ModuleView,
     position: Option<&Position>,
@@ -458,6 +758,7 @@ fn module_card(
     flagged: bool,
 ) -> Element {
     let position = position.copied().unwrap_or(Position { x: 0, y: 0 });
+    let (left, top) = screen_origin(&position);
     let module_id = module.id.clone();
     let is_selected = selected == Some(module.id.as_str());
     let class = match (is_selected, flagged) {
@@ -468,13 +769,31 @@ fn module_card(
     };
     let style = format!(
         "left:{}px;top:{}px;border-top-color:{}",
-        node_x(&position),
-        node_y(&position),
+        left,
+        top,
         kind_color(&module.kind)
     );
     let title = operation_label(module);
     let detail = input_summary(module);
+    let drag_id = module_id.clone();
+    let nudge_id = module_id.clone();
     rsx! { button { class: class, style: "{style}", onclick: move |_| editor.select(module_id.clone()),
+        onmousedown: move |evt| {
+            let at = evt.client_coordinates();
+            editor.begin_drag(drag_id.clone(), at.x, at.y, position);
+        },
+        // Alternatif keyboard untuk menggeser modul: panah menggeser 8 px.
+        onkeydown: move |evt| {
+            let step = match evt.key().to_string().as_str() {
+                "ArrowLeft" => (-8, 0),
+                "ArrowRight" => (8, 0),
+                "ArrowUp" => (0, -8),
+                "ArrowDown" => (0, 8),
+                _ => return,
+            };
+            evt.prevent_default();
+            editor.nudge(nudge_id.clone(), position, step.0, step.1);
+        },
         span { class: "module-kind", style: "color:{kind_color(&module.kind)}", "{module.id} · {module.kind}" }
         strong { "{title}" }
         small { "{detail}" }
@@ -489,6 +808,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
     let operation = operation_label(module);
     let inputs = input_summary(module);
     let connect_input = (editor.connect_input)();
+    let connect_module = (editor.connect_module)();
     let connect_path = (editor.connect_path)();
     rsx! {
         div { class: "selected-module",
@@ -508,7 +828,7 @@ fn inspector(module: &ModuleView, editor: Editor, candidates: &[String]) -> Elem
             input { id: "connect-input", class: "field-input", placeholder: "nama input", "aria-label": "Nama input", value: "{connect_input}",
                 oninput: move |event| editor.set_connect_input(event.value()),
             }
-            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber",
+            select { id: "connect-module", class: "field-input", "aria-label": "Modul sumber", value: "{connect_module}",
                 onchange: move |event| editor.set_connect_module(event.value()),
                 option { value: "", "Pilih modul sumber" }
                 for candidate in candidates.iter() {
@@ -529,42 +849,6 @@ fn Field(label: &'static str, value: String) -> Element {
     rsx! { div { class: "field", span { class: "field-label", "{label}" }, div { class: "field-value", "{value}" } } }
 }
 
-fn action_message(action: &Action) -> String {
-    match action {
-        Action::AddModule(module) => format!("Modul {} ditambahkan", module.id),
-        Action::RemoveModule(id) => format!("Modul {id} dihapus"),
-        Action::RenameModule { from, to } => format!("Modul {from} diganti menjadi {to}"),
-        Action::Connect { to, input, .. } => format!("Input {input} di {to} diubah"),
-    }
-}
-
-fn error_message(error: &ActionError) -> String {
-    match error {
-        ActionError::NotFound(id) => format!("Modul {id} tidak ditemukan"),
-        ActionError::AlreadyExists(id) => format!("Id {id} sudah dipakai"),
-    }
-}
-
-fn fallback_positions(ids: &[String]) -> BTreeMap<String, Position> {
-    ids.iter()
-        .enumerate()
-        .map(|(i, id)| {
-            (
-                id.clone(),
-                Position {
-                    x: (i % 4) as i64 * 220,
-                    y: (i / 4) as i64 * 120,
-                },
-            )
-        })
-        .collect()
-}
-fn node_x(p: &Position) -> i64 {
-    28 + p.x * 3 / 4
-}
-fn node_y(p: &Position) -> i64 {
-    52 + p.y * 3 / 5
-}
 /// Label operasi dari dokumen. Bila dokumen tidak punya `operation`, pakai `kind`.
 fn operation_label(m: &ModuleView) -> String {
     if m.operation.is_empty() {
@@ -594,16 +878,6 @@ fn kind_color(kind: &str) -> &'static str {
         _ => "#9EB0C1",
     }
 }
-fn describe(issue: &LocalIssue) -> String {
-    match issue {
-        LocalIssue::EmptyId => "Module has no id".to_owned(),
-        LocalIssue::DuplicateId(id) => format!("Duplicate id: {id}"),
-        LocalIssue::UnknownSource { module, source } => {
-            format!("{module} references unknown {source}")
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
@@ -612,18 +886,6 @@ mod tests {
     #[test]
     fn seed_flow_id_mengambil_id_dari_fixture() {
         assert_eq!(seed_flow_id(), "flw_01J9Z3K8");
-    }
-
-    #[test]
-    fn error_message_menurut_variasi_galat() {
-        assert_eq!(
-            error_message(&ActionError::NotFound("m9".into())),
-            "Modul m9 tidak ditemukan"
-        );
-        assert_eq!(
-            error_message(&ActionError::AlreadyExists("m1".into())),
-            "Id m1 sudah dipakai"
-        );
     }
 
     #[test]
@@ -672,38 +934,6 @@ mod tests {
     }
 
     #[test]
-    fn describe_menurut_variasi_masalah() {
-        assert_eq!(describe(&LocalIssue::EmptyId), "Module has no id");
-        assert_eq!(
-            describe(&LocalIssue::DuplicateId("m1".into())),
-            "Duplicate id: m1"
-        );
-        assert_eq!(
-            describe(&LocalIssue::UnknownSource {
-                module: "m2".into(),
-                source: "m9".into()
-            }),
-            "m2 references unknown m9"
-        );
-    }
-
-    #[test]
-    fn fallback_positions_menyebarkan_modul_dalam_grid() {
-        let positions =
-            fallback_positions(&["a".into(), "b".into(), "c".into(), "d".into(), "e".into()]);
-        assert_eq!(positions.len(), 5);
-        assert_eq!(positions.get("a"), Some(&Position { x: 0, y: 0 }));
-        assert_eq!(positions.get("e"), Some(&Position { x: 0, y: 120 }));
-    }
-
-    #[test]
-    fn node_coordinates_mentranslasikan_posisi() {
-        let posisi = Position { x: 100, y: 200 };
-        assert_eq!(node_x(&posisi), 28 + 100 * 3 / 4);
-        assert_eq!(node_y(&posisi), 52 + 200 * 3 / 5);
-    }
-
-    #[test]
     fn load_flow_membaca_dokumen_yang_disimpan() {
         let store = MemoryStore::default();
         let id = seed_flow_id();
@@ -720,20 +950,3 @@ mod tests {
         assert!(!err.is_empty());
     }
 }
-
-const EXTRA_STYLE: &str = r#"
-.nav-tabs{display:flex;gap:8px}.nav-tab{height:34px;padding:0 14px;border-radius:7px;background:#202E43;font-size:13px}.nav-tab:hover{background:#293A4C}
-.list-page .list-body{padding:24px 26px}.flow-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:520px}.flow-list .palette-item{height:auto;padding:12px 14px;flex-direction:column;align-items:flex-start;gap:4px}
-.canvas-section h2{margin:0;padding:14px 26px 0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
-.flow-edges{padding:14px 26px 18px;border-top:1px solid #344254}.flow-edges h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
-.edge-list{margin:10px 0 0;padding-left:18px;font-size:12px;color:#CFDBEA;line-height:1.7}
-.button-danger{background:#4A2A2F;color:#F6C9CE;margin-top:8px}
-.field-input{width:100%;height:42px;padding:0 15px;border-radius:6px;background:#233247;color:#E9EEF7;border:1px solid #344254;font:inherit;font-size:13px}
-.validation-card h2{margin:0 0 8px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#A9E2D2;font-weight:600}
-.module-card.flagged{outline:2px solid #F26D6D;outline-offset:2px}
-.connect-form{display:grid;gap:8px;margin:18px 0}
-"#;
-
-const STYLE: &str = r#"
-:root { color-scheme:dark; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:#111B2B; color:#E9EEF7 } *{box-sizing:border-box} body{margin:0;min-width:980px;background:#111B2B} button{font:inherit;color:inherit;border:0;cursor:pointer}.app-shell{min-height:100vh;background:#111B2B}.topbar{height:72px;display:flex;align-items:center;gap:22px;padding:0 22px;background:#11192A;border-bottom:1px solid #2C3B4E}.brand-lockup{display:flex;align-items:center;gap:12px;font-size:22px;min-width:126px}.brand-mark{width:8px;height:29px;border-radius:4px;background:#69D9BA;display:inline-block}.topbar-divider{width:1px;height:38px;background:#2C3B4E}.breadcrumb{font-size:15px}.version{margin-left:8px;color:#8DA2B7;font-size:11px}.top-actions{margin-left:auto;display:flex;gap:12px;align-items:center}.button,.concept-badge{height:38px;padding:0 20px;border-radius:7px;font-size:13px}.button-validate{background:#27483D;color:#C9F3E0}.button-save{background:#263F60;color:#D3E7FC}.concept-badge{display:flex;align-items:center;background:#343248;color:#DCCCF7;font-size:11px;letter-spacing:.06em}.workspace{display:grid;grid-template-columns:226px minmax(600px,1fr) 307px;min-height:calc(100vh - 72px)}.palette,.inspector{background:#172438;padding:30px 20px}.palette{border-right:1px solid #2E3D4F}.inspector{border-left:1px solid #2E3D4F;padding:28px 24px}.eyebrow{color:#7D92A7;font-size:10px;letter-spacing:.08em;margin-bottom:16px}.palette-item{width:100%;height:51px;display:flex;align-items:center;gap:11px;padding:0 14px;margin-bottom:13px;border-radius:8px;background:#202E43;text-align:left;font-size:14px}.palette-item:hover{background:#293A4C}.palette-dot,.selected-dot{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}.palette-separator,.inspector-divider{height:1px;background:#293A4C;margin:22px 0}.library-name{font-size:13px;margin-top:28px}.library-path,.palette-note{color:#8DA3B9;font-size:11px}.palette-note{margin-top:45px;line-height:1.45}.canvas-panel{background:#202A37;min-width:0}.canvas-header{height:92px;display:flex;justify-content:space-between;align-items:center;padding:18px 26px;border-bottom:1px solid #344254}h1{margin:0;font-size:20px;font-weight:600}.canvas-header p{color:#9EB0C1;font-size:12px;margin:8px 0 0}.zoom-controls{display:flex;align-items:center;gap:12px;padding:7px 12px;border-radius:7px;background:#334456;font-size:12px}.zoom-controls button{width:22px;height:22px;border-radius:4px;background:#415367}.canvas-viewport{overflow:auto;height:calc(100vh - 214px);min-height:560px;padding:24px}.canvas-stage{position:relative;width:760px;height:620px;background-image:radial-gradient(#526273 1px,transparent 1px);background-size:22px 22px}.edge-layer{position:absolute;inset:0;overflow:visible;pointer-events:none}.module-card{position:absolute;z-index:1;width:176px;height:88px;padding:15px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:7px;border-radius:9px;border-top:4px solid #7BA7FF;background:#273646;text-align:left;box-shadow:0 4px 10px #0b111b55}.module-card:hover,.module-card.selected{outline:2px solid #69D9BA;outline-offset:2px}.module-kind{font-size:10px;letter-spacing:.04em;text-transform:uppercase}.module-card strong{font-size:15px;font-weight:600}.module-card small{color:#A9B9CB;font-size:10px;max-width:148px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.status-line{height:50px;padding:16px 26px;color:#8DA3B9;font-size:11px;border-top:1px solid #344254}.inspector h2{margin:0;font-size:19px;font-weight:600}.selected-module{display:flex;align-items:center;gap:10px;min-height:61px;padding:0 15px;margin:14px 0 25px;border-radius:8px;background:#333B44;font-size:14px}.field{margin:0 0 18px}.field-label{display:block;color:#9FB1C3;font-size:12px;margin-bottom:8px}.field-value{padding:11px 15px;border-radius:6px;background:#233247;font-size:13px;min-height:42px}.validation-card{margin-top:30px;padding:16px 15px;border-radius:8px;background:#203B39;color:#CBE9DC;font-size:12px;line-height:1.45}.validation-card p{margin:3px 0}.validation-title{color:#A9E2D2;font-size:10px;letter-spacing:.06em;margin-bottom:8px}.empty-inspector{color:#9FB1C3;font-size:13px;line-height:1.5}.inspector-foot{display:block;color:#7F92A5;font-size:10px;margin-top:110px}.error-page{padding:48px}@media(max-width:1100px){.workspace{grid-template-columns:200px minmax(560px,1fr) 260px}.palette{padding-left:14px;padding-right:14px}.inspector{padding-left:18px;padding-right:18px}}
-"#;

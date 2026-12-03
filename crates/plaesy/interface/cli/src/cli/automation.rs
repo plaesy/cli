@@ -5,7 +5,8 @@
 //! evaluates every enabled automation, and an OS timer or the user may call it again.
 //!
 //! Each due automation records its run before anything else happens, so a second `run-due`
-//! started meanwhile sees it as not due. A lock file serializes whole `run-due` passes.
+//! started meanwhile sees it as not due. An OS file lock serializes whole `run-due` passes, and
+//! the OS releases it when a pass ends, including when the process is killed.
 //! Schedules are evaluated in UTC; the schedule engine has no IANA time zone support.
 //!
 //! This slice only queues runs. Starting the agent for a queued run belongs to the harness
@@ -28,8 +29,9 @@ use crate::memory::schedule::{is_due, parse_every};
 pub const PROMPT_MAX_BYTES: usize = 4096;
 /// Longest automation name, in characters.
 const NAME_MAX_CHARS: usize = 64;
-/// A `run-due` lock older than this is treated as left behind by a dead process.
-const LOCK_MAX_AGE: StdDuration = StdDuration::from_secs(24 * 60 * 60);
+/// A skipped pass whose lock has been held longer than this gets steps to find and stop the
+/// running process. Shorter holds are normal and only need waiting.
+const STUCK_AFTER: StdDuration = StdDuration::from_secs(5 * 60);
 const LOCK_FILE: &str = ".run-due.lock";
 const RUNS_SUFFIX: &str = ".runs.jsonl";
 
@@ -58,6 +60,29 @@ pub enum Action {
         #[arg(long, conflicts_with = "every")]
         cron: Option<String>,
         /// Interval such as 30m, 6h or 1d
+        #[arg(long)]
+        every: Option<String>,
+        /// Project root containing `.plaesy/`
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Change an automation's prompt, agent, role, or schedule. Its run history is kept.
+    Edit {
+        /// Automation to change
+        name: String,
+        /// New prompt (at most 4096 bytes)
+        #[arg(long)]
+        prompt: Option<String>,
+        /// New agent that runs the prompt
+        #[arg(long)]
+        agent: Option<String>,
+        /// New role the agent acts as
+        #[arg(long)]
+        role: Option<String>,
+        /// New five-field cron expression, evaluated in UTC; replaces the current schedule
+        #[arg(long, conflicts_with = "every")]
+        cron: Option<String>,
+        /// New interval such as 30m, 6h or 1d; replaces the current schedule
         #[arg(long)]
         every: Option<String>,
         /// Project root containing `.plaesy/`
@@ -95,6 +120,9 @@ pub enum Action {
     },
     /// Queue every enabled automation that is due now
     RunDue {
+        /// Show which automations would be queued, without queueing them or writing anything
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long, default_value = ".")]
         path: PathBuf,
     },
@@ -296,6 +324,62 @@ pub fn list(dir: &Path) -> Result<Vec<Automation>, String> {
     Ok(out)
 }
 
+/// Fields an edit changes. `None` keeps the current value.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AutomationEdit<'a> {
+    pub prompt: Option<&'a str>,
+    pub agent: Option<&'a str>,
+    pub role: Option<&'a str>,
+    pub cron: Option<&'a str>,
+    pub every: Option<&'a str>,
+}
+
+/// Change an automation's definition. `created_at`, `enabled`, `last_run`, and the run history
+/// are kept. A new schedule is checked as `create` checks it, and replaces the old schedule.
+///
+/// # Errors
+///
+/// - a message when no field is given, a new value is invalid, or the definition cannot be loaded or saved
+pub fn edit(dir: &Path, name: &str, change: AutomationEdit) -> Result<Automation, String> {
+    let AutomationEdit {
+        prompt,
+        agent,
+        role,
+        cron,
+        every,
+    } = change;
+    if prompt.is_none() && agent.is_none() && role.is_none() && cron.is_none() && every.is_none() {
+        return Err(
+            "give at least one field to change: --prompt, --agent, --role, --cron or --every"
+                .into(),
+        );
+    }
+    let mut next = load(dir, name)?;
+    if let Some(prompt) = prompt {
+        validate_prompt(prompt)?;
+        next.prompt = prompt.to_owned();
+    }
+    if let Some(agent) = agent {
+        if agent.trim().is_empty() {
+            return Err("agent must not be empty".into());
+        }
+        next.agent = agent.to_owned();
+    }
+    if let Some(role) = role {
+        if role.trim().is_empty() {
+            return Err("role must not be empty".into());
+        }
+        next.role = role.to_owned();
+    }
+    if cron.is_some() || every.is_some() {
+        validate_schedule(cron, every)?;
+        next.cron = cron.map(str::to_owned);
+        next.every = every.map(str::to_owned);
+    }
+    save(dir, &next)?;
+    Ok(next)
+}
+
 /// Pause or resume an automation.
 ///
 /// # Errors
@@ -432,13 +516,12 @@ fn queue_if_due(
     Ok(Some((name, run)))
 }
 
-/// A `run-due` lock held by another pass, or left behind by one that was stopped before it
-/// could remove the lock.
+/// A `run-due` lock held by a pass that is still running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockHeld {
-    /// The lock file. Delete it by hand when no `run-due` is running.
+    /// The lock file. It is not deleted; the lock is the OS lock held by the running pass.
     pub path: PathBuf,
-    /// Time since the lock file was written. `None` when the file time cannot be read.
+    /// Time since the running pass wrote its start time. `None` when the file time cannot be read.
     pub age: Option<StdDuration>,
 }
 
@@ -451,6 +534,7 @@ pub enum Pass {
     Busy(LockHeld),
 }
 
+/// Time from the lock file's last write to now. `None` when the file time cannot be read.
 fn lock_age(path: &Path) -> Option<StdDuration> {
     fs::metadata(path)
         .and_then(|m| m.modified())
@@ -458,55 +542,50 @@ fn lock_age(path: &Path) -> Option<StdDuration> {
         .and_then(|t| SystemTime::now().duration_since(t).ok())
 }
 
-/// Lock held for one `run-due` pass. It is removed on drop.
+/// The lock for one `run-due` pass: an exclusive OS file lock on the lock file.
+///
+/// The OS releases the lock when the process ends, even if it was killed, so a stopped pass
+/// never blocks the next one. The lock file is not deleted: deleting it while another pass is
+/// about to lock it would let two passes each lock a different file.
 struct PassLock {
-    path: PathBuf,
+    _file: fs::File,
 }
 
 impl PassLock {
-    /// `Ok(Err(held))` when another pass holds the lock and it has not expired.
+    /// `Ok(Err(held))` when a live pass holds the lock.
     ///
     /// # Errors
     ///
-    /// - a message when the lock cannot be created, or when an expired lock cannot be removed
+    /// - a message when the lock file cannot be opened or written
     fn acquire(dir: &Path) -> Result<Result<Self, LockHeld>, String> {
+        use std::io::Write;
         let path = dir.join(LOCK_FILE);
-        let mut removed_expired = false;
-        loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => return Ok(Ok(Self { path })),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let age = lock_age(&path);
-                    let expired = age.is_some_and(|age| age > LOCK_MAX_AGE);
-                    if removed_expired || !expired {
-                        return Ok(Err(LockHeld { path, age }));
-                    }
-                    match fs::remove_file(&path) {
-                        Ok(()) => {}
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        Err(e) => {
-                            return Err(format!(
-                                "{}: run-due lock is older than {} hours and could not be removed ({e}); delete it by hand to run automations",
-                                path.display(),
-                                LOCK_MAX_AGE.as_secs() / 3600
-                            ));
-                        }
-                    }
-                    removed_expired = true;
-                }
-                Err(e) => return Err(io_err(&path, e)),
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| io_err(&path, e))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                return Ok(Err(LockHeld {
+                    path: path.clone(),
+                    age: lock_age(&path),
+                }));
             }
+            Err(fs::TryLockError::Error(e)) => return Err(io_err(&path, e)),
         }
-    }
-}
-
-impl Drop for PassLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // Writing the start time sets the file time that `lock_age` reports to other passes.
+        file.set_len(0).map_err(|e| io_err(&path, e))?;
+        writeln!(
+            file,
+            "pid {} started {}",
+            std::process::id(),
+            Utc::now().to_rfc3339()
+        )
+        .map_err(|e| io_err(&path, e))?;
+        Ok(Ok(Self { _file: file }))
     }
 }
 
@@ -541,6 +620,43 @@ pub fn run_due(dir: &Path, now: DateTime<Utc>) -> Result<Pass, String> {
     Ok(Pass::Ran(report))
 }
 
+/// What a `run-due --dry-run` pass would queue. Nothing is written for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DuePreview {
+    /// Names of the enabled automations that are due, in name order.
+    pub due: Vec<String>,
+    /// Automations that could not be read or whose schedule cannot be evaluated.
+    pub failed: Vec<Failure>,
+}
+
+/// Preview which automations a pass at `now` would queue. It writes nothing, takes no lock,
+/// and does not create the store directory.
+///
+/// # Errors
+///
+/// - a message when the store directory exists but cannot be read
+pub fn preview_due(dir: &Path, now: DateTime<Utc>) -> Result<DuePreview, String> {
+    if !dir.is_dir() {
+        return Ok(DuePreview::default());
+    }
+    let (automations, broken) = load_each(dir)?;
+    let mut preview = DuePreview {
+        due: Vec::new(),
+        failed: broken,
+    };
+    for automation in automations {
+        if !automation.enabled {
+            continue;
+        }
+        match is_job_due(&automation, now) {
+            Ok(true) => preview.due.push(automation.name),
+            Ok(false) => {}
+            Err(error) => preview.failed.push((automation.name, error)),
+        }
+    }
+    Ok(preview)
+}
+
 fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
     use std::io::Write;
     let path = runs_for(dir, name);
@@ -553,18 +669,23 @@ fn append_run(dir: &Path, name: &str, run: &Run) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| io_err(&path, e))
 }
 
-/// The message for a `run-due` pass that found the lock held. It names the lock file, how long
-/// it has been held, and how to clear it.
+/// The message for a `run-due` pass that found a live pass holding the lock. It names the lock
+/// file, how long that pass has held it, and what to do.
 pub fn skipped_message(held: &LockHeld) -> String {
     let held_for = match held.age {
         Some(age) => format!("held for {}", format_age(age)),
         None => "age unknown".to_owned(),
     };
-    format!(
-        "run-due skipped: lock {} is {held_for} by another pass. If no run-due is running, delete that file to run now; it also expires by itself after {} hours.",
-        held.path.display(),
-        LOCK_MAX_AGE.as_secs() / 3600
-    )
+    let mut message = format!(
+        "run-due skipped: lock {} is {held_for} by another pass that is still running. Wait for it to finish, then run again.",
+        held.path.display()
+    );
+    if held.age.is_none_or(|age| age > STUCK_AFTER) {
+        message.push_str(
+            " If it has been held for more than five minutes, find the process whose command line contains `automation run-due` (PowerShell: `Get-CimInstance Win32_Process | Where-Object CommandLine -like '*automation run-due*'`; Unix: `pgrep -af 'automation run-due'`) and stop it. The lock is released when that process exits.",
+        );
+    }
+    message
 }
 
 /// A short age such as `42s`, `2m 5s`, or `25h 0m`.
@@ -577,6 +698,19 @@ fn format_age(age: StdDuration) -> String {
     } else {
         format!("{}h {}m", secs / 3600, (secs % 3600) / 60)
     }
+}
+
+/// The error a pass returns after listing the automations it could not queue.
+fn failures_error(failed: &[Failure]) -> String {
+    let lines: Vec<String> = failed
+        .iter()
+        .map(|(name, error)| format!("automation '{name}' not queued: {error}"))
+        .collect();
+    format!(
+        "{} automation(s) failed; the others were still processed:\n{}",
+        lines.len(),
+        lines.join("\n")
+    )
 }
 
 fn schedule_text(automation: &Automation) -> String {
@@ -616,6 +750,25 @@ pub fn run(args: &Args) -> CliResult {
                 println!("{}\t{}\t{}\t{}", a.name, state, schedule_text(&a), a.agent);
             }
         }
+        Action::Edit {
+            name,
+            prompt,
+            agent,
+            role,
+            cron,
+            every,
+            path,
+        } => {
+            let change = AutomationEdit {
+                prompt: prompt.as_deref(),
+                agent: agent.as_deref(),
+                role: role.as_deref(),
+                cron: cron.as_deref(),
+                every: every.as_deref(),
+            };
+            let updated = edit(&store_dir(path), name, change)?;
+            println!("updated {} ({})", updated.name, schedule_text(&updated));
+        }
         Action::Pause { name, path } => {
             set_enabled(&store_dir(path), name, false)?;
             println!("paused {name}");
@@ -639,7 +792,25 @@ pub fn run(args: &Args) -> CliResult {
                 );
             }
         }
-        Action::RunDue { path } => match run_due(&store_dir(path), Utc::now())? {
+        Action::RunDue {
+            path,
+            dry_run: true,
+        } => {
+            let preview = preview_due(&store_dir(path), Utc::now())?;
+            if preview.due.is_empty() && preview.failed.is_empty() {
+                println!("no automation is due");
+            }
+            for name in &preview.due {
+                println!("would queue {name} (dry run, nothing queued)");
+            }
+            if !preview.failed.is_empty() {
+                return Err(failures_error(&preview.failed).into());
+            }
+        }
+        Action::RunDue {
+            path,
+            dry_run: false,
+        } => match run_due(&store_dir(path), Utc::now())? {
             Pass::Busy(held) => println!("{}", skipped_message(&held)),
             Pass::Ran(report) => {
                 if report.queued.is_empty() && report.failed.is_empty() {
@@ -649,17 +820,7 @@ pub fn run(args: &Args) -> CliResult {
                     println!("queued {} at {}", name, run.at.to_rfc3339());
                 }
                 if !report.failed.is_empty() {
-                    let lines: Vec<String> = report
-                        .failed
-                        .iter()
-                        .map(|(name, error)| format!("automation '{name}' not queued: {error}"))
-                        .collect();
-                    return Err(format!(
-                        "{} automation(s) failed; the others were still processed:\n{}",
-                        lines.len(),
-                        lines.join("\n")
-                    )
-                    .into());
+                    return Err(failures_error(&report.failed).into());
                 }
             }
         },

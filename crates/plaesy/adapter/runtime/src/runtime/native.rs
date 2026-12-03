@@ -9,16 +9,68 @@
 //! This is a host process with host permissions. Container or VM isolation is still
 //! required before real tools run. The adapter is the bounded boundary, not a sandbox.
 
+use super::tree::{self, ProcessTree};
 use crate::adapter::{CancelFlag, ExecutionAdapter, Outcome};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// Environment variables copied from the parent process. Everything else is cleared.
-const ENV_ALLOWLIST: &[&str] = &["PATH", "SYSTEMROOT", "TEMP", "TMP"];
+pub const ENV_ALLOWLIST: &[&str] = &["PATH", "SYSTEMROOT", "TEMP", "TMP"];
+
+/// What a bounded run produced. `exit_code` is `None` when the process ended without one,
+/// and a run that was stopped by its deadline or by cancel has no exit code to report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// Exit code of the direct child, when it has one.
+    pub exit_code: Option<i32>,
+    /// True when the child exited with status 0.
+    pub success: bool,
+    /// Standard output, capped at the run's output limit.
+    pub stdout: Vec<u8>,
+    /// True when the deadline passed before the run finished.
+    pub timed_out: bool,
+    /// True when cancel was requested before the run finished.
+    pub cancelled: bool,
+}
+
+impl Captured {
+    fn stopped(timed_out: bool, cancelled: bool) -> Self {
+        Self {
+            exit_code: None,
+            success: false,
+            stdout: Vec::new(),
+            timed_out,
+            cancelled,
+        }
+    }
+
+    /// Maps the captured run to the adapter outcome.
+    #[must_use]
+    pub fn into_outcome(self) -> Outcome {
+        if self.cancelled {
+            return Outcome::Cancelled;
+        }
+        if self.timed_out {
+            return Outcome::TimedOut;
+        }
+        if self.success {
+            return Outcome::Succeeded {
+                evidence: format!(
+                    "exit=0 stdout_sha256={}",
+                    hex(&Sha256::digest(&self.stdout))
+                ),
+            };
+        }
+        Outcome::Failed {
+            reason: format!("exit_code={}", self.exit_code.unwrap_or(-1)),
+        }
+    }
+}
 
 /// Runs one allowlisted program as a bounded child process.
 #[derive(Debug, Clone)]
@@ -66,6 +118,37 @@ impl NativeProcessAdapter {
         self.max_output_bytes = max;
         self
     }
+
+    /// Runs the program under the same gates as [`ExecutionAdapter::execute`] and returns the
+    /// exit code and captured stdout, so a caller can compare the output.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal reason (`external_effects_disabled`, `program_not_allowed`) or a
+    /// spawn, process-tree, or wait failure. Nothing is started when the error is a refusal.
+    pub fn run_captured(&self, cancel: &CancelFlag) -> Result<Captured, String> {
+        if cancel.is_cancelled() {
+            return Ok(Captured::stopped(false, true));
+        }
+        if !self.external_effects_enabled {
+            return Err("external_effects_disabled".to_owned());
+        }
+        if !is_allowed(&self.allowlist, &self.program) {
+            return Err("program_not_allowed".to_owned());
+        }
+
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .current_dir(&self.work_dir)
+            .env_clear();
+        for name in ENV_ALLOWLIST {
+            if let Ok(value) = std::env::var(name) {
+                command.env(name, value);
+            }
+        }
+        run_bounded_captured(command, self.timeout, cancel, self.max_output_bytes)
+    }
 }
 
 fn read_capped(reader: Option<impl Read>, cap: usize) -> Vec<u8> {
@@ -100,98 +183,126 @@ impl ExecutionAdapter for NativeProcessAdapter {
     }
 
     fn execute(&mut self, _task_id: &str, cancel: &CancelFlag) -> Outcome {
-        if cancel.is_cancelled() {
-            return Outcome::Cancelled;
+        match self.run_captured(cancel) {
+            Ok(captured) => captured.into_outcome(),
+            Err(reason) => Outcome::Failed { reason },
         }
-        if !self.external_effects_enabled {
-            return Outcome::Failed {
-                reason: "external_effects_disabled".to_owned(),
-            };
-        }
-        if !is_allowed(&self.allowlist, &self.program) {
-            return Outcome::Failed {
-                reason: "program_not_allowed".to_owned(),
-            };
-        }
-
-        let mut command = Command::new(&self.program);
-        command
-            .args(&self.args)
-            .current_dir(&self.work_dir)
-            .env_clear();
-        for name in ENV_ALLOWLIST {
-            if let Ok(value) = std::env::var(name) {
-                command.env(name, value);
-            }
-        }
-        run_bounded(command, self.timeout, cancel, self.max_output_bytes)
     }
 }
 
-/// Spawns a prepared `command` and runs it under the bounded policy: stdin is null,
-/// stdout and stderr are capped at `cap` bytes each, and the child is killed when
-/// `timeout` passes or `cancel` is set. A kill returns without waiting for output, so a
-/// grandchild that holds the pipes cannot delay it. Shared with the containerized adapter
-/// so both kill and collect the same way.
+/// Spawns a prepared `command` and runs it under the bounded policy: stdin is null, and
+/// stdout and stderr are capped at `cap` bytes each. The run owns the whole process tree.
+/// It ends when the direct child has exited and both output streams have closed.
+/// It is stopped, and the tree is killed, when `timeout` passes or `cancel` is set.
+/// A run whose pipes are still open at the deadline is `TimedOut`, even if the direct child
+/// has already exited. Output is not waited for past the deadline, so a grandchild that
+/// holds the pipes cannot delay the return. Shared with the containerized adapter so both
+/// kill and collect the same way.
 pub(super) fn run_bounded(
-    mut command: Command,
+    command: Command,
     timeout: Duration,
     cancel: &CancelFlag,
     cap: usize,
 ) -> Outcome {
+    match run_bounded_captured(command, timeout, cancel, cap) {
+        Ok(captured) => captured.into_outcome(),
+        Err(reason) => Outcome::Failed { reason },
+    }
+}
+
+/// The same bounded run as [`run_bounded`], returning the captured result instead of an
+/// outcome.
+///
+/// # Errors
+///
+/// Returns a spawn, process-tree, or wait failure as the reason. A stopped run is `Ok`.
+pub(super) fn run_bounded_captured(
+    mut command: Command,
+    timeout: Duration,
+    cancel: &CancelFlag,
+    cap: usize,
+) -> Result<Captured, String> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            return Outcome::Failed {
-                reason: format!("spawn_failed: {error}"),
-            };
-        }
+    tree::configure(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("spawn_failed: {error}"))?;
+    let process_tree = match ProcessTree::attach(&mut child) {
+        Ok(process_tree) => process_tree,
+        Err(error) => return Err(format!("tree_failed: {error}")),
     };
 
+    let (stdout_tx, stdout_rx) = mpsc::channel();
+    let (stderr_tx, stderr_rx) = mpsc::channel();
     let stdout_reader = child.stdout.take();
     let stderr_reader = child.stderr.take();
-    let stdout_thread = thread::spawn(move || read_capped(stdout_reader, cap));
-    let stderr_thread = thread::spawn(move || read_capped(stderr_reader, cap));
+    // The readers are never joined. A process that escaped the tree can keep a pipe open,
+    // so their threads may outlive the run. Their results are read only through the channels.
+    thread::spawn(move || {
+        let _ = stdout_tx.send(read_capped(stdout_reader, cap));
+    });
+    thread::spawn(move || {
+        let _ = stderr_tx.send(read_capped(stderr_reader, cap));
+    });
 
     let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(_) => break None,
+    let mut exit = None;
+    let mut stdout = None;
+    let mut stderr_done = false;
+    loop {
+        if exit.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => exit = Some(status),
+                Ok(None) => {}
+                Err(_) => {
+                    process_tree.kill(&mut child);
+                    return Err("wait_failed".to_owned());
+                }
+            }
         }
-        let cancelled = cancel.is_cancelled();
-        if cancelled || Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            // Do not join the readers here. A grandchild that inherited the pipes keeps them
-            // open, so a join would block past the timeout. The reader threads end on their own
-            // once the pipes close, and their output is discarded.
-            return if cancelled {
-                Outcome::Cancelled
-            } else {
-                Outcome::TimedOut
-            };
+        if stdout.is_none() {
+            stdout = ready(&stdout_rx);
+        }
+        if !stderr_done {
+            stderr_done = ready(&stderr_rx).is_some();
+        }
+        if exit.is_some() && stdout.is_some() && stderr_done {
+            break;
+        }
+        if cancel.is_cancelled() {
+            process_tree.kill(&mut child);
+            return Ok(Captured::stopped(false, true));
+        }
+        if Instant::now() >= deadline {
+            process_tree.kill(&mut child);
+            return Ok(Captured::stopped(true, false));
         }
         thread::sleep(Duration::from_millis(5));
-    };
+    }
 
-    let stdout = stdout_thread.join().unwrap_or_default();
-    let _ = stderr_thread.join();
-    match status {
-        Some(status) if status.success() => Outcome::Succeeded {
-            evidence: format!("exit=0 stdout_sha256={}", hex(&Sha256::digest(&stdout))),
-        },
-        Some(status) => Outcome::Failed {
-            reason: format!("exit_code={}", status.code().unwrap_or(-1)),
-        },
-        None => Outcome::Failed {
-            reason: "wait_failed".to_owned(),
-        },
+    let stdout = stdout.unwrap_or_default();
+    match exit {
+        Some(status) => Ok(Captured {
+            exit_code: status.code(),
+            success: status.success(),
+            stdout,
+            timed_out: false,
+            cancelled: false,
+        }),
+        None => Err("wait_failed".to_owned()),
+    }
+}
+
+/// Returns the bytes a reader has sent, or `None` while it is still reading. A reader that
+/// ended without sending counts as empty.
+fn ready(receiver: &mpsc::Receiver<Vec<u8>>) -> Option<Vec<u8>> {
+    match receiver.try_recv() {
+        Ok(bytes) => Some(bytes),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Vec::new()),
     }
 }
 

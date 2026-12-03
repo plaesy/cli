@@ -43,6 +43,13 @@ use definitions::*;
 use dispatch::dispatch;
 use output::*;
 
+/// The engine's subcommand tree (`memory index`, `memory schedule`, ...), for checks of its help
+/// text from other crates. The parse path itself stays in [`run_args`].
+#[must_use]
+pub fn help_command() -> clap::Command {
+    <Command as clap::Subcommand>::augment_subcommands(clap::Command::new("memory"))
+}
+
 /// Runs `memory token`. A token is printed to stdout once; every other message goes to stderr.
 fn run_token(sub: TokenSubcommand, watch_dir: &std::path::Path) -> Result<()> {
     use crate::memory::mcp::tokens;
@@ -365,6 +372,23 @@ async fn run(cli: Cli) -> Result<()> {
                     g.declarations.len()
                 );
             }
+        }
+        return Ok(());
+    }
+    if let Command::Pending { json } = &cli.command {
+        // Read-only and model-free: open the database directly, without a search engine.
+        require_dir(&config.watch_dir)?;
+        let db = crate::memory::storage::Database::new(config.database.clone()).await?;
+        let report = crate::memory::pending::pending_report(
+            &db,
+            &config.watch_dir,
+            &config.search.exclude_dirs,
+        )
+        .await?;
+        if *json {
+            print_json(&report);
+        } else {
+            print!("{}", crate::memory::pending::render_text(&report));
         }
         return Ok(());
     }

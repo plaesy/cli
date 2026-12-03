@@ -777,3 +777,74 @@ fn acp_serve_over_limit_line_gets_parse_error_and_keeps_serving() {
     assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
     assert_eq!(lines[1]["id"], 1);
 }
+
+/// Model yang menulis satu berkas lewat klien; penulisan ini butuh izin `allow`.
+struct WriteModel(String);
+
+impl ModelBackend for WriteModel {
+    fn complete(&self, _prompt: &str, tools: &mut dyn ToolHost) -> Result<String, String> {
+        tools.write_text_file(&self.0, "isi")?;
+        Ok("ditulis".to_owned())
+    }
+}
+
+/// Regresi BUG-ACP-001: satu baris masukan yang melebihi `MAX_LINE_BYTES` tetap ditolak walaupun
+/// isinya JSON valid. Baris berikutnya tetap dilayani.
+#[test]
+fn gap_bug_acp_001() {
+    let (_store_dir, store) = store();
+    let agent = Agent::new(&store);
+    let padding = "x".repeat(MAX_LINE_BYTES);
+    let oversized = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":1,"pad":"{padding}"}}}}"#
+    );
+    let input = format!(
+        "{oversized}\n{}\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":1}}"#
+    );
+    let mut output = Vec::new();
+    serve(&agent, input.as_bytes(), &mut output).unwrap();
+    let lines: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("setiap baris stdout harus JSON"))
+        .collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "baris besar harus dibalas sekali dengan galat"
+    );
+    assert!(lines[0]["id"].is_null());
+    assert_eq!(lines[0]["error"]["code"], PARSE_ERROR);
+    assert_eq!(lines[1]["id"], 2);
+}
+
+/// Regresi BUG-ACP-002: `selected` dengan `optionId` yang tidak ditawarkan (`reject`) tidak boleh
+/// mengizinkan penulisan berkas.
+#[test]
+fn gap_bug_acp_002() {
+    let (_store_dir, store) = store();
+    let (cwd_dir, cwd) = cwd_string();
+    let path = cwd_dir.path().join("x.txt").to_string_lossy().to_string();
+    let agent = Agent::with_model(&store, Box::new(WriteModel(path)));
+    let mut io = Scripted::with(vec![json!({
+        "jsonrpc": "2.0",
+        "id": "agent-1",
+        "result": { "outcome": { "outcome": "selected", "optionId": "reject" } }
+    })]);
+    agent
+        .handle(
+            &request(1, "initialize", json!({ "protocolVersion": 1, "clientCapabilities": client_caps(false, true, false) })),
+            &mut io,
+        )
+        .unwrap();
+    let session = new_session(&agent, &mut io, &cwd);
+    prompt(&agent, &mut io, &session, "x");
+    assert!(
+        io.sent
+            .iter()
+            .all(|m| m.get("method") != Some(&json!("fs/write_text_file"))),
+        "optionId yang tidak ditawarkan tidak boleh mengizinkan penulisan"
+    );
+    assert_eq!(reply_for(&io.sent, 901)["error"]["code"], SERVER_ERROR);
+}

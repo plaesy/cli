@@ -1,4 +1,4 @@
-//! Uji konformansi: contoh resmi lolos, fixture negatif gagal. Berkas dari `docs/adr/`.
+//! Uji konformansi: contoh resmi lolos, fixture negatif gagal. Berkas dari `tests/fixtures/`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use serde_json::Value;
 
 fn load(rel: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs/adr")
+        .join("tests/fixtures")
         .join(rel);
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("gagal membaca {}: {e}", path.display()));
@@ -17,9 +17,7 @@ fn load(rel: &str) -> Value {
 
 #[test]
 fn official_examples_pass() {
-    for rel in
-        "examples/api-ir-1/orders.json examples/api-ir-1/auth-and-errors.json".split_whitespace()
-    {
+    for rel in "api-ir-1/orders.json api-ir-1/auth-and-errors.json".split_whitespace() {
         let errs = validate(&load(rel));
         assert!(errs.is_empty(), "{rel} gagal: {errs:?}");
     }
@@ -27,11 +25,9 @@ fn official_examples_pass() {
 
 #[test]
 fn negative_fixture_fails() {
-    let errs = validate(&load(
-        "examples-negative-semantic/api-ir-1/placeholder-not-declared.json",
-    ));
+    let errs = validate(&load("api-ir-1/negative/placeholder-not-declared.json"));
     assert!(
         !errs.is_empty(),
-        "examples-negative-semantic/api-ir-1/placeholder-not-declared.json seharusnya gagal"
+        "api-ir-1/negative/placeholder-not-declared.json seharusnya gagal"
     );
 }

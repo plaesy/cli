@@ -360,6 +360,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
+ "base64 0.22.1",
  "bytes",
  "form_urlencoded",
  "futures-util",
@@ -379,8 +380,10 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "serde_urlencoded",
+ "sha1 0.10.7",
  "sync_wrapper",
  "tokio",
+ "tokio-tungstenite 0.29.0",
  "tower",
  "tower-layer",
  "tower-service",
@@ -3834,6 +3837,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6550,6 +6559,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-docx"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-document",
+ "quick-xml",
+ "serde_json",
+ "thiserror 1.0.69",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "plaesy-adapter-http-client"
 version = "0.0.1"
 dependencies = [
@@ -6683,6 +6703,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-adapter-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "plaesy-domain-portfolio",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "plaesy-adapter-pptx"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-presentation",
+ "quick-xml",
+ "serde_json",
+ "thiserror 1.0.69",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "plaesy-adapter-pty"
 version = "0.0.1"
 dependencies = [
@@ -6720,9 +6763,11 @@ dependencies = [
 name = "plaesy-adapter-runtime"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "plaesy-domain-workflow",
  "sha2 0.10.9",
  "tempfile",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6752,6 +6797,29 @@ version = "0.0.1"
 dependencies = [
  "plaesy-domain-identity",
  "postgres",
+]
+
+[[package]]
+name = "plaesy-adapter-work-management"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "plaesy-adapter-http-client",
+ "plaesy-domain-identity",
+ "plaesy-service",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "plaesy-adapter-worktree"
+version = "0.0.1"
+dependencies = [
+ "plaesy-domain-workflow",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -6850,6 +6918,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-domain-document"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-domain-flow"
 version = "0.0.1"
 dependencies = [
@@ -6866,8 +6942,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "plaesy-domain-portfolio"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "plaesy-domain-presentation"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "plaesy-domain-workflow"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "plaesy-dto"
@@ -6898,21 +6997,32 @@ dependencies = [
  "notify",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
+ "plaesy-adapter-design-ir",
+ "plaesy-adapter-docx",
+ "plaesy-adapter-http-client",
  "plaesy-adapter-import-code-python",
  "plaesy-adapter-import-code-rust",
  "plaesy-adapter-import-sql",
  "plaesy-adapter-memory",
  "plaesy-adapter-model-ollama",
  "plaesy-adapter-model-openai-tools",
+ "plaesy-adapter-portfolio",
+ "plaesy-adapter-pptx",
  "plaesy-adapter-relay",
  "plaesy-adapter-runstore",
+ "plaesy-adapter-runtime",
  "plaesy-adapter-sqlite",
  "plaesy-adapter-tenancy-postgres",
+ "plaesy-adapter-work-management",
+ "plaesy-adapter-worktree",
  "plaesy-analysis",
  "plaesy-common",
  "plaesy-designlint",
  "plaesy-domain-api",
+ "plaesy-domain-document",
  "plaesy-domain-identity",
+ "plaesy-domain-portfolio",
+ "plaesy-domain-presentation",
  "plaesy-domain-workflow",
  "plaesy-interface-acp",
  "plaesy-interface-http",
@@ -6928,6 +7038,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "toml",
+ "tower-http",
  "ureq 3.5.0",
 ]
 
@@ -6938,12 +7049,17 @@ dependencies = [
  "dioxus",
  "dioxus-shadcn",
  "dioxus-signals",
+ "futures-util",
  "gloo-net",
+ "gloo-timers",
+ "js-sys",
  "keyring",
+ "plaesy-adapter-codegen-rust",
  "playwright-rs",
  "serde_json",
  "tokio",
  "ureq 2.12.1",
+ "url",
 ]
 
 [[package]]
@@ -6952,6 +7068,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "futures-util",
  "jsonwebtoken",
  "plaesy-adapter-codegen-go",
  "plaesy-adapter-codegen-js",
@@ -6965,7 +7082,9 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tower",
+ "tower-http",
  "uuid",
 ]
 
@@ -9706,6 +9825,18 @@ dependencies = [
 
 [[package]]
 name = "tokio-tungstenite"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite 0.29.0",
+]
+
+[[package]]
+name = "tokio-tungstenite"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
@@ -9851,10 +9982,19 @@ checksum = "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
+ "futures-core",
  "futures-util",
  "http",
  "http-body",
+ "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
+ "tokio",
+ "tokio-util",
  "tower",
  "tower-layer",
  "tower-service",
@@ -10037,6 +10177,22 @@ dependencies = [
  "sha1 0.10.7",
  "thiserror 2.0.21",
  "utf-8",
+]
+
+[[package]]
+name = "tungstenite"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c01152af293afb9c7c2a57e4b559c5620b421f6d133261c60dd2d0cdb38e6b8"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.9.5",
+ "sha1 0.10.7",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

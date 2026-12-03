@@ -7,6 +7,9 @@
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
+//! - `GET /v1/ws` realtime JSON-RPC (router terpisah, lihat [`ws::ws_router`])
+//! - `GET /v1/status`, `GET /v1/chat/threads[/{id}]`, `GET /v1/tasks` (router terpisah, lihat
+//!   [`api::api_router`]); semua memerlukan bearer token
 //!
 //! `kind` dikirim sebagai satu segmen dengan `/` di-encode (`flow-ir%2F1`).
 //!
@@ -16,8 +19,9 @@
 //! menambahkan header `X-Request-ID` ke setiap respons.
 
 use axum::{
+    body::{to_bytes, Body},
     extract::{DefaultBodyLimit, Path, Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -30,11 +34,14 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
+use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+pub mod api;
 pub mod auth;
 pub mod bff;
 pub mod tenancy;
+pub mod ws;
 
 /// Maksimum body permintaan yang diterima (64 KiB).
 const MAX_BODY_BYTES: u64 = 64 * 1024;
@@ -46,6 +53,18 @@ const REQUEST_ID_HEADER: &str = "x-request-id";
 pub type SharedStore = Arc<dyn DocumentStore + Send + Sync>;
 
 pub fn router(store: SharedStore) -> Router {
+    router_with_cors(store, &[])
+}
+
+/// Builds the document API router with a strict cross-origin allowlist.
+///
+/// Only the configured exact origins may use browser CORS; the allowed request
+/// surface is limited to POST with Content-Type, which covers JSON validation.
+pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
+    let allowed_origins: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/ready", get(ready))
@@ -61,11 +80,17 @@ pub fn router(store: SharedStore) -> Router {
         // Batas yang membaca body sebenarnya (termasuk chunked, tanpa Content-Length).
         // Extractor `Json` menolaknya dengan 413 saat batas terlampaui.
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES as usize))
-        // Middleware dipasang dari dalam ke luar: request_id paling luar
-        // (keluar pertama, kembali terakhir), lalu timeout, lalu body limit.
-        .layer(middleware::from_fn(request_id_middleware))
-        .layer(middleware::from_fn(timeout_middleware))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(allowed_origins)
+                .allow_methods([Method::POST])
+                .allow_headers([header::CONTENT_TYPE]),
+        )
+        // Layer terakhir adalah yang terluar: request_id paling luar (keluar pertama, kembali
+        // terakhir), lalu timeout, lalu body limit. Urutan ini menjaga X-Request-ID di respons 413.
         .layer(middleware::from_fn(body_limit_middleware))
+        .layer(middleware::from_fn(timeout_middleware))
+        .layer(middleware::from_fn(request_id_middleware))
 }
 
 /// Menyiapkan tugas pemblokir (sinkron) di luar runtime async agar panggilan
@@ -98,14 +123,13 @@ async fn request_id_middleware(request: Request, next: Next) -> Response {
 
 /// Middleware: menolak body permintaan yang melebihi batas dengan `413`.
 async fn body_limit_middleware(request: Request, next: Next) -> Response {
-    let content_length = request
+    if request
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    if content_length > MAX_BODY_BYTES {
+        .is_some_and(|length| length > MAX_BODY_BYTES)
+    {
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
             Json(json!({ "error": "body permintaan terlalu besar" })),
@@ -113,11 +137,23 @@ async fn body_limit_middleware(request: Request, next: Next) -> Response {
             .into_response();
     }
 
-    next.run(request).await
+    let (parts, body) = request.into_parts();
+    let body = match to_bytes(body, MAX_BODY_BYTES as usize).await {
+        Ok(body) => body,
+        Err(_) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({ "error": "body permintaan terlalu besar" })),
+            )
+                .into_response();
+        }
+    };
+
+    next.run(Request::from_parts(parts, Body::from(body))).await
 }
 
 /// Middleware: membatalkan permintaan yang melebihi timeout dengan `503`.
-async fn timeout_middleware(request: Request, next: Next) -> Response {
+pub(crate) async fn timeout_middleware(request: Request, next: Next) -> Response {
     match timeout(REQUEST_TIMEOUT, next.run(request)).await {
         Ok(response) => response,
         Err(_) => (

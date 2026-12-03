@@ -165,3 +165,66 @@ fn move_module_rejects_unknown_module() {
     let err = move_module(&mut map, "nope", pos(0, 0)).unwrap_err();
     assert_eq!(err, LayoutError::MissingModule("nope".to_string()));
 }
+
+/// Memeriksa bahwa tidak ada dua kartu yang saling menutupi dan semua kartu muat di kanvas.
+fn assert_kartu_aman(positions: &BTreeMap<String, Position>) {
+    let rects: Vec<(&str, i64, i64)> = positions
+        .iter()
+        .map(|(id, p)| {
+            let (x, y) = screen_origin(p);
+            (id.as_str(), x, y)
+        })
+        .collect();
+    let (width, height) = canvas_size(positions);
+    for (id, x, y) in &rects {
+        assert!(
+            x + CARD_WIDTH <= width && y + CARD_HEIGHT <= height,
+            "kartu {id} keluar dari kanvas"
+        );
+    }
+    for (i, (a, ax, ay)) in rects.iter().enumerate() {
+        for (b, bx, by) in &rects[i + 1..] {
+            let tumpuk = *ax < bx + CARD_WIDTH
+                && *bx < ax + CARD_WIDTH
+                && *ay < by + CARD_HEIGHT
+                && *by < ay + CARD_HEIGHT;
+            assert!(!tumpuk, "kartu {a} dan {b} saling menutupi");
+        }
+    }
+}
+
+#[test]
+fn gap_ux_ui_007_kartu_flow_contoh_tidak_bertumpuk() {
+    use crate::features::flow::model::{edges as module_edges, modules_from_flow_json};
+    let text = include_str!("../../platform/web/kirim-faktur.json");
+    let (_, modules) = modules_from_flow_json(text).expect("flow contoh terbaca");
+    let ids: Vec<String> = modules.iter().map(|m| m.id.clone()).collect();
+    let pairs: Vec<(String, String)> = module_edges(&modules)
+        .into_iter()
+        .map(|edge| (edge.from, edge.to))
+        .collect();
+    let positions = layout(&ids, &pairs).expect("flow contoh tanpa siklus");
+    assert_kartu_aman(&positions);
+}
+
+#[test]
+fn gap_ux_ui_007_kisi_cadangan_tidak_bertumpuk() {
+    let ids: Vec<String> = (1..=9).map(|i| format!("m{i}")).collect();
+    assert_kartu_aman(&grid_positions(&ids));
+}
+
+#[test]
+fn grid_positions_menyebarkan_modul_dalam_grid() {
+    let positions = grid_positions(&ids(&["a", "b", "c", "d", "e"]));
+    assert_eq!(positions.len(), 5);
+    assert_eq!(positions.get("a"), Some(&Position { x: 0, y: 0 }));
+    assert_eq!(positions.get("e"), Some(&Position { x: 0, y: ROW_GAP }));
+}
+
+#[test]
+fn screen_origin_mengikuti_skala_kanvas() {
+    assert_eq!(
+        screen_origin(&Position { x: 100, y: 200 }),
+        (28 + 75, 52 + 120)
+    );
+}

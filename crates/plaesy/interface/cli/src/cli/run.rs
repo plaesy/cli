@@ -14,6 +14,7 @@ use plaesy_domain_workflow::task_run::status::status_line;
 use plaesy_domain_workflow::task_run::{list_runs, replay, submit, Event, Run};
 use std::error::Error;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Attempts per run. This is the proposed default in spec section 4, owner to confirm.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
@@ -57,6 +58,37 @@ pub enum Command {
         #[arg(long)]
         principal: Option<String>,
     },
+    /// Start a queued run and execute it through the fake adapter. The outcome and its evidence
+    /// are recorded in the run log. A run left `running` by an earlier process is recovered first.
+    Exec {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
+        #[arg(long)]
+        principal: Option<String>,
+        /// Scripted fake outcome.
+        #[arg(long, value_enum, default_value_t = FakeOutcome::Succeed)]
+        outcome: FakeOutcome,
+        /// Failure reason, used with `--outcome fail`.
+        #[arg(long, default_value = "scripted_failure")]
+        reason: String,
+    },
+    /// List every run in the project's run log. Read-only.
+    List {
+        /// Print a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one run from the run log. Read-only.
+    Show {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Print a JSON object.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// The state change a start or cancel command asks for.
@@ -86,6 +118,14 @@ pub fn run(args: &Args) -> CliResult {
         Command::Cancel { run, principal } => {
             change_at(&root, run, principal.as_deref(), Change::Cancel)
         }
+        Command::Exec {
+            run,
+            principal,
+            outcome,
+            reason,
+        } => run_exec::exec_at(&root, run, principal.as_deref(), *outcome, reason),
+        Command::List { json } => run_exec::list_at(&root, *json),
+        Command::Show { run, json } => run_exec::show_at(&root, run, *json),
     }
 }
 
@@ -109,7 +149,8 @@ pub fn submit_at(
     pa::authorize(root, &store, &caller, &Action::Submit)?.map_err(pa::denied)?;
     let log = open_log(root)?;
     let run_id = run_id.map_or_else(generated_run_id, str::to_owned);
-    let run = submit(&log, task, &run_id, DEFAULT_MAX_ATTEMPTS, &caller)?;
+    let mut run = submit(&log, task, &run_id, DEFAULT_MAX_ATTEMPTS, &caller)?;
+    stamp(&log, &mut run)?;
     println!("{} owner={}", status_line(&run), run.owner);
     Ok(())
 }
@@ -135,12 +176,24 @@ pub fn change_at(root: &Path, run_id: &str, principal: Option<&str>, change: Cha
         Change::Cancel => Event::Cancel,
     };
     run.apply_logged(&log, &event)?;
+    stamp(&log, &mut run)?;
     println!("{} owner={}", status_line(&run), run.owner);
     Ok(())
 }
 
+/// Records the current time as a timestamp event on the run. Changes no state.
+///
+/// # Errors
+///
+/// Returns the clock error, or the log error when the record cannot be written.
+pub(crate) fn stamp(log: &RunLog, run: &mut Run) -> Result<(), Box<dyn Error>> {
+    let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    run.apply_logged(log, &Event::At { unix })?;
+    Ok(())
+}
+
 /// Opens `<root>/.plaesy/runs.log` and migrates it (spec section 12.3).
-fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
+pub(super) fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
     std::fs::create_dir_all(root.join(".plaesy"))?;
     let log = RunLog::open(root.join(".plaesy").join("runs.log"));
     open_run_log(&log)?;
@@ -148,7 +201,7 @@ fn open_log(root: &Path) -> Result<RunLog, Box<dyn Error>> {
 }
 
 /// Finds a run by id and replays it. Replay does not apply the controller restart rule.
-fn find_run(log: &RunLog, run_id: &str) -> Result<Run, Box<dyn Error>> {
+pub(super) fn find_run(log: &RunLog, run_id: &str) -> Result<Run, Box<dyn Error>> {
     let (task, _) = list_runs(log)?
         .into_iter()
         .find(|(_, run)| run == run_id)
@@ -162,6 +215,10 @@ fn generated_run_id() -> String {
         .map_or(0, |elapsed| elapsed.as_millis());
     format!("run-{millis}")
 }
+
+#[path = "run_exec.rs"]
+mod run_exec;
+use run_exec::FakeOutcome;
 
 #[cfg(test)]
 #[path = "run_test.rs"]

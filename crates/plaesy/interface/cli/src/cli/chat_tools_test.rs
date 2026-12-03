@@ -390,8 +390,10 @@ fn web_fetch_is_refused_unless_web_is_on_and_the_url_is_allowed() {
     assert!(out.starts_with("error:"), "{out}");
 }
 
+/// Regresi BUG-CHAT-001: `web_fetch` tidak mengikuti redirect ke alamat privat. Target redirect
+/// tidak boleh menerima koneksi.
 #[test]
-fn web_fetch_does_not_follow_a_redirect() {
+fn gap_bug_chat_001() {
     use std::io::{ErrorKind, Read, Write};
     use std::net::TcpListener;
     use std::time::{Duration, Instant};

@@ -81,7 +81,8 @@ async fn handshake_and_tool_listing() {
             "memory_fingerprint",
             "memory_update",
             "memory_archive",
-            "memory_stats"
+            "memory_stats",
+            "memory_pending"
         ]
     );
     let bad = rpc(

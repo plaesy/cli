@@ -235,6 +235,12 @@ fn tools() -> Value {
             "description": "Index statistics: documents, chunks, embeddings, and whether semantic search is available.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": read_only
+        },
+        {
+            "name": "memory_pending",
+            "description": "Vault files that are not in the index yet: new, changed, deleted, and queued index work (outbox), with the vault path, the index database path that was read, and the time of the last sync. Read-only; it does not index anything.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": read_only
         }
     ])
 }
@@ -659,6 +665,21 @@ async fn run_tool(
                 format!("archived {path}"),
                 json!({ "path": path, "sha256": new_hash }),
             ))
+        }
+        "memory_pending" => {
+            let root = engine
+                .watch_root()
+                .ok_or_else(|| MemoryError::ConfigError("no vault is configured".into()))?;
+            let report = crate::memory::pending::pending_report(
+                &engine.database(),
+                root,
+                &engine.search_config().exclude_dirs,
+            )
+            .await?;
+            let text = crate::memory::pending::render_text(&report);
+            let structured = serde_json::to_value(&report)
+                .map_err(|e| MemoryError::SerializationError(e.to_string()))?;
+            Ok(tool_text(text, structured))
         }
         "memory_stats" => {
             let s = engine.statistics().await?;

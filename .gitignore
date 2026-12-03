@@ -35,6 +35,11 @@ node_modules
 .plaesy/chats/
 .plaesy/trace.jsonl
 
+# Workspace sessions: worktrees, recovery copies and the session file are machine-local.
+.plaesy/workspace/
+# Governance and run logs of this machine (the run log is per project, not shared).
+.plaesy/governance.log
+
 # Local tool caches and sync markers (machine-local).
 .pytest_cache/
 .stfolder/
@@ -86,3 +91,5 @@ feed.json
 questions.json
 transcript.json
 usage.json
+# Pin OS automation milik owner: state lokal, tidak boleh di-commit.
+.plaesy/os-automation.json

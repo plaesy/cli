@@ -51,6 +51,11 @@ pub enum Event {
     Owner {
         principal: String,
     },
+    /// Records when the run was touched, in unix seconds. Changes no state. An empty run log
+    /// from before timestamps has none.
+    At {
+        unix: u64,
+    },
 }
 
 impl Event {
@@ -64,6 +69,7 @@ impl Event {
             Self::Restart => "restart".to_owned(),
             Self::Requeue => "requeue".to_owned(),
             Self::Owner { principal } => format!("owner:{principal}"),
+            Self::At { unix } => format!("at:{unix}"),
         }
     }
 
@@ -78,6 +84,10 @@ impl Event {
                 if let Some(principal) = other.strip_prefix("owner:") {
                     Self::Owner {
                         principal: principal.to_owned(),
+                    }
+                } else if let Some(unix) = other.strip_prefix("at:") {
+                    Self::At {
+                        unix: unix.parse().ok()?,
                     }
                 } else if let Some(evidence) = other.strip_prefix("complete:") {
                     Self::Complete {
@@ -168,7 +178,7 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
         (RunState::Running, Event::Timeout) => Ok(RunState::TimedOut),
         (RunState::Queued | RunState::Running, Event::Cancel) => Ok(RunState::Cancelled),
         (RunState::Running, Event::Restart) => Ok(RunState::Interrupted),
-        (_, Event::Owner { .. }) => Ok(state.clone()),
+        (_, Event::Owner { .. } | Event::At { .. }) => Ok(state.clone()),
         (RunState::Interrupted, Event::Requeue) => Ok(RunState::Queued),
         (RunState::Interrupted, Event::Fail { reason }) => {
             if reason.trim().is_empty() {
@@ -193,6 +203,11 @@ pub struct Run {
     pub state: RunState,
     /// The principal that submitted the run. Empty for a run from before owners were recorded.
     pub owner: String,
+    /// Unix seconds of the first timestamp record, the submission. `None` for a run written
+    /// before timestamps were recorded.
+    pub created_at: Option<u64>,
+    /// Unix seconds of the latest timestamp record. `None` as for `created_at`.
+    pub updated_at: Option<u64>,
 }
 
 impl Run {
@@ -206,6 +221,8 @@ impl Run {
             max_attempts,
             state: RunState::Queued,
             owner: String::new(),
+            created_at: None,
+            updated_at: None,
         }
     }
 
@@ -219,6 +236,10 @@ impl Run {
         match event {
             Event::Requeue => self.attempt += 1,
             Event::Owner { principal } => self.owner.clone_from(principal),
+            Event::At { unix } => {
+                self.created_at.get_or_insert(*unix);
+                self.updated_at = Some(*unix);
+            }
             _ => {}
         }
         self.state = next;

@@ -3,6 +3,19 @@
 use super::*;
 
 #[test]
+fn gap_ux_gateway_003_interval_help_says_it_is_a_fallback() {
+    let cmd = <ServeArgs as clap::Args>::augment_args(clap::Command::new("serve"));
+    let help = cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("interval"))
+        .and_then(|arg| arg.get_help())
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(help.to_lowercase().contains("fallback"), "{help:?}");
+    assert!(!help.contains("Seconds between polls"), "{help:?}");
+}
+
+#[test]
 fn escape_sequences_are_shown_as_text_not_sent_to_the_terminal() {
     let clear = terminal_safe("\u{1b}[2J\u{1b}[H");
     assert_eq!(clear, "\\u{1b}[2J\\u{1b}[H");
@@ -42,4 +55,25 @@ fn line_feeds_and_tabs_are_kept() {
 fn ordinary_text_including_unicode_is_unchanged() {
     let text = "Selamat pagi, résumé ✓ 👋 — 日本語";
     assert_eq!(terminal_safe(text), text);
+}
+
+/// A writer whose pipe is closed, as after `plaesy gateway serve | head -1` exits.
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn gap_bug_gateway_002_closed_stdout_is_an_error_not_a_silent_park() {
+    assert!(write_line(&mut ClosedPipe, "pesan").is_err());
+    let mut buf = Vec::new();
+    write_line(&mut buf, "halo").expect("write to a buffer");
+    assert_eq!(buf, b"halo\n");
 }

@@ -53,7 +53,7 @@ pub struct TenancyApp {
     pub verifier: Arc<Verifier>,
     /// Sign-in BFF (rute `/auth/*`). `None` berarti sign-in belum dikonfigurasi dan rute itu
     /// menjawab `503`. BFF tidak mengubah cara API mengenali pemanggil: API hanya menerima bearer.
-    pub bff: Option<Arc<crate::bff::BffState>>,
+    pub bff: crate::bff::BffSetup,
 }
 
 /// Penyimpanan tenancy yang disuntikkan dari luar (misalnya adapter PostgreSQL).
@@ -82,7 +82,14 @@ pub type SharedTenancy = Arc<Mutex<dyn TenancyStorage>>;
 /// `DefaultBodyLimit` membatasi byte yang benar-benar dibaca (termasuk chunked). Layer ini
 /// dipasang di sini, bukan di `router`, karena `merge` tidak membawa layer milik router lain.
 pub fn tenancy_router(app: TenancyApp) -> Router {
-    Router::new()
+    tenancy_router_with(app, Router::new())
+}
+
+/// Sama dengan [`tenancy_router`], tetapi proxy `/bff/api/*` juga bisa meneruskan ke `extra`: router
+/// API lain di proses yang sama (misalnya `/v1/tasks`). Hanya path yang ada di allowlist proxy yang
+/// sampai ke sana, dengan bearer dari sesi.
+pub fn tenancy_router_with(app: TenancyApp, extra: Router) -> Router {
+    let api = Router::new()
         .route("/v1/tenancy/bootstrap", post(bootstrap))
         .route("/v1/tenancy/super-admins", post(add_super_admin))
         .route("/v1/tenancy/orgs", get(list_orgs).post(create_org))
@@ -122,7 +129,11 @@ pub fn tenancy_router(app: TenancyApp) -> Router {
                 crate::bff::csrf_guard,
             )),
         )
-        .with_state(app)
+        .with_state(app.clone());
+    // Proxy `/bff/api/*` memanggil router API ini di proses yang sama, dengan bearer dari sesi.
+    let proxy = crate::bff::proxy_routes(app, api.clone().merge(extra));
+    // Batas body dari main berlaku untuk seluruh router tenancy, termasuk jalur proxy.
+    api.merge(proxy)
         .layer(DefaultBodyLimit::max(super::MAX_BODY_BYTES as usize))
         .layer(middleware::from_fn(super::body_limit_middleware))
 }

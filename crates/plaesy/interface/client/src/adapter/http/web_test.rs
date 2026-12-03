@@ -1,11 +1,12 @@
 use super::web::{
-    decode_member_list, decode_or_fallback, decode_org_list, decode_validation_report,
-    ensure_success_status, tenancy_add_org_member_request, tenancy_assign_project_role_request,
-    tenancy_assign_workspace_role_request, tenancy_bootstrap_request, tenancy_create_org_request,
-    tenancy_create_project_request, tenancy_create_workspace_request, tenancy_define_role_request,
-    tenancy_list_org_members_path, tenancy_list_org_workspaces_path, tenancy_list_orgs_path,
-    tenancy_list_workspace_projects_path, validation_request_url, FetchError, OrgMember,
-    OrgSummary, ValidationOutcome, ValidationReport, ValidationSource,
+    configured_api_base_url, decode_member_list, decode_or_fallback, decode_org_list,
+    decode_validation_report, ensure_success_status, tenancy_add_org_member_request,
+    tenancy_assign_project_role_request, tenancy_assign_workspace_role_request,
+    tenancy_bootstrap_request, tenancy_create_org_request, tenancy_create_project_request,
+    tenancy_create_workspace_request, tenancy_define_role_request, tenancy_list_org_members_path,
+    tenancy_list_org_workspaces_path, tenancy_list_orgs_path, tenancy_list_workspace_projects_path,
+    validation_request_url, FetchError, OrgMember, OrgSummary, ValidationOutcome, ValidationReport,
+    ValidationSource,
 };
 use serde_json::json;
 
@@ -154,9 +155,105 @@ fn tenancy_requests_use_real_authorized_mutation_routes() {
 
 #[test]
 fn validation_http_status_accepts_success_and_rejects_server_errors() {
-    assert_eq!(ensure_success_status(200), Ok(()));
-    assert_eq!(ensure_success_status(299), Ok(()));
-    assert_eq!(ensure_success_status(503), Err(FetchError::HttpStatus(503)));
+    assert_eq!(ensure_success_status(200, "{}"), Ok(()));
+    assert_eq!(ensure_success_status(299, "{}"), Ok(()));
+    assert_eq!(
+        ensure_success_status(503, ""),
+        Err(FetchError::HttpStatus {
+            status: 503,
+            reason: None,
+        })
+    );
+}
+
+#[test]
+fn gap_ux_admin_004_server_reason_is_kept_in_the_error() {
+    let error = ensure_success_status(400, r#"{"error":"tugas pemblokir ditutup"}"#).unwrap_err();
+    assert_eq!(
+        error,
+        FetchError::HttpStatus {
+            status: 400,
+            reason: Some("tugas pemblokir ditutup".to_owned()),
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "HTTP status: 400: tugas pemblokir ditutup"
+    );
+}
+
+#[test]
+fn configured_api_base_url_is_optional_and_http_only() {
+    assert_eq!(configured_api_base_url(None), None);
+    assert_eq!(configured_api_base_url(Some("  ")), None);
+    assert_eq!(
+        configured_api_base_url(Some(" https://api.example.test/// ")),
+        Some("https://api.example.test".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("http://localhost:8080")),
+        Some("http://localhost:8080".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("http://[::1]:8080/")),
+        Some("http://[::1]:8080".into())
+    );
+    assert_eq!(configured_api_base_url(Some("https://bad host")), None);
+    assert_eq!(configured_api_base_url(Some("https://bad..host")), None);
+    assert_eq!(configured_api_base_url(Some("https://-bad.example")), None);
+    assert_eq!(configured_api_base_url(Some("https://bad-.example")), None);
+    assert_eq!(
+        configured_api_base_url(Some("https://bad_host.example")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:bad")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:65536")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test#frag")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:65536")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:0")),
+        Some("https://api.example.test:0".into())
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test/ extra")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("ftp://api.example.test")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test/path")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test?q=x")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://user@api.example.test")),
+        None
+    );
+    assert_eq!(
+        configured_api_base_url(Some("https://api.example.test:bad")),
+        None
+    );
+    assert_eq!(
+        validation_request_url("https://api.example.test///", json!({"ok": true})).0,
+        "https://api.example.test/v1/validate"
+    );
 }
 
 #[test]
@@ -165,7 +262,7 @@ fn validation_http_error_status_selects_local_fallback() {
         valid: false,
         errors: vec!["local fallback".to_owned()],
     };
-    let outcome = decode_or_fallback(ensure_success_status(503).map(|()| json!({})), || {
+    let outcome = decode_or_fallback(ensure_success_status(503, "").map(|()| json!({})), || {
         fallback_report.clone()
     });
 
@@ -270,4 +367,21 @@ fn validation_rejects_malformed_error_entries() {
         decode_validation_report(&json!({"valid": false, "errors": [7]})),
         Err(FetchError::InvalidJson(_))
     ));
+}
+
+#[test]
+fn bff_session_body_gives_user_and_csrf_and_rejects_missing_fields() {
+    let ok = super::web::decode_session(&json!({"user": "alice", "csrf": "tok"})).unwrap();
+    assert_eq!(ok.user, "alice");
+    assert_eq!(ok.csrf, "tok");
+    assert!(matches!(
+        super::web::decode_session(&json!({"user": "alice"})),
+        Err(FetchError::InvalidJson(_))
+    ));
+}
+
+#[test]
+fn bff_uses_the_csrf_header_name_from_the_server_contract() {
+    assert_eq!(super::web::CSRF_HEADER, "x-plaesy-csrf");
+    assert_eq!(super::web::BFF_API_PREFIX, "/bff/api");
 }

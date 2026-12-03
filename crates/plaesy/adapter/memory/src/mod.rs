@@ -154,6 +154,7 @@ pub mod storage;
 /// Structured project / decision / context graph built from notes that declare `type`.
 pub mod graph;
 
+pub mod pending;
 /// Search subsystem for query execution and ranking.
 ///
 /// Combines vector search, keyword search, and ranking algorithms.

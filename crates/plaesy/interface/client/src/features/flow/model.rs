@@ -1,5 +1,7 @@
 //! Model view flow untuk editor: modul, edge dari ekspresi input, dan validasi lokal sederhana.
 
+use super::layout::{layout, LayoutError};
+
 /// Satu modul di kanvas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleView {
@@ -23,7 +25,12 @@ pub struct Edge {
 pub enum LocalIssue {
     EmptyId,
     DuplicateId(String),
-    UnknownSource { module: String, source: String },
+    UnknownSource {
+        module: String,
+        source: String,
+    },
+    /// Modul yang tidak bisa diurutkan topologis: ada siklus, atau modul bergantung padanya.
+    Cycle(Vec<String>),
 }
 
 /// Edge dari ekspresi input yang berbentuk `mID.path`. `flow.input.x` tidak membuat edge.
@@ -67,6 +74,15 @@ pub fn validate(modules: &[ModuleView]) -> Vec<LocalIssue> {
                 }
             }
         }
+    }
+    // Tata letak menolak siklus. Galat lain (sumber tak dikenal, id ganda) sudah dilaporkan di atas.
+    let layout_ids: Vec<String> = modules.iter().map(|m| m.id.clone()).collect();
+    let layout_edges: Vec<(String, String)> = edges(modules)
+        .into_iter()
+        .map(|edge| (edge.from, edge.to))
+        .collect();
+    if let Err(LayoutError::Cycle(cycle)) = layout(&layout_ids, &layout_edges) {
+        issues.push(LocalIssue::Cycle(cycle));
     }
     issues
 }
@@ -209,6 +225,23 @@ mod tests {
             module: "m1".into(),
             source: "m9".into()
         }));
+    }
+
+    #[test]
+    fn gap_ux_ui_005_siklus_dilaporkan_validasi() {
+        let modules = vec![
+            module("m1", &[]),
+            module("m2", &[("x", "m3.out")]),
+            module("m3", &[("x", "m2.out")]),
+        ];
+        let issues = validate(&modules);
+        assert!(
+            issues.iter().any(|issue| matches!(
+                issue,
+                LocalIssue::Cycle(ids) if ids.contains(&"m2".to_owned()) && ids.contains(&"m3".to_owned())
+            )),
+            "siklus m2 <-> m3 harus dilaporkan: {issues:?}"
+        );
     }
 
     #[test]

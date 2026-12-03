@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 fn example(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../docs/adr/examples/api-ir-1")
+        .join("tests/fixtures/api-ir-1")
         .join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
