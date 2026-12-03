@@ -45,7 +45,11 @@ pub struct StepResult {
 }
 
 /// One iteration. The driver decides Stop or Completion from thresholds, not from the step's claim.
-pub type Step = Box<dyn FnMut(u32, Option<Duration>) -> Result<StepResult, String>>;
+///
+/// The third argument is the learnings context of this run, or an empty string when there is none.
+/// Only the delegate steps (`command` and `openai`) put it into their prompt; a shell
+/// `step_command` runs the same command each time and ignores it.
+pub type Step = Box<dyn FnMut(u32, Option<Duration>, &str) -> Result<StepResult, String>>;
 
 /// Name a step's provider carries in its errors.
 const STEP_PROVIDER: &str = "loop-step";
@@ -113,7 +117,7 @@ pub fn new_step(
     let jobs_dir = jobs_dir.to_path_buf();
 
     Ok(Box::new(
-        move |iteration: u32, run_remaining: Option<Duration>| {
+        move |iteration: u32, run_remaining: Option<Duration>, learnings: &str| {
             let timeout = match (timeout, run_remaining) {
                 (configured, Some(remaining)) => {
                     let bounded = if configured.is_zero() {
@@ -130,7 +134,7 @@ pub fn new_step(
                 (configured, None) => configured,
             };
             let req = Request {
-                prompt: step_prompt(iteration, &work_dir),
+                prompt: step_prompt(iteration, &work_dir, learnings),
                 dir: work_dir.display().to_string(),
                 timeout,
                 ..Request::default()
@@ -153,11 +157,16 @@ pub fn new_step(
     ))
 }
 
-fn step_prompt(iteration: u32, work_dir: &Path) -> String {
-    format!(
+fn step_prompt(iteration: u32, work_dir: &Path, learnings: &str) -> String {
+    let mut prompt = format!(
         "Loop iteration {iteration} for the project at {}. Perform one step of the autonomous loop and report what you changed and whether the step passed.",
         work_dir.display()
-    )
+    );
+    if !learnings.is_empty() {
+        prompt.push_str("\n\n");
+        prompt.push_str(learnings);
+    }
+    prompt
 }
 
 /// Runs `step_command` as a background job and reports whether it exited 0.
@@ -167,39 +176,41 @@ fn step_command_job(
     jobs_dir: PathBuf,
     timeout_seconds: u64,
 ) -> Step {
-    Box::new(move |iteration: u32, run_remaining: Option<Duration>| {
-        if step_command.trim().is_empty() {
-            return Err("no step_command in .plaesy/loop.json".into());
-        }
-        let name = format!("step-{iteration}");
-        let argv = vec!["bash".to_owned(), "-c".to_owned(), step_command.clone()];
-        let job =
-            jobs::start(Some(&work_dir), &jobs_dir, &name, &argv).map_err(|e| e.to_string())?;
-        let configured = (timeout_seconds > 0).then(|| Duration::from_secs(timeout_seconds));
-        let timeout = match (configured, run_remaining) {
-            (Some(configured), Some(remaining)) => Some(configured.min(remaining)),
-            (None, Some(remaining)) => Some(remaining),
-            (configured, None) => configured,
-        };
-        if job
-            .wait_timeout(timeout)
-            .map_err(|e| format!("waiting for step job: {e}"))?
-            == jobs::WaitOutcome::TimedOut
-        {
-            return Err(format!(
-                "step command timed out after {:?}",
-                timeout.unwrap_or_default()
-            ));
-        }
-        let result = jobs::read_result(&jobs_dir, &name).map_err(|e| e.to_string())?;
-        if !result.finished {
-            return Err("step job did not write its exit file".into());
-        }
-        Ok(StepResult {
-            clean: result.exit_code == 0,
-            ..StepResult::default()
-        })
-    })
+    Box::new(
+        move |iteration: u32, run_remaining: Option<Duration>, _learnings: &str| {
+            if step_command.trim().is_empty() {
+                return Err("no step_command in .plaesy/loop.json".into());
+            }
+            let name = format!("step-{iteration}");
+            let argv = vec!["bash".to_owned(), "-c".to_owned(), step_command.clone()];
+            let job =
+                jobs::start(Some(&work_dir), &jobs_dir, &name, &argv).map_err(|e| e.to_string())?;
+            let configured = (timeout_seconds > 0).then(|| Duration::from_secs(timeout_seconds));
+            let timeout = match (configured, run_remaining) {
+                (Some(configured), Some(remaining)) => Some(configured.min(remaining)),
+                (None, Some(remaining)) => Some(remaining),
+                (configured, None) => configured,
+            };
+            if job
+                .wait_timeout(timeout)
+                .map_err(|e| format!("waiting for step job: {e}"))?
+                == jobs::WaitOutcome::TimedOut
+            {
+                return Err(format!(
+                    "step command timed out after {:?}",
+                    timeout.unwrap_or_default()
+                ));
+            }
+            let result = jobs::read_result(&jobs_dir, &name).map_err(|e| e.to_string())?;
+            if !result.finished {
+                return Err("step job did not write its exit file".into());
+            }
+            Ok(StepResult {
+                clean: result.exit_code == 0,
+                ..StepResult::default()
+            })
+        },
+    )
 }
 
 /// Arc-wrapped environment lookup that reads the process environment.
