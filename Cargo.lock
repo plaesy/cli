@@ -6774,6 +6774,7 @@ dependencies = [
 name = "plaesy-adapter-sqlite"
 version = "0.0.1"
 dependencies = [
+ "plaesy-domain-identity",
  "plaesy-service",
  "rusqlite",
  "serde_json",
@@ -6993,6 +6994,7 @@ dependencies = [
  "clap",
  "dialoguer",
  "dirs 5.0.1",
+ "getrandom 0.3.4",
  "libc",
  "notify",
  "plaesy-adapter-codegen-go",
