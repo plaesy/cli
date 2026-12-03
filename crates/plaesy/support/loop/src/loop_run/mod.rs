@@ -9,6 +9,7 @@ pub mod completion;
 pub mod config;
 pub mod driver;
 pub mod jobs;
+pub mod learnings;
 pub mod measure;
 pub mod queue;
 pub mod receipt;

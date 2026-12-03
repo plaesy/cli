@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy loop` learns across runs. A run that started a step appends an observed record (outcome, reason, failure messages, clean step count, topics) to `.plaesy/memory/loop-learnings.md`, and the next run gives the records that share a topic to each `command` or `openai` step as prompt context (at most 5 records, 4,000 bytes). Records come only from the run's own results. See `docs/commands/loop.md`.
+
 - The web chat screen works in a browser after sign-in. It connects to `GET /bff/ws` with the session cookie, and the server adds the bearer, so the browser never holds a token. The Task tab loads `GET /bff/api/v1/tasks` through the same proxy, which allows only that `GET`. Without sign-in on the server, the screen keeps the direct `/v1/ws` and `/v1/tasks` path, and without a session it shows a sign-in link.
 
 - `plaesy workflow run --spec <json>` runs an investigate, build, and compare workflow. Each stage is a bounded process that needs an approval (`exec:<program>`) and `PLAESY_EXTERNAL_EFFECTS=1`. Stage progress is logged, so a restart does not repeat a finished stage, and a non-idempotent stage interrupted by a restart is not run again. The verdict is `pass`, `fail`, or `unknown`; missing evidence is never `pass` (`docs/commands/workflow.md`).
