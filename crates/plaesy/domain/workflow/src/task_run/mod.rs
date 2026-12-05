@@ -5,18 +5,46 @@
 
 use crate::runstore::{RunLogError, RunSink};
 
+pub mod persistence;
 pub mod status;
+
+/// A lifecycle outcome that is persisted independently from the attempt state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifecycleOutcome {
+    /// The owning session closed, regardless of whether execution finished.
+    SessionClosed,
+    /// Execution completed with acceptance evidence.
+    ExecutionCompleted { evidence: String },
+    /// Work was handed off for settlement after the execution boundary.
+    DeferredSettlementPending { work_id: String },
+    /// Deferred work settled with a durable result.
+    DeferredSettlementCompleted { work_id: String, result: String },
+    /// An external request may have taken effect, but its reply was lost.
+    AmbiguousExternalOutcome {
+        operation: String,
+        request_id: String,
+    },
+}
 
 /// Lifecycle state of one attempt of a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunState {
     Queued,
     Running,
-    Succeeded { evidence: String },
-    Failed { reason: String },
+    Succeeded {
+        evidence: String,
+    },
+    Failed {
+        reason: String,
+    },
     TimedOut,
     Cancelled,
     Interrupted,
+    /// The executor cannot safely determine whether an external side effect happened.
+    AmbiguousExternalOutcome {
+        operation: String,
+        request_id: String,
+    },
 }
 
 impl RunState {
@@ -25,7 +53,11 @@ impl RunState {
     pub fn is_terminal(&self) -> bool {
         matches!(
             self,
-            Self::Succeeded { .. } | Self::Failed { .. } | Self::TimedOut | Self::Cancelled
+            RunState::Succeeded { .. }
+                | RunState::Failed { .. }
+                | RunState::TimedOut
+                | RunState::Cancelled
+                | RunState::AmbiguousExternalOutcome { .. }
         )
     }
 }
@@ -56,6 +88,22 @@ pub enum Event {
     At {
         unix: u64,
     },
+    /// Persists the close of the owning session separately from execution completion.
+    SessionClose,
+    /// Persists completion at the execution boundary with acceptance evidence.
+    ExecutionComplete {
+        evidence: String,
+    },
+    /// Persists work that must be settled after execution has completed.
+    DeferredSettlement {
+        work_id: String,
+        result: Option<String>,
+    },
+    /// Persists an external outcome that requires reconciliation before retrying.
+    AmbiguousExternalOutcome {
+        operation: String,
+        request_id: String,
+    },
 }
 
 impl Event {
@@ -70,6 +118,16 @@ impl Event {
             Self::Requeue => "requeue".to_owned(),
             Self::Owner { principal } => format!("owner:{principal}"),
             Self::At { unix } => format!("at:{unix}"),
+            Self::SessionClose => "session_close".to_owned(),
+            Self::ExecutionComplete { evidence } => format!("execution_complete:{evidence}"),
+            Self::DeferredSettlement { work_id, result } => format!(
+                "deferred_settlement:{work_id}:{}",
+                result.as_deref().unwrap_or("pending")
+            ),
+            Self::AmbiguousExternalOutcome {
+                operation,
+                request_id,
+            } => format!("ambiguous_external:{operation}:{request_id}"),
         }
     }
 
@@ -80,6 +138,7 @@ impl Event {
             "cancel" => Self::Cancel,
             "restart" => Self::Restart,
             "requeue" => Self::Requeue,
+            "session_close" => Self::SessionClose,
             other => {
                 if let Some(principal) = other.strip_prefix("owner:") {
                     Self::Owner {
@@ -92,6 +151,22 @@ impl Event {
                 } else if let Some(evidence) = other.strip_prefix("complete:") {
                     Self::Complete {
                         evidence: evidence.to_owned(),
+                    }
+                } else if let Some(evidence) = other.strip_prefix("execution_complete:") {
+                    Self::ExecutionComplete {
+                        evidence: evidence.to_owned(),
+                    }
+                } else if let Some(value) = other.strip_prefix("deferred_settlement:") {
+                    let (work_id, result) = value.split_once(':')?;
+                    Self::DeferredSettlement {
+                        work_id: work_id.to_owned(),
+                        result: (result != "pending").then(|| result.to_owned()),
+                    }
+                } else if let Some(value) = other.strip_prefix("ambiguous_external:") {
+                    let (operation, request_id) = value.split_once(':')?;
+                    Self::AmbiguousExternalOutcome {
+                        operation: operation.to_owned(),
+                        request_id: request_id.to_owned(),
                     }
                 } else {
                     Self::Fail {
@@ -178,6 +253,52 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
         (RunState::Running, Event::Timeout) => Ok(RunState::TimedOut),
         (RunState::Queued | RunState::Running, Event::Cancel) => Ok(RunState::Cancelled),
         (RunState::Running, Event::Restart) => Ok(RunState::Interrupted),
+        (RunState::Running, Event::ExecutionComplete { evidence }) => {
+            if evidence.trim().is_empty() {
+                Err(TransitionError::EmptyEvidence)
+            } else {
+                Ok(RunState::Succeeded {
+                    evidence: evidence.clone(),
+                })
+            }
+        }
+        (
+            RunState::Running,
+            Event::AmbiguousExternalOutcome {
+                operation,
+                request_id,
+            },
+        ) => {
+            if operation.trim().is_empty() || request_id.trim().is_empty() {
+                Err(TransitionError::Invalid {
+                    state: format!("{state:?}"),
+                    event: event.encode(),
+                })
+            } else {
+                Ok(RunState::AmbiguousExternalOutcome {
+                    operation: operation.clone(),
+                    request_id: request_id.clone(),
+                })
+            }
+        }
+        (
+            RunState::Queued
+            | RunState::Running
+            | RunState::Interrupted
+            | RunState::Succeeded { .. }
+            | RunState::Failed { .. }
+            | RunState::TimedOut
+            | RunState::Cancelled
+            | RunState::AmbiguousExternalOutcome { .. },
+            Event::SessionClose,
+        )
+        | (RunState::Succeeded { .. }, Event::DeferredSettlement { .. })
+        | (RunState::Running, Event::DeferredSettlement { .. })
+        | (RunState::AmbiguousExternalOutcome { .. }, Event::DeferredSettlement { .. })
+        | (RunState::Succeeded { .. }, Event::ExecutionComplete { .. })
+        | (RunState::AmbiguousExternalOutcome { .. }, Event::AmbiguousExternalOutcome { .. }) => {
+            Ok(state.clone())
+        }
         (_, Event::Owner { .. } | Event::At { .. }) => Ok(state.clone()),
         (RunState::Interrupted, Event::Requeue) => Ok(RunState::Queued),
         (RunState::Interrupted, Event::Fail { reason }) => {
@@ -208,6 +329,8 @@ pub struct Run {
     pub created_at: Option<u64>,
     /// Unix seconds of the latest timestamp record. `None` as for `created_at`.
     pub updated_at: Option<u64>,
+    /// Distinct persisted lifecycle outcomes observed for this run.
+    pub outcomes: Vec<LifecycleOutcome>,
 }
 
 impl Run {
@@ -223,6 +346,7 @@ impl Run {
             owner: String::new(),
             created_at: None,
             updated_at: None,
+            outcomes: Vec::new(),
         }
     }
 
@@ -240,6 +364,30 @@ impl Run {
                 self.created_at.get_or_insert(*unix);
                 self.updated_at = Some(*unix);
             }
+            Event::SessionClose => self.outcomes.push(LifecycleOutcome::SessionClosed),
+            Event::ExecutionComplete { evidence } => {
+                self.outcomes.push(LifecycleOutcome::ExecutionCompleted {
+                    evidence: evidence.clone(),
+                })
+            }
+            Event::DeferredSettlement { work_id, result } => self.outcomes.push(match result {
+                Some(result) => LifecycleOutcome::DeferredSettlementCompleted {
+                    work_id: work_id.clone(),
+                    result: result.clone(),
+                },
+                None => LifecycleOutcome::DeferredSettlementPending {
+                    work_id: work_id.clone(),
+                },
+            }),
+            Event::AmbiguousExternalOutcome {
+                operation,
+                request_id,
+            } => self
+                .outcomes
+                .push(LifecycleOutcome::AmbiguousExternalOutcome {
+                    operation: operation.clone(),
+                    request_id: request_id.clone(),
+                }),
             _ => {}
         }
         self.state = next;
@@ -258,7 +406,12 @@ impl Run {
     ) -> Result<(), TransitionError> {
         transition(&self.state, event)?;
         check_ids(&self.task_id, &self.run_id)?;
-        log.append(&self.record(event))?;
+        let encoded = event.encode();
+        if encoded.contains(['|', '\n']) {
+            return Err(TransitionError::Log(RunLogError::InvalidPayload));
+        }
+        let record = self.record(event);
+        log.append(&record)?;
         self.apply(event)
     }
 
