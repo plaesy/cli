@@ -187,6 +187,12 @@ pub enum TransitionError {
     EmptyEvidence,
     /// A failure must carry a reason.
     EmptyReason,
+    /// Acceptance evidence must be a content-addressed SHA-256 reference.
+    InvalidEvidence,
+    /// Deferred work must have a non-empty identifier.
+    EmptyWorkId,
+    /// Deferred settlement must have a non-empty result.
+    EmptySettlementResult,
     /// The run log could not be written or read.
     Log(RunLogError),
     /// The owner is empty, or contains `|` or a newline.
@@ -203,6 +209,13 @@ impl std::fmt::Display for TransitionError {
             }
             Self::EmptyEvidence => write!(f, "a success must carry evidence"),
             Self::EmptyReason => write!(f, "a failure must carry a reason"),
+            Self::InvalidEvidence => {
+                write!(f, "acceptance evidence must be sha256:<64 hex chars>")
+            }
+            Self::EmptyWorkId => write!(f, "deferred work id must be non-empty"),
+            Self::EmptySettlementResult => {
+                write!(f, "deferred settlement result must be non-empty")
+            }
             Self::Log(error) => write!(f, "{error}"),
             Self::InvalidOwner => {
                 write!(f, "owner must be non-empty and contain no `|` or newline")
@@ -254,8 +267,8 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
         (RunState::Queued | RunState::Running, Event::Cancel) => Ok(RunState::Cancelled),
         (RunState::Running, Event::Restart) => Ok(RunState::Interrupted),
         (RunState::Running, Event::ExecutionComplete { evidence }) => {
-            if evidence.trim().is_empty() {
-                Err(TransitionError::EmptyEvidence)
+            if !valid_evidence(evidence) {
+                Err(TransitionError::InvalidEvidence)
             } else {
                 Ok(RunState::Succeeded {
                     evidence: evidence.clone(),
@@ -292,12 +305,26 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
             | RunState::AmbiguousExternalOutcome { .. },
             Event::SessionClose,
         )
-        | (RunState::Succeeded { .. }, Event::DeferredSettlement { .. })
-        | (RunState::Running, Event::DeferredSettlement { .. })
-        | (RunState::AmbiguousExternalOutcome { .. }, Event::DeferredSettlement { .. })
         | (RunState::Succeeded { .. }, Event::ExecutionComplete { .. })
         | (RunState::AmbiguousExternalOutcome { .. }, Event::AmbiguousExternalOutcome { .. }) => {
             Ok(state.clone())
+        }
+        (RunState::Succeeded { .. }, Event::DeferredSettlement { .. })
+        | (RunState::Running, Event::DeferredSettlement { .. })
+        | (RunState::AmbiguousExternalOutcome { .. }, Event::DeferredSettlement { .. }) => {
+            let Event::DeferredSettlement { work_id, result } = event else {
+                unreachable!("matched deferred settlement event")
+            };
+            if work_id.trim().is_empty() {
+                Err(TransitionError::EmptyWorkId)
+            } else if result
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
+                Err(TransitionError::EmptySettlementResult)
+            } else {
+                Ok(state.clone())
+            }
         }
         (_, Event::Owner { .. } | Event::At { .. }) => Ok(state.clone()),
         (RunState::Interrupted, Event::Requeue) => Ok(RunState::Queued),
@@ -364,21 +391,34 @@ impl Run {
                 self.created_at.get_or_insert(*unix);
                 self.updated_at = Some(*unix);
             }
-            Event::SessionClose => self.outcomes.push(LifecycleOutcome::SessionClosed),
+            Event::SessionClose => {
+                if !self
+                    .outcomes
+                    .iter()
+                    .any(|outcome| matches!(outcome, LifecycleOutcome::SessionClosed))
+                {
+                    self.outcomes.push(LifecycleOutcome::SessionClosed);
+                }
+            }
             Event::ExecutionComplete { evidence } => {
                 self.outcomes.push(LifecycleOutcome::ExecutionCompleted {
                     evidence: evidence.clone(),
                 })
             }
-            Event::DeferredSettlement { work_id, result } => self.outcomes.push(match result {
-                Some(result) => LifecycleOutcome::DeferredSettlementCompleted {
-                    work_id: work_id.clone(),
-                    result: result.clone(),
-                },
-                None => LifecycleOutcome::DeferredSettlementPending {
-                    work_id: work_id.clone(),
-                },
-            }),
+            Event::DeferredSettlement { work_id, result } => {
+                let outcome = match result {
+                    Some(result) => LifecycleOutcome::DeferredSettlementCompleted {
+                        work_id: work_id.clone(),
+                        result: result.clone(),
+                    },
+                    None => LifecycleOutcome::DeferredSettlementPending {
+                        work_id: work_id.clone(),
+                    },
+                };
+                if !self.outcomes.contains(&outcome) {
+                    self.outcomes.push(outcome);
+                }
+            }
             Event::AmbiguousExternalOutcome {
                 operation,
                 request_id,
@@ -437,6 +477,13 @@ fn check_ids(task_id: &str, run_id: &str) -> Result<(), RunLogError> {
         return Err(RunLogError::InvalidPayload);
     }
     Ok(())
+}
+
+fn valid_evidence(evidence: &str) -> bool {
+    let Some(hash) = evidence.strip_prefix("sha256:") else {
+        return false;
+    };
+    hash.len() == 64 && hash.chars().all(|character| character.is_ascii_hexdigit())
 }
 
 /// Rebuilds a run from the log after a restart.
