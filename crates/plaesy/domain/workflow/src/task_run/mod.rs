@@ -333,10 +333,8 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
                 Err(TransitionError::EmptyWorkId)
             } else if result
                 .as_deref()
-                .is_some_and(|value| value.trim().is_empty())
+                .is_some_and(|value| value.trim().is_empty() || value == "pending")
             {
-                Err(TransitionError::EmptySettlementResult)
-            } else if result.as_deref() == Some("pending") {
                 Err(TransitionError::EmptySettlementResult)
             } else {
                 Ok(state.clone())
