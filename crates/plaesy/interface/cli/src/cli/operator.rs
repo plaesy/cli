@@ -238,6 +238,7 @@ fn state_name(state: &RunState) -> &'static str {
         RunState::TimedOut => "timed_out",
         RunState::Cancelled => "cancelled",
         RunState::Interrupted => "interrupted",
+        RunState::AmbiguousExternalOutcome { .. } => "ambiguous_external",
     }
 }
 
