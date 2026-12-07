@@ -175,6 +175,7 @@ fn run_json(run: &Run) -> Value {
         RunState::TimedOut => ("timed_out", None),
         RunState::Cancelled => ("cancelled", None),
         RunState::Interrupted => ("interrupted", None),
+        RunState::AmbiguousExternalOutcome { .. } => ("ambiguous_external", None),
     };
     json!({
         "task_id": run.task_id,

@@ -15,6 +15,10 @@ pub fn status_line(run: &Run) -> String {
         RunState::TimedOut => "timed_out".to_owned(),
         RunState::Cancelled => "cancelled".to_owned(),
         RunState::Interrupted => "interrupted".to_owned(),
+        RunState::AmbiguousExternalOutcome {
+            operation,
+            request_id,
+        } => format!("ambiguous_external operation={operation} request_id={request_id}"),
     };
     format!(
         "task={} run={} attempt={}/{} state={}",
