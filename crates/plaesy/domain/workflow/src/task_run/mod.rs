@@ -282,7 +282,10 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
                 request_id,
             },
         ) => {
-            if operation.trim().is_empty() || request_id.trim().is_empty() {
+            if operation.trim().is_empty()
+                || operation.contains(':')
+                || request_id.trim().is_empty()
+            {
                 Err(TransitionError::Invalid {
                     state: format!("{state:?}"),
                     event: event.encode(),
@@ -315,12 +318,14 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
             let Event::DeferredSettlement { work_id, result } = event else {
                 unreachable!("matched deferred settlement event")
             };
-            if work_id.trim().is_empty() {
+            if work_id.trim().is_empty() || work_id.contains(':') {
                 Err(TransitionError::EmptyWorkId)
             } else if result
                 .as_deref()
                 .is_some_and(|value| value.trim().is_empty())
             {
+                Err(TransitionError::EmptySettlementResult)
+            } else if result.as_deref() == Some("pending") {
                 Err(TransitionError::EmptySettlementResult)
             } else {
                 Ok(state.clone())

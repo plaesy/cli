@@ -148,3 +148,25 @@ fn duplicate_session_close_and_settlement_do_not_duplicate_outcomes() {
     worker.close_session(&mut run).unwrap();
     assert_eq!(run.outcomes.len(), 4);
 }
+
+#[test]
+fn encoded_lifecycle_fields_reject_delimiters_and_reserved_pending() {
+    let log = MemoryLog::default();
+    let worker = WorkerPersistenceFacade::new(&log);
+    let mut run = worker.submit("task-7", "run-7", 3, "worker-1").unwrap();
+    worker.apply(&mut run, &Event::Start).unwrap();
+
+    assert!(matches!(
+        worker.defer_work(&mut run, "notify:1"),
+        Err(PersistenceError::Transition(_))
+    ));
+    assert!(matches!(
+        worker.mark_ambiguous_external(&mut run, "write:1", "request-7"),
+        Err(PersistenceError::Transition(_))
+    ));
+    assert!(matches!(
+        worker.settle_deferred(&mut run, "notify-7", "pending"),
+        Err(PersistenceError::Transition(_))
+    ));
+    assert_eq!(log.recover().unwrap().records.len(), 2);
+}
