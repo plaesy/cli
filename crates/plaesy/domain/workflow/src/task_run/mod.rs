@@ -276,6 +276,18 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
             }
         }
         (
+            RunState::Succeeded {
+                evidence: existing_evidence,
+            },
+            Event::ExecutionComplete { evidence },
+        ) => {
+            if !valid_evidence(evidence) || evidence != existing_evidence {
+                Err(TransitionError::InvalidEvidence)
+            } else {
+                Ok(state.clone())
+            }
+        }
+        (
             RunState::Running,
             Event::AmbiguousExternalOutcome {
                 operation,
@@ -308,7 +320,6 @@ pub fn transition(state: &RunState, event: &Event) -> Result<RunState, Transitio
             | RunState::AmbiguousExternalOutcome { .. },
             Event::SessionClose,
         )
-        | (RunState::Succeeded { .. }, Event::ExecutionComplete { .. })
         | (RunState::AmbiguousExternalOutcome { .. }, Event::AmbiguousExternalOutcome { .. }) => {
             Ok(state.clone())
         }

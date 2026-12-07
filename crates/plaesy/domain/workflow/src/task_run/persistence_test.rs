@@ -111,6 +111,43 @@ fn execution_completion_requires_hash_linked_acceptance_evidence() {
 }
 
 #[test]
+fn idempotent_execution_completion_requires_matching_hash_linked_evidence() {
+    let log = MemoryLog::default();
+    let worker = WorkerPersistenceFacade::new(&log);
+    let mut run = worker.submit("task-8", "run-8", 3, "worker-1").unwrap();
+    worker.apply(&mut run, &Event::Start).unwrap();
+    worker.complete_execution(&mut run, EVIDENCE).unwrap();
+
+    assert_eq!(
+        worker.complete_execution(&mut run, "agent prose only"),
+        Err(PersistenceError::Transition(
+            TransitionError::InvalidEvidence
+        ))
+    );
+    let alternate_evidence =
+        "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    assert_eq!(
+        worker.complete_execution(&mut run, alternate_evidence),
+        Err(PersistenceError::Transition(
+            TransitionError::InvalidEvidence
+        ))
+    );
+    assert_eq!(
+        run.state,
+        RunState::Succeeded {
+            evidence: EVIDENCE.into()
+        }
+    );
+    assert_eq!(
+        run.outcomes,
+        vec![LifecycleOutcome::ExecutionCompleted {
+            evidence: EVIDENCE.into()
+        }]
+    );
+    assert_eq!(log.recover().unwrap().records.len(), 3);
+}
+
+#[test]
 fn restart_reconciles_interrupted_run_without_repeating_ambiguous_external_work() {
     let log = MemoryLog::default();
     let worker = WorkerPersistenceFacade::new(&log);
