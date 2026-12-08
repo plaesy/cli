@@ -72,20 +72,13 @@ fn write_line(out: &mut impl Write, text: &str) -> io::Result<()> {
     out.flush()
 }
 
-/// Makes relay text safe to print. Line feeds and tabs are kept. Every other control character
-/// (escape, carriage return, bell, and the C1 range such as U+009B) is written as a visible
-/// `\u{..}` escape, so a message cannot clear the screen, set colors, or overwrite the line.
+/// Makes relay text safe to print. Line feeds and tabs are kept; every other control character
+/// (escape, carriage return, bell, and the C1 range such as U+009B) is removed.
 #[must_use]
 pub fn terminal_safe(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c == '\n' || c == '\t' || !c.is_control() {
-            out.push(c);
-        } else {
-            out.push_str(&format!("\\u{{{:x}}}", c as u32));
-        }
-    }
-    out
+    text.chars()
+        .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+        .collect()
 }
 
 #[cfg(test)]
