@@ -196,6 +196,34 @@ async fn serve_answers_health_and_stops_on_shutdown() {
     server.await.expect("join").expect("serve returns cleanly");
 }
 
+#[tokio::test]
+async fn gap_bug_http_002() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    let source: KeySource = Arc::new(|| Ok(r#"{"keys":[]}"#.to_owned()));
+    let verifier = Arc::new(
+        Verifier::with_source(
+            "https://auth.example.test/realms/plaesy",
+            "plaesy-api",
+            source,
+        )
+        .expect("verifier"),
+    );
+    let origins = vec!["https://ui.example.test".to_owned()];
+    let response = raw_request(
+        build_app(store, None, &origins, Some(verifier)),
+        "OPTIONS /v1/ws HTTP/1.1\r\nHost: localhost\r\nOrigin: https://ui.example.test\r\nAccess-Control-Request-Method: GET\r\nAccess-Control-Request-Headers: authorization\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains("access-control-allow-origin: https://ui.example.test"),
+        "{response}"
+    );
+}
+
 /// Mengirim satu permintaan mentah ke `app` dan mengembalikan baris status serta header-nya.
 async fn raw_request(app: axum::Router, request: &str) -> String {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))

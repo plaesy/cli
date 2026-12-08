@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use std::sync::Mutex;
 
+use axum::http::{header, HeaderValue, Method};
 use plaesy_adapter_sqlite::SqliteStore;
 use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
@@ -30,6 +31,7 @@ use plaesy_interface_http::{router_with_cors, SharedStore};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::net::TcpListener;
+use tower_http::cors::CorsLayer;
 
 use super::CliResult;
 
@@ -295,7 +297,7 @@ fn build_app(
         }
         None => router_with_cors(store, cors_origins),
     };
-    match realtime {
+    let app = match realtime {
         Some((ws, api)) => {
             let mut app = app.merge(ws_router(ws.clone())).merge(api);
             if let Some(state) = tenancy {
@@ -311,7 +313,18 @@ fn build_app(
             );
             app
         }
-    }
+    };
+    app.layer(
+        CorsLayer::new()
+            .allow_origin(
+                cors_origins
+                    .iter()
+                    .filter_map(|origin| HeaderValue::from_str(origin).ok())
+                    .collect::<Vec<_>>(),
+            )
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+    )
 }
 
 /// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
