@@ -46,3 +46,32 @@ fn crlf_endings_are_preserved() {
     assert!(out.contains("\r\n"));
     assert!(!out.replace("\r\n", "").contains('\r'));
 }
+
+#[test]
+fn sync_updates_only_in_flight_section_and_is_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("context.md");
+    std::fs::write(
+        &path,
+        "# Context\n\nManual notes stay here.\n\n## In-Flight Tasks\n- stale\n\n## Decisions\nKeep this section.\n",
+    )
+    .unwrap();
+    let refs = [task(Status::Doing, "active-task")];
+
+    assert!(sync_in_flight(dir.path(), &refs).unwrap());
+    let updated = std::fs::read_to_string(&path).unwrap();
+    assert!(updated.contains("Manual notes stay here."));
+    assert!(updated.contains("- [auth] active-task (doing): T"));
+    assert!(updated.contains("## Decisions\nKeep this section."));
+    assert!(!sync_in_flight(dir.path(), &refs).unwrap());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), updated);
+}
+
+#[test]
+fn sync_does_not_create_missing_context_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("context.md");
+
+    assert!(sync_in_flight(dir.path(), &[]).is_err());
+    assert!(!path.exists());
+}
