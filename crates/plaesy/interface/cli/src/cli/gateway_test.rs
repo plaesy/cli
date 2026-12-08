@@ -57,6 +57,14 @@ fn ordinary_text_including_unicode_is_unchanged() {
     assert_eq!(terminal_safe(text), text);
 }
 
+#[test]
+fn identity_control_characters_are_visible_escapes() {
+    assert_eq!(
+        terminal_visible("chat-\rFAKE\u{1b}[2J"),
+        "chat-\\u{d}FAKE\\u{1b}[2J"
+    );
+}
+
 /// A writer whose pipe is closed, as after `plaesy gateway serve | head -1` exits.
 struct ClosedPipe;
 

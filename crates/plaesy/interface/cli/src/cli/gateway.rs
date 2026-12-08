@@ -81,6 +81,20 @@ pub fn terminal_safe(text: &str) -> String {
         .collect()
 }
 
+/// Makes an identity field safe to print without hiding control characters that distinguish names.
+#[must_use]
+pub fn terminal_visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "gateway_test.rs"]
 mod gateway_test;

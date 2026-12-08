@@ -82,7 +82,10 @@ fn gap_bug_gateway_001_control_characters_in_id_sender_and_body_are_escaped() {
             .any(|c| c.is_control() && c != '\n' && c != '\t'),
         "{out:?}"
     );
-    assert_eq!(out, "a2a-[2J from chat-FAKE (depth 1): ]52;c;aGVsbG8=");
+    assert_eq!(
+        out,
+        "a2a-\\u{1b}[2J from chat-\\u{d}FAKE (depth 1): ]52;c;aGVsbG8="
+    );
 }
 
 fn incoming_from_chat_a(id: &str) -> Incoming {
