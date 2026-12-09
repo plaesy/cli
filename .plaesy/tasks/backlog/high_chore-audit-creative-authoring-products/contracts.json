@@ -32,6 +32,15 @@
       "expected": "pass",
       "status": "pending",
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Creative authoring ledger passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown docs/platform/audits/creative-authoring-products.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
