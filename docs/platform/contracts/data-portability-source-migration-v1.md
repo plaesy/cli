@@ -295,6 +295,14 @@ The fixture acceptance is a contract test target, not evidence that the current
 CLI implements migration. Current implementation status is **UNKNOWN** until a
 source-specific adapter and executable harness pass these scenarios.
 
+The current Rust boundary exposes only a report-only synthetic analyzer at
+`plaesy_domain_workflow::migration::analyze_synthetic_fixture`. It parses the
+checked-in fixture and proves duplicate, identity, referential-integrity, and
+unsupported-field reporting without writing a target or mutating a source. It
+is contract evidence, not a source adapter, apply path, rollback implementation,
+or production enablement. Real source/version/workflow selection and owner
+approval remain required before extending this boundary.
+
 ## 10. Error categories and run receipt
 
 Minimum typed outcomes are:

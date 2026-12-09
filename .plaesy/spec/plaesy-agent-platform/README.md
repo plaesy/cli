@@ -14,5 +14,8 @@ lifecycle records live under `.plaesy/tasks/`.
 
 - `high_chore-audit-deckcraft-capability-ledger` — bounded capability ledger is recorded in `docs/platform/audits/deckcraft.md`; upstream runtime verification remains UNKNOWN.
 - `high_chore-audit-wordcraft-capability-ledger` — bounded capability ledger is recorded in `docs/platform/audits/wordcraft.md`; upstream runtime verification remains UNKNOWN.
+- `high_chore-decide-design-code-ir-schema-and-target-adr` — proposed R15 IR schema and lowering contract are recorded in `docs/platform/decisions.md`; owner approval, targets, and fidelity threshold remain UNKNOWN.
+- `high_chore-verify-install-backup-restore-and-rollback-lifecycle` — reproducible install and bounded restore checks are recorded in `docs/commands/install-lifecycle.md`; deployment backup/rollback acceptance remains UNKNOWN without target artifacts.
+- `high_chore-implement-source-specific-migration-and-reconciliation-for-selected-workflow` — the conditional portability fixture is exercised by the report-only `plaesy_domain_workflow::migration` analyzer; source/version/workflow selection, apply, rollback, and owner approval remain UNKNOWN.
 
 Deployment capacity remains `UNKNOWN` until a target profile is measured.
