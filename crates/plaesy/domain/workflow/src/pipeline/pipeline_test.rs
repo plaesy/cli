@@ -164,19 +164,35 @@ fn full_run_moves_steps_through_lifecycle_in_order() {
     assert_eq!(run.state("a").unwrap(), &RunState::Running);
     assert!(run.ready().is_empty());
 
-    run.apply("a", &complete("sha256:a")).unwrap();
+    run.apply(
+        "a",
+        &complete("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+    )
+    .unwrap();
     assert_eq!(run.ready(), vec!["b", "c"]);
 
     run.apply("b", &Event::Start).unwrap();
-    run.apply("b", &complete("sha256:b")).unwrap();
+    run.apply(
+        "b",
+        &complete("sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+    )
+    .unwrap();
     assert_eq!(run.ready(), vec!["c"]);
 
     run.apply("c", &Event::Start).unwrap();
-    run.apply("c", &complete("sha256:c")).unwrap();
+    run.apply(
+        "c",
+        &complete("sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"),
+    )
+    .unwrap();
     assert_eq!(run.ready(), vec!["d"]);
 
     run.apply("d", &Event::Start).unwrap();
-    run.apply("d", &complete("sha256:d")).unwrap();
+    run.apply(
+        "d",
+        &complete("sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"),
+    )
+    .unwrap();
     assert!(run.is_complete());
     assert!(run.ready().is_empty());
     assert!(run.blocked().is_empty());
@@ -210,10 +226,15 @@ fn lifecycle_refusal_is_passed_through_and_leaves_state_unchanged() {
     let pipeline = Pipeline::new(&[spec("a", &[])]).unwrap();
     let mut run = pipeline.start();
     assert_eq!(
-        run.apply("a", &complete("sha256:a")),
+        run.apply(
+            "a",
+            &complete("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        ),
         Err(PipelineError::Transition(TransitionError::Invalid {
             state: "Queued".into(),
-            event: "complete:sha256:a".into()
+            event:
+                "complete:sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    .into()
         }))
     );
     run.apply("a", &Event::Start).unwrap();

@@ -3,6 +3,8 @@
 //! An adapter reports one terminal [`Outcome`] per run. A success must carry
 //! non-empty evidence. [`check_conformance`] runs the rules every adapter must meet.
 
+pub use plaesy_domain_workflow::task_run::ReconciliationOutcome;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -42,6 +44,56 @@ impl CancelFlag {
     }
 }
 
+/// Stable identity of one provider-side operation.
+///
+/// The identity is supplied by the durable run boundary and must be reused for every
+/// reconciliation attempt. It is deliberately independent of an adapter's transient process
+/// or container identifier.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OperationIdentity {
+    /// Project scope of the operation.
+    pub project_id: String,
+    /// Stable run identifier across retries.
+    pub run_id: String,
+    /// Attempt that created the provider operation.
+    pub attempt: u32,
+    /// Request idempotency key for the protected operation.
+    pub idempotency_key: String,
+}
+
+impl OperationIdentity {
+    /// Creates a validated provider operation identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a field is empty or contains a log delimiter.
+    pub fn new(
+        project_id: impl Into<String>,
+        run_id: impl Into<String>,
+        attempt: u32,
+        idempotency_key: impl Into<String>,
+    ) -> Result<Self, &'static str> {
+        let identity = Self {
+            project_id: project_id.into(),
+            run_id: run_id.into(),
+            attempt,
+            idempotency_key: idempotency_key.into(),
+        };
+        if identity.attempt == 0
+            || [
+                &identity.project_id,
+                &identity.run_id,
+                &identity.idempotency_key,
+            ]
+            .iter()
+            .any(|value| value.is_empty() || value.contains(['|', '\n', '\r']))
+        {
+            return Err("invalid provider operation identity");
+        }
+        Ok(identity)
+    }
+}
+
 /// Contract every execution backend implements.
 pub trait ExecutionAdapter {
     /// Stable backend name, reported in run records.
@@ -49,6 +101,16 @@ pub trait ExecutionAdapter {
 
     /// Runs one task to a terminal outcome. Must observe `cancel` before reporting success.
     fn execute(&mut self, task_id: &str, cancel: &CancelFlag) -> Outcome;
+
+    /// Reconciles a provider operation after an ambiguous external outcome.
+    ///
+    /// The default is fail-closed: an adapter must not infer success without a durable provider
+    /// record. Repeated calls with the same identity are expected to return the same result.
+    fn reconcile(&mut self, _operation: &OperationIdentity) -> ReconciliationOutcome {
+        ReconciliationOutcome::Unresolved {
+            reason: format!("{}: provider operation record unavailable", self.name()),
+        }
+    }
 }
 
 /// Scripted behavior of [`FakeAdapter`].
@@ -68,13 +130,28 @@ pub enum Script {
 #[derive(Debug, Clone)]
 pub struct FakeAdapter {
     script: Script,
+    reconciliations: HashMap<OperationIdentity, ReconciliationOutcome>,
 }
 
 impl FakeAdapter {
     /// Creates a fake that follows `script`.
     #[must_use]
     pub fn new(script: Script) -> Self {
-        Self { script }
+        Self {
+            script,
+            reconciliations: HashMap::new(),
+        }
+    }
+
+    /// Adds a terminal provider record that reconciliation can prove.
+    #[must_use]
+    pub fn with_reconciliation(
+        mut self,
+        operation: OperationIdentity,
+        outcome: ReconciliationOutcome,
+    ) -> Self {
+        self.reconciliations.insert(operation, outcome);
+        self
     }
 }
 
@@ -100,6 +177,15 @@ impl ExecutionAdapter for FakeAdapter {
                 Outcome::Cancelled
             }
         }
+    }
+
+    fn reconcile(&mut self, operation: &OperationIdentity) -> ReconciliationOutcome {
+        self.reconciliations
+            .get(operation)
+            .cloned()
+            .unwrap_or(ReconciliationOutcome::Unresolved {
+                reason: "provider operation record unavailable".to_owned(),
+            })
     }
 }
 
