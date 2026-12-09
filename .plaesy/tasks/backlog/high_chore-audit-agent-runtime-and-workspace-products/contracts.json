@@ -32,6 +32,15 @@
       "expected": "pass",
       "status": "pending",
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Agent runtime recovery index passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown audits/cross-product/agent-runtime-workspace-recovery-index.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
