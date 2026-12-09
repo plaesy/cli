@@ -59,20 +59,20 @@
     },
     {
       "id": "ledger-present",
-      "check": "Capability ledger exists at docs/platform/audits/nimbalyst.md",
-      "run": "test -s docs/platform/audits/nimbalyst.md",
+      "check": "Capability ledger exists at audits/nimbalyst/README.md",
+      "run": "test -s audits/nimbalyst/README.md",
       "expected": "pass",
       "status": "passed",
       "histories": [
         {
           "at": "2026-11-19T17:20:09Z",
           "actual": "exit code 1",
-          "run": "test -s docs/platform/audits/nimbalyst.md"
+          "run": "test -s audits/nimbalyst/README.md"
         },
         {
           "at": "2026-11-19T17:29:54Z",
           "actual": "exit code 1",
-          "run": "test -s docs/platform/audits/nimbalyst.md"
+          "run": "test -s audits/nimbalyst/README.md"
         }
       ],
       "receipt": {
@@ -85,52 +85,61 @@
     {
       "id": "ledger-lint",
       "check": "Ledger passes the markdown linter (plaesy binary)",
-      "run": "export PATH=\"$HOME/.local/bin:$PATH\" && plaesy validate markdown docs/platform/audits/nimbalyst.md --no-baseline",
+      "run": "export PATH=\"$HOME/.local/bin:$PATH\" && target/debug/plaesy.exe validate markdown audits/nimbalyst/README.md --no-baseline",
       "expected": "pass",
       "status": "passed",
       "histories": [
         {
           "at": "2026-11-19T17:20:09Z",
           "actual": "exit code 127",
-          "run": "plaesy validate markdown docs/platform/audits/nimbalyst.md --no-baseline"
+          "run": "target/debug/plaesy.exe validate markdown audits/nimbalyst/README.md --no-baseline"
         },
         {
           "at": "2026-11-19T17:29:54Z",
           "actual": "exit code 127",
-          "run": "plaesy validate markdown docs/platform/audits/nimbalyst.md --no-baseline"
+          "run": "target/debug/plaesy.exe validate markdown audits/nimbalyst/README.md --no-baseline"
         }
       ],
       "receipt": {
         "output": ".plaesy/receipts/high_chore-audit-nimbalyst-capability-ledger/ledger-lint.out",
         "exit_code": 0,
-        "sha256": "6b970770cfc1d67b26e24a2403993f8e88f2326e96e197c243c38fb122ebb73b"
+        "sha256": "6f21df0f507d14b90ba628987ad82a16aab7324cfa28391be52722271fa65876"
       },
       "evidence": "test"
     },
     {
       "id": "ledger-rows",
       "check": "Ledger has at least five capability rows",
-      "run": "grep -cE '^\\| ' docs/platform/audits/nimbalyst.md || true",
+      "run": "grep -cE '^\\| ' audits/nimbalyst/README.md || true",
       "expected": ">= 5",
       "status": "passed",
       "histories": [
         {
           "at": "2026-11-19T17:20:09Z",
           "actual": "command printed nothing to compare with the expected",
-          "run": "grep -cE '^\\| ' docs/platform/audits/nimbalyst.md || true"
+          "run": "grep -cE '^\\| ' audits/nimbalyst/README.md || true"
         },
         {
           "at": "2026-11-19T17:29:54Z",
           "actual": "command printed nothing to compare with the expected",
-          "run": "grep -cE '^\\| ' docs/platform/audits/nimbalyst.md || true"
+          "run": "grep -cE '^\\| ' audits/nimbalyst/README.md || true"
         }
       ],
       "receipt": {
         "output": ".plaesy/receipts/high_chore-audit-nimbalyst-capability-ledger/ledger-rows.out",
         "exit_code": 0,
-        "sha256": "aa67a169b0bba217aa0aa88a65346920c84c42447c36ba5f7ea65f422c1fe5d8"
+        "sha256": "5378796307535df3ec8d8b15a2e2dc5641419c3d3060cfe32238c0fa973f7aa3"
       },
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Nimbalyst ledger passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown audits/nimbalyst/README.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
