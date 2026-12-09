@@ -1,0 +1,41 @@
+{
+  "id": "high_feature-draft-integrate-openproject-as-an-external-work-management-adapter",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "target/debug/plaesy.exe --plain tasks show high_feature-draft-integrate-openproject-as-an-external-work-management-adapter >/dev/null",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance section",
+      "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    },
+    {
+      "id": "owner-decision-recorded",
+      "check": "Draft contract is recorded",
+      "run": "grep -q '^## Proposed contract' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    },
+    {
+      "id": "required-risk-contracts-present",
+      "check": "Draft covers auth, scope, rate limits, idempotency, conflict/retry, and UNKNOWNs",
+      "run": "grep -q '^## Authentication and authorization' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Project and tenant scope' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Idempotency and retry contract' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Conflict and retry policy' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## UNKNOWNs requiring owner/provider confirmation' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "histories": [],
+      "evidence": "doc"
+    }
+  ]
+}
