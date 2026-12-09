@@ -60,6 +60,15 @@
         }
       ],
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Baseline artifact passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown docs/hardware-capacity-baseline-2026-12-10.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
