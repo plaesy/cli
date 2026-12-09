@@ -12,4 +12,7 @@ lifecycle records live under `.plaesy/tasks/`.
 - `high_chore-audit-nimbalyst-capability-ledger` — pinned capability ledger is recorded in `audits/nimbalyst/README.md`; source/runtime verification remains UNKNOWN.
 - `high_chore-audit-work-management-and-os-products` — bounded product audit is recorded in `audits/cross-product/work-management-and-os-products.md`; owner-approved release baselines remain UNKNOWN.
 
+- `high_chore-audit-deckcraft-capability-ledger` — bounded capability ledger is recorded in `docs/platform/audits/deckcraft.md`; upstream runtime verification remains UNKNOWN.
+- `high_chore-audit-wordcraft-capability-ledger` — bounded capability ledger is recorded in `docs/platform/audits/wordcraft.md`; upstream runtime verification remains UNKNOWN.
+
 Deployment capacity remains `UNKNOWN` until a target profile is measured.
