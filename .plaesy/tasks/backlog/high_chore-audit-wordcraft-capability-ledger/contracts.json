@@ -131,6 +131,15 @@
         "sha256": "06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7"
       },
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "WordCraft ledger passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown docs/platform/audits/wordcraft.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
