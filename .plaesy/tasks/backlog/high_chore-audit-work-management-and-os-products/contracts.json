@@ -32,6 +32,15 @@
       "expected": "pass",
       "status": "pending",
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Work-management and OS audit passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown audits/cross-product/work-management-and-os-products.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
