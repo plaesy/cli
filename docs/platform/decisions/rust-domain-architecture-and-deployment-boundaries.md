@@ -77,7 +77,7 @@ The following is the safe boundary supported by repository evidence. It is not a
 | First workflow and acceptance scope | `UNKNOWN` | Product owner | Contract freeze for the selected workflow |
 | Runtime strategy and supported targets | `UNKNOWN` | Product/engineering owner | Runtime adapter conformance and release packaging |
 | Local versus shared deployment | `UNKNOWN` | Product owner | Any shared service or network exposure |
-| UI/platform exception and supported UI surface | `APPROVED: UI and mobile are in scope; exact platforms/surfaces remain UNKNOWN` | Product owner | UI/mobile implementation or platform-specific adapter |
+| UI/platform exception and supported UI surface | `APPROVED: UI is in scope; mobile targets are Android and iOS; exact desktop surface/framework remains UNKNOWN` | Product owner | UI/mobile implementation or platform-specific adapter |
 | Tenant and identity boundary | `UNKNOWN` | Product/security owner | Multi-user, shared, or remote deployment |
 | Database and persistence profile | `UNKNOWN` outside ratified runstore boundary | Product/engineering owner | Production persistence or migration work |
 | Network exposure and ingress policy | `UNKNOWN` | Security/operations owner | Any non-loopback listener or remote relay |
