@@ -1,0 +1,48 @@
+{
+  "id": "low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:14Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria section",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart | grep -q '^## Acceptance criteria'",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:14Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart | grep -q '^## Acceptance criteria'"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "reproduce-gap",
+      "check": "Reproduction of UX-GATEWAY-002: test gap_ux_gateway_002 in plaesy-interface-cli fails before the fix and passes after it",
+      "run": "cargo test -p plaesy-interface-cli --locked gap_ux_gateway_002",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart/reproduce-gap.out",
+        "exit_code": 0,
+        "sha256": "9edfdb99aadc3770dfd30da3ece714b4d97505e47b6b0659b668f485dee887fa"
+      }
+    }
+  ]
+}

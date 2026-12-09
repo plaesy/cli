@@ -1,0 +1,9 @@
+{
+  "id": "medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails",
+  "type": "task",
+  "labels": [
+    "ux",
+    "sev-2",
+    "gap"
+  ]
+}
