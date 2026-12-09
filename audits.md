@@ -32,3 +32,5 @@ Counts below are raw feature rows in each inventory and raw rows marked `sebagia
 - [Kandidat produk "orcharstrator.inc"](audits/cross-product/orchestrator-candidates.md)
 - [Audit work management dan OS automation](audits/cross-product/work-management-and-os-products.md)
 - [Recovery index: agent runtime and workspace products](audits/cross-product/agent-runtime-workspace-recovery-index.md)
+- [11-incumbent coverage reconciliation](audits/cross-product/11-incumbent-coverage.md)
+- [Incumbent research comparison index: 11 requested products](audits/cross-product/incumbent-research-comparison-index.md)
