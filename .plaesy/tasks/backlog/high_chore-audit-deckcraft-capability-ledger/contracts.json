@@ -131,6 +131,15 @@
         "sha256": "917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469"
       },
       "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "DeckCraft ledger passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown docs/platform/audits/deckcraft.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
     }
   ]
 }
