@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use plaesy_adapter_tenancy_postgres::{TenancyStore, SCHEMA};
+use plaesy_adapter_tenancy_postgres::{MigrationState, TenancyStore, SCHEMA_VERSION};
 use plaesy_domain_identity::identity::ProjectId;
 use plaesy_domain_identity::tenancy::{
     AgentId, Denial, FeatureId, FeatureStatus, Level, OrgId, OrgRole, Tenancy, UserId, WorkspaceId,
@@ -27,6 +27,7 @@ const TABLES: &[&str] = &[
     "orgs",
     "super_admins",
     "users",
+    "schema_migrations",
 ];
 
 fn user(id: &str) -> UserId {
@@ -116,7 +117,29 @@ fn reset(url: &str) {
             .batch_execute(&format!("DROP TABLE IF EXISTS {table} CASCADE;"))
             .unwrap();
     }
-    client.batch_execute(SCHEMA).unwrap();
+}
+
+fn reset_migrations(url: &str, version: Option<i64>) {
+    reset(url);
+    if let Some(version) = version {
+        let mut client = Client::connect(url, NoTls).unwrap();
+        client
+            .batch_execute(
+                "CREATE TABLE schema_migrations (\
+                    version BIGINT PRIMARY KEY,\
+                    applied_at TIMESTAMPTZ NOT NULL,\
+                    checksum TEXT NOT NULL\
+                )",
+            )
+            .unwrap();
+        client
+            .execute(
+                "INSERT INTO schema_migrations (version, applied_at, checksum) \
+                 VALUES ($1, NOW(), 'legacy-test')",
+                &[&version],
+            )
+            .unwrap();
+    }
 }
 
 #[test]
@@ -159,4 +182,43 @@ fn postgres_round_trip_and_append_only_audit() {
     let last = reloaded.audit().last().unwrap();
     assert!(!last.allowed);
     assert_eq!(last.reason, Some(Denial::NoGrant));
+}
+
+#[test]
+fn postgres_migration_lifecycle_is_versioned_and_fails_closed() {
+    let Ok(url) = std::env::var("PLAESY_TEST_POSTGRES_URL") else {
+        eprintln!("dilewati: set PLAESY_TEST_POSTGRES_URL untuk menjalankan test PostgreSQL");
+        return;
+    };
+
+    reset_migrations(&url, None);
+    let mut store = TenancyStore::connect(&url).unwrap();
+    assert_eq!(store.schema_version().unwrap(), Some(SCHEMA_VERSION));
+    assert_eq!(
+        store.migration_status().unwrap().state,
+        MigrationState::Current
+    );
+
+    reset_migrations(&url, Some(0));
+    let mut upgraded = TenancyStore::connect(&url).unwrap();
+    assert_eq!(upgraded.schema_version().unwrap(), Some(SCHEMA_VERSION));
+
+    reset_migrations(&url, Some(SCHEMA_VERSION + 1));
+    let error = match TenancyStore::connect(&url) {
+        Ok(_) => panic!("unsupported schema was accepted"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("unsupported schema version"));
+
+    reset_migrations(&url, Some(0));
+    let mut client = Client::connect(&url, NoTls).unwrap();
+    client
+        .batch_execute("CREATE TABLE users (id TEXT PRIMARY KEY)")
+        .unwrap();
+    drop(client);
+    let error = match TenancyStore::connect(&url) {
+        Ok(_) => panic!("partially applied schema was accepted"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("partially applied"));
 }

@@ -17,6 +17,46 @@ use plaesy_domain_identity::tenancy::{
 use plaesy_service::port::tenancy::TenancyRepository;
 use postgres::{Client, NoTls, Transaction};
 
+/// The latest schema version understood by this adapter.
+pub const SCHEMA_VERSION: i64 = 1;
+const MIGRATION_CHECKSUM: &str = "tenancy-postgres-schema-v1";
+const MIGRATION_TABLE: &str = "schema_migrations";
+const EXPECTED_TABLES: &[&str] = &[
+    "users",
+    "super_admins",
+    "orgs",
+    "org_members",
+    "org_features",
+    "workspaces",
+    "workspace_roles",
+    "workspace_role_overrides",
+    "workspace_members",
+    "projects",
+    "project_members",
+    "agents",
+    "agent_grants",
+    "pending_transfers",
+    "audit_log",
+];
+
+/// Observable migration state. It contains no connection details or credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MigrationState {
+    Fresh,
+    UpgradeRequired,
+    Current,
+    Unsupported,
+    PartiallyApplied,
+}
+
+/// A non-secret snapshot of database migration compatibility.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MigrationStatus {
+    pub version: Option<i64>,
+    pub supported_version: i64,
+    pub state: MigrationState,
+}
+
 /// Skema tabel. Aman dijalankan berulang.
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS users (
@@ -137,6 +177,8 @@ pub enum StoreError {
     Db(postgres::Error),
     /// Data di database tidak sesuai bentuk yang dikenal.
     Corrupt(String),
+    /// Database schema is unsupported or only partially applied.
+    Migration(String),
 }
 
 impl fmt::Display for StoreError {
@@ -144,6 +186,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::Db(error) => write!(f, "postgres: {error}"),
             Self::Corrupt(detail) => write!(f, "data tenancy tidak valid: {detail}"),
+            Self::Migration(detail) => write!(f, "schema migration failed: {detail}"),
         }
     }
 }
@@ -168,19 +211,64 @@ impl TenancyStore {
     ///
     /// [`StoreError::Db`] bila koneksi gagal.
     pub fn connect(url: &str) -> Result<Self, StoreError> {
-        Ok(Self {
+        let mut store = Self {
             client: Client::connect(url, NoTls)?,
-        })
+        };
+        store.migrate()?;
+        Ok(store)
     }
 
-    /// Membuat tabel yang belum ada.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Db`] bila pembuatan tabel gagal.
+    /// Applies all supported migrations atomically and refuses incompatible schemas.
     pub fn migrate(&mut self) -> Result<(), StoreError> {
-        self.client.batch_execute(SCHEMA)?;
+        self.client.batch_execute(&format!(
+            "CREATE TABLE IF NOT EXISTS {MIGRATION_TABLE} (\
+                version BIGINT PRIMARY KEY,\
+                applied_at TIMESTAMPTZ NOT NULL,\
+                checksum TEXT NOT NULL\
+            )"
+        ))?;
+
+        let status = self.migration_status()?;
+        match status.state {
+            MigrationState::Unsupported => {
+                return Err(StoreError::Migration(format!(
+                    "unsupported schema version {:?}; supported version is {SCHEMA_VERSION}",
+                    status.version
+                )))
+            }
+            MigrationState::PartiallyApplied => {
+                return Err(StoreError::Migration("partially applied schema".to_owned()))
+            }
+            MigrationState::Current => return Ok(()),
+            MigrationState::Fresh | MigrationState::UpgradeRequired => {}
+        }
+
+        let from = status.version.unwrap_or(0);
+        if from > SCHEMA_VERSION {
+            return Err(StoreError::Migration(format!(
+                "unsupported schema version {from}; supported version is {SCHEMA_VERSION}"
+            )));
+        }
+        if from == 0 {
+            let mut tx = self.client.transaction()?;
+            tx.batch_execute(SCHEMA)?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at, checksum) VALUES ($1, NOW(), $2)",
+                &[&SCHEMA_VERSION, &MIGRATION_CHECKSUM],
+            )?;
+            tx.commit()?;
+        }
         Ok(())
+    }
+
+    /// Returns migration compatibility without exposing connection details or credentials.
+    pub fn migration_status(&mut self) -> Result<MigrationStatus, StoreError> {
+        migration_status(&mut self.client)
+    }
+
+    /// Returns the highest applied schema version, if migration metadata exists.
+    pub fn schema_version(&mut self) -> Result<Option<i64>, StoreError> {
+        Ok(self.migration_status()?.version)
     }
 
     /// Membaca seluruh state tenancy.
@@ -218,6 +306,86 @@ impl TenancyRepository for TenancyStore {
     fn save(&mut self, tenancy: &Tenancy) -> Result<(), Self::Error> {
         Self::save(self, tenancy)
     }
+}
+
+fn migration_status(client: &mut Client) -> Result<MigrationStatus, StoreError> {
+    let metadata_exists = client
+        .query_one(
+            "SELECT to_regclass($1::text) IS NOT NULL",
+            &[&MIGRATION_TABLE],
+        )?
+        .get::<_, bool>(0);
+    if !metadata_exists {
+        let present = expected_table_count(client)?;
+        let state = if present == 0 {
+            MigrationState::Fresh
+        } else if present == EXPECTED_TABLES.len() {
+            MigrationState::UpgradeRequired
+        } else {
+            MigrationState::PartiallyApplied
+        };
+        return Ok(MigrationStatus {
+            version: None,
+            supported_version: SCHEMA_VERSION,
+            state,
+        });
+    }
+
+    let rows = client.query(
+        "SELECT version, checksum FROM schema_migrations ORDER BY version",
+        &[],
+    )?;
+    let version = rows.last().map(|row| row.get::<_, i64>(0));
+    if rows.iter().any(|row| {
+        let version = row.get::<_, i64>(0);
+        !(0..=SCHEMA_VERSION).contains(&version)
+    }) {
+        return Ok(MigrationStatus {
+            version,
+            supported_version: SCHEMA_VERSION,
+            state: MigrationState::Unsupported,
+        });
+    }
+    if rows.iter().any(|row| {
+        row.get::<_, i64>(0) == SCHEMA_VERSION && row.get::<_, String>(1) != MIGRATION_CHECKSUM
+    }) {
+        return Ok(MigrationStatus {
+            version,
+            supported_version: SCHEMA_VERSION,
+            state: MigrationState::PartiallyApplied,
+        });
+    }
+
+    let present = expected_table_count(client)?;
+    let state = match version {
+        None if present == 0 => MigrationState::Fresh,
+        None if present == EXPECTED_TABLES.len() => MigrationState::UpgradeRequired,
+        None => MigrationState::PartiallyApplied,
+        Some(0) if present == 0 => MigrationState::UpgradeRequired,
+        Some(0) => MigrationState::PartiallyApplied,
+        Some(current) if current == SCHEMA_VERSION && present == EXPECTED_TABLES.len() => {
+            MigrationState::Current
+        }
+        Some(_) => MigrationState::PartiallyApplied,
+    };
+    Ok(MigrationStatus {
+        version,
+        supported_version: SCHEMA_VERSION,
+        state,
+    })
+}
+
+fn expected_table_count(client: &mut Client) -> Result<usize, StoreError> {
+    let mut count = 0;
+    for table in EXPECTED_TABLES {
+        let exists = client
+            .query_one("SELECT to_regclass($1::text) IS NOT NULL", &[table])?
+            .get::<_, bool>(0);
+        if exists {
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 fn group<K: Ord, V>(rows: Vec<(K, V)>) -> BTreeMap<K, Vec<V>> {
