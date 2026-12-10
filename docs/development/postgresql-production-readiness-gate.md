@@ -94,9 +94,10 @@ reconciliation result, cleanup result, and approved retention/RPO/RTO record.
 
 **Current evidence:** backup artifact integrity and focused migration tests are
 recorded in `high_chore-verify-postgres-backup-restore-and-migration-recovery`.
-Disposable restore and FlyEnv lifecycle receipts are unavailable because the
-current role lacks `CREATEDB` and the lifecycle capability is unavailable. No
-live restore, retention, RPO, or RTO claim is made.
+FlyEnv MCP verified PostgreSQL 17.11 was running before the artifact drill, and
+the custom-format dump/checksum/list checks passed. Disposable restore remains
+unavailable because the current role lacks `CREATEDB`; no post-drill lifecycle,
+restore, retention, RPO, or RTO claim is made.
 
 ### 6. Secrets
 

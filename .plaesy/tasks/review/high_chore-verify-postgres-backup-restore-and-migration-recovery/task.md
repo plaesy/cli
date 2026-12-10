@@ -55,6 +55,7 @@ live recovery when FlyEnv-managed PostgreSQL is unavailable.
 - `cargo test -p plaesy-adapter-tenancy-postgres --locked --test store_test -- --test-threads=1 --nocapture` — compiled; 3 tests returned `ok` after explicitly skipping because the URL was unset.
 - `PLAESY_TEST_POSTGRES_URL='postgresql://plaesy_test@127.0.0.1:5432/plaesy_integration' cargo test -p plaesy-adapter-tenancy-postgres --locked --test store_test -- --test-threads=1 --nocapture` — 3 tests passed against the supplied process-local URL, including checksum-mismatch fail-closed coverage.
 - FlyEnv PostgreSQL 17.11 client binaries were found at the installed FlyEnv path. `pg_dump --format=custom` completed, checksum verification returned `OK`, and `pg_restore --list` succeeded. The dump was removed from the scratch directory after inspection.
+- FlyEnv MCP `service_status(postgresql)` verified PostgreSQL 17.11 was running before the artifact drill. No lifecycle mutation was performed.
 - Disposable restore was blocked at `createdb`: role `plaesy_test` lacks `CREATEDB` permission. No permission was changed implicitly and no restore was attempted over the source database.
 - `cargo run --locked -- validate markdown docs/development/postgresql-backup-restore-recovery.md .plaesy/tasks/review/high_chore-verify-postgres-backup-restore-and-migration-recovery/task.md --no-baseline` — passed after adding the required final newline.
 - `git diff --check` — passed for changed files.

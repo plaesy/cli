@@ -75,8 +75,8 @@ that is unavailable.
 
 - The current role lacks `CREATEDB`, so no disposable restore database can be
   created without an authorized permission change. Do not change it implicitly.
-- FlyEnv MCP lifecycle health and post-drill receipts are unavailable in the
-  current agent tool surface.
+- FlyEnv MCP health before the artifact drill is now verified, but post-drill
+  lifecycle and disposable-restore receipts remain unavailable.
 - No target deployment receipts establish secret injection, private network
   exposure, named rollback/recovery authority, or external-effects approval.
 
