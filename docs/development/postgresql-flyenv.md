@@ -10,6 +10,24 @@ Panduan ini menjelaskan setup PostgreSQL lokal untuk integration test adapter te
 
 ## Database integration
 
+For the fast local end-to-end path, select the persistent SQLite tenancy adapter:
+
+```sh
+PLAESY_TENANCY_DB='sqlite:.plaesy/tenancy.sqlite' \
+  target/debug/plaesy.exe server
+```
+
+Switch explicitly to PostgreSQL when validating the shared/production adapter:
+
+```sh
+PLAESY_TENANCY_DB='postgresql://plaesy_test@127.0.0.1:5432/plaesy_integration' \
+  target/debug/plaesy.exe server
+```
+
+Both selections use the same domain and HTTP tenancy contract. PostgreSQL is
+required for shared/production deployment; SQLite is the development default,
+not a silent production fallback.
+
 Gunakan database terpisah dari database aplikasi atau data lama. Contoh kredensial lokal yang dipakai oleh test:
 
 ```text

@@ -4,9 +4,9 @@
 
 ## Decision
 
-Plaesy uses PostgreSQL as the authoritative persistence backend for shared and production tenancy data. The domain remains persistence-neutral; the service layer owns the tenancy port; the PostgreSQL adapter owns SQL, migrations, transactions, and database-specific recovery behavior.
+Plaesy lets the operator select SQLite or PostgreSQL explicitly for tenancy persistence. SQLite is the default development/local path to keep end-to-end feedback fast; PostgreSQL remains the authoritative backend for shared and production tenancy data. The domain remains persistence-neutral; the service layer owns the tenancy port; each adapter owns its SQL, migrations, transactions, and recovery behavior.
 
-Local development keeps a deterministic SQLite/in-memory path where it improves startup speed or isolated tests. That path is a test/local-mode adapter, not a second production persistence strategy. PostgreSQL integration tests run against a FlyEnv-managed PostgreSQL instance.
+Local development uses a persistent SQLite tenancy file by default when selected explicitly. PostgreSQL integration tests run against a FlyEnv-managed PostgreSQL instance. SQLite is not silently substituted for PostgreSQL in shared or production mode.
 
 ## Fixed baseline
 
@@ -14,8 +14,8 @@ Local development keeps a deterministic SQLite/in-memory path where it improves 
 |---|---|
 | Production persistence | PostgreSQL |
 | Shared deployment | PostgreSQL required |
-| Local-only mode | SQLite or in-memory adapter may be used explicitly |
-| Adapter selection | Explicit runtime configuration; no silent fallback in shared/production mode |
+| Local-only mode | SQLite is the fast persistent development path; in-memory remains test-only |
+| Adapter selection | User/operator selects `sqlite:` or `postgresql://`; no silent fallback in shared/production mode |
 | Domain boundary | Domain crates do not depend on PostgreSQL or other I/O |
 | Application boundary | Service ports select adapters; interfaces consume service contracts |
 | Database roles | Application uses a least-privilege role; no superuser |

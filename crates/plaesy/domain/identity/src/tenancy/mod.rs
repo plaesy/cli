@@ -22,7 +22,8 @@ pub use snapshot::{AgentRecord, OrgRecord, ProjectRecord, Snapshot, WorkspaceRec
 macro_rules! id_type {
     ($name:ident) => {
         /// Stable identifier.
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+        #[serde(transparent)]
         pub struct $name(String);
 
         impl $name {
@@ -49,7 +50,9 @@ id_type!(FeatureId);
 id_type!(RoleId);
 
 /// Access level for one feature. The order is the privilege order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Level {
     /// No access.
     None,
@@ -62,7 +65,7 @@ pub enum Level {
 }
 
 /// A role: a default level for every feature, with per-feature overrides.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RoleDef {
     /// Level for every feature without an override.
     pub default: Level,
@@ -88,7 +91,7 @@ impl RoleDef {
 }
 
 /// Status of a feature for one tenant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FeatureStatus {
     /// Fully available.
     Active,
@@ -99,7 +102,7 @@ pub enum FeatureStatus {
 }
 
 /// Role inside an organization (tenant).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OrgRole {
     /// Manages this tenant: its workspaces, roles, members, and project transfers.
     Admin,
@@ -119,7 +122,7 @@ pub struct OrgView {
 }
 
 /// Why a request was denied or a setup step was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Denial {
     /// The user or agent is not registered.
     UnknownPrincipal,
@@ -152,7 +155,7 @@ pub enum Denial {
 }
 
 /// One recorded decision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AuditEntry {
     /// Who attempted the action.
     pub principal: String,

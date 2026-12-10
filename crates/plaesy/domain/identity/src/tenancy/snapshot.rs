@@ -4,7 +4,7 @@
 use super::*;
 
 /// Seluruh state tenancy dalam bentuk datar.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     /// Pengguna yang terdaftar.
     pub users: Vec<UserId>,
@@ -25,7 +25,7 @@ pub struct Snapshot {
 }
 
 /// Satu tenant.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OrgRecord {
     /// Identitas tenant.
     pub id: OrgId,
@@ -36,7 +36,7 @@ pub struct OrgRecord {
 }
 
 /// Satu workspace.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceRecord {
     /// Identitas workspace.
     pub id: WorkspaceId,
@@ -51,7 +51,7 @@ pub struct WorkspaceRecord {
 }
 
 /// Satu proyek.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectRecord {
     /// Identitas proyek.
     pub id: ProjectId,
@@ -64,7 +64,7 @@ pub struct ProjectRecord {
 }
 
 /// Satu agen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentRecord {
     /// Identitas agen.
     pub id: AgentId,

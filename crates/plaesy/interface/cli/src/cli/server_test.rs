@@ -66,6 +66,39 @@ fn valid_tenancy_configuration_selects_postgres_without_connecting_during_parse(
 }
 
 #[test]
+fn sqlite_tenancy_configuration_selects_a_local_persistent_backend() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("sqlite:.plaesy/tenancy.sqlite".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("sqlite config");
+    assert_eq!(
+        config.tenancy,
+        Some(TenancyBackend::Sqlite {
+            path: PathBuf::from(".plaesy/tenancy.sqlite")
+        })
+    );
+}
+
+#[test]
+fn sqlite_tenancy_round_trips_the_domain_snapshot() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("tenancy.sqlite");
+    let mut store = SqliteTenancy::open(&path).expect("open sqlite tenancy");
+    let mut tenancy = Tenancy::new();
+    let user = plaesy_domain_identity::tenancy::UserId::new("root");
+    tenancy.register_user(user.clone());
+    tenancy.bootstrap_super_admin(&user).expect("bootstrap");
+    store.save(&tenancy).expect("save");
+    let loaded = store.load().expect("load");
+    assert_eq!(loaded.snapshot(), tenancy.snapshot());
+}
+
+#[test]
 fn configured_backend_is_consumed_by_runtime_selection() {
     let config = resolve(
         Layer::default(),
