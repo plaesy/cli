@@ -67,6 +67,14 @@ row counts or a known tenancy snapshot before deleting the target database.
 Then remove the disposable database through the FlyEnv-supported database
 operation and verify its absence through FlyEnv MCP.
 
+For the local FlyEnv drill used by the task validator, run the repository
+script. It creates a uniquely named disposable database, restores the dump,
+runs the adapter tests, and removes the database in a shell trap:
+
+```sh
+bash scripts/verify-postgres-recovery.sh
+```
+
 ## Forward migration recovery
 
 The adapter records schema version and checksum in `schema_migrations` and
