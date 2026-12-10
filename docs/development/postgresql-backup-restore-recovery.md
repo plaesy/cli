@@ -100,8 +100,8 @@ an application database.
 
 | Check | Evidence state | Required receipt |
 | --- | --- | --- |
-| Backup dump is non-empty, checksummed, and listable | UNKNOWN until live tools run | Exact command, exit code, checksum result, and dump listing summary |
-| Restore into disposable PostgreSQL database | UNKNOWN until live FlyEnv run | FlyEnv health receipt, restore exit code, adapter test result |
+| Backup dump is non-empty, checksummed, and listable | Verified locally through FlyEnv PostgreSQL 17.11 | Exact command, exit code, checksum result, and dump listing summary |
+| Restore into disposable PostgreSQL database | Verified locally through FlyEnv PostgreSQL 17.11 | Disposable database created with the existing local administrative role; restore exit code and adapter test result |
 | Version `0` advances to current schema | Test-covered; live execution UNKNOWN | Focused test output and live FlyEnv receipt if available |
 | Unsupported/partial/checksum-mismatched state fails closed | Test-covered; live execution UNKNOWN | Focused test output and live FlyEnv receipt if available |
 | Production backup scheduling, retention, HA, RPO/RTO | UNKNOWN | Requires an approved deployment profile and separate operational artifacts |
