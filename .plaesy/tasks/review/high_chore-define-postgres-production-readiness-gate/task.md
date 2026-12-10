@@ -47,15 +47,15 @@ that is unavailable.
   evidence boundary without converting unavailable evidence into a claim.
 - [x] Existing local evidence is linked to the runtime, migration, tenancy, HTTP,
   and backup/recovery work without claiming production acceptance.
-- [x] The backup/restore gate records the current `CREATEDB` and FlyEnv lifecycle
-  blockers and keeps live restore evidence unverified.
+- [x] The backup/restore gate records the disposable recovery drill and keeps
+  production scheduling, retention, HA, and RPO/RTO evidence separate.
 - [x] The gate states that PostgreSQL remains the production strategy, clients
   use the HTTP boundary, and external effects stay disabled until approval.
 - [x] A local task contract validates the task, documentation, focused checks,
   formatting, and diff whitespace.
 - [ ] Deployment secret, private-network, rollback-authority, and external-effects
   receipts are verified for a target environment.
-- [ ] Live FlyEnv health and disposable restore receipts are verified.
+- [x] Local FlyEnv health and disposable restore receipts are verified.
 
 ## Evidence / receipts
 
@@ -73,10 +73,6 @@ that is unavailable.
 
 ## Blockers
 
-- The current role lacks `CREATEDB`, so no disposable restore database can be
-  created without an authorized permission change. Do not change it implicitly.
-- FlyEnv MCP health before the artifact drill is now verified, but post-drill
-  lifecycle and disposable-restore receipts remain unavailable.
 - No target deployment receipts establish secret injection, private network
   exposure, named rollback/recovery authority, or external-effects approval.
 
