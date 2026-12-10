@@ -352,4 +352,11 @@ fn postgres_migration_lifecycle_is_versioned_and_fails_closed() {
         Err(error) => error,
     };
     assert!(error.to_string().contains("partially applied"));
+
+    reset_migrations(&url, Some(SCHEMA_VERSION));
+    let error = match TenancyStore::connect(&url) {
+        Ok(_) => panic!("checksum-mismatched schema was accepted"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("partially applied"));
 }
