@@ -14,6 +14,7 @@ use plaesy_domain_identity::tenancy::{
     OrgRole, ProjectRecord, RoleDef, RoleId, Snapshot, Tenancy, UserId, WorkspaceId,
     WorkspaceRecord,
 };
+use plaesy_service::port::tenancy::TenancyRepository;
 use postgres::{Client, NoTls, Transaction};
 
 /// Skema tabel. Aman dijalankan berulang.
@@ -204,6 +205,18 @@ impl TenancyStore {
         write_snapshot(&mut tx, &snapshot)?;
         tx.commit()?;
         Ok(())
+    }
+}
+
+impl TenancyRepository for TenancyStore {
+    type Error = StoreError;
+
+    fn load(&mut self) -> Result<Tenancy, Self::Error> {
+        Self::load(self)
+    }
+
+    fn save(&mut self, tenancy: &Tenancy) -> Result<(), Self::Error> {
+        Self::save(self, tenancy)
     }
 }
 
@@ -649,4 +662,17 @@ fn write_snapshot(tx: &mut Transaction<'_>, snap: &Snapshot) -> Result<(), Store
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::TenancyStore;
+    use plaesy_service::port::tenancy::TenancyRepository;
+
+    fn assert_repository<T: TenancyRepository>() {}
+
+    #[test]
+    fn postgres_store_implements_the_service_tenancy_port() {
+        assert_repository::<TenancyStore>();
+    }
 }

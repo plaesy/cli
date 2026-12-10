@@ -12,6 +12,7 @@ plaesy-domain-data = { path = "../domain/data" }
 plaesy-domain-api = { path = "../domain/api" }
 plaesy-domain-app = { path = "../domain/app" }
 plaesy-domain-design = { path = "../domain/design" }
+plaesy-domain-identity = { path = "../domain/identity" }
 serde_json = "1"
 
 [lints]

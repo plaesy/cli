@@ -4,6 +4,7 @@
 //! `id`. Port ini tidak tahu tentang SQL atau berkas; itu urusan adapter.
 
 pub mod http;
+pub mod tenancy;
 
 use serde_json::Value;
 use std::fmt;
@@ -120,3 +121,7 @@ pub fn check_key(label: &str, key: &str) -> Result<(), StoreError> {
 #[cfg(test)]
 #[path = "session_store_test.rs"]
 mod session_store_test;
+
+#[cfg(test)]
+#[path = "tenancy_test.rs"]
+mod tenancy_test;

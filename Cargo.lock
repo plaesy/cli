@@ -6796,6 +6796,7 @@ name = "plaesy-adapter-tenancy-postgres"
 version = "0.0.1"
 dependencies = [
  "plaesy-domain-identity",
+ "plaesy-service",
  "postgres",
 ]
 
@@ -7169,6 +7170,7 @@ dependencies = [
  "plaesy-domain-data",
  "plaesy-domain-design",
  "plaesy-domain-flow",
+ "plaesy-domain-identity",
  "plaesy-kernel",
  "serde_json",
 ]
