@@ -383,3 +383,30 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
     let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }
+
+#[tokio::test]
+async fn sqlite_backend_mounts_the_authenticated_tenancy_http_flow() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let backend = TenancyBackend::Sqlite {
+        path: directory.path().join("tenancy.sqlite"),
+    };
+    let source: KeySource = Arc::new(|| Ok(r#"{"keys":[]}"#.to_owned()));
+    let verifier = Arc::new(
+        Verifier::with_source(
+            "https://auth.example.test/realms/plaesy",
+            "plaesy-api",
+            source,
+        )
+        .expect("verifier"),
+    );
+    let tenancy = open_tenancy(Some(&backend), Some(verifier.clone()))
+        .expect("open sqlite tenancy")
+        .expect("tenancy app");
+    let docs = open_store(&directory.path().join("docs.sqlite")).expect("docs store");
+    let response = raw_request(
+        build_app(docs, Some(tenancy), &[], Some(verifier)),
+        "GET /v1/tenancy/orgs HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+}

@@ -23,8 +23,8 @@ Use persistent SQLite for the fast local end-to-end path while preserving explic
 
 ## Evidence
 
-- `cargo test -p plaesy-interface-cli --locked server::server_test:: -- --test-threads=1` — 20 passed.
-- `cargo test -p plaesy-interface-cli --locked` — 574 passed.
+- `cargo test -p plaesy-interface-cli --locked server::server_test:: -- --test-threads=1` — 21 passed.
+- `cargo test -p plaesy-interface-cli --locked` — 575 passed.
 - `cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings` — passed.
 - `cargo fmt --all -- --check` — passed.
 - `git diff --check` — passed.
