@@ -38,6 +38,10 @@ See [platform design index](platform/README.md). These documents describe goals 
 
 - [Hardware capacity baseline (2026-12-10)](hardware-capacity-baseline-2026-12-10.md) — measured local development/test capacity only; deployment capacity remains `UNKNOWN`.
 
+## Local development integrations
+
+- [PostgreSQL via FlyEnv](development/postgresql-flyenv.md) — local setup and integration-test workflow.
+
 ## Documentation status
 
 This documentation is under active reconciliation with the CLI. If a page and `plaesy --help` disagree, treat the executable's help as the current command-surface authority and report the discrepancy for correction. Do not infer that an undocumented capability exists.

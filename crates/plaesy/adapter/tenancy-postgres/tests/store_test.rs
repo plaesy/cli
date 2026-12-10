@@ -1,5 +1,5 @@
 //! Test integrasi penyimpanan tenancy. Butuh instance PostgreSQL yang bisa diakses lewat
-//! `PLAESY_TEST_POSTGRES_URL`, misalnya `postgres://root@127.0.0.1:5432/plaesy_test`.
+//! `PLAESY_TEST_POSTGRES_URL`, misalnya `postgresql://plaesy_test@127.0.0.1:5432/plaesy_integration`.
 //! Tanpa variabel itu test dilewati dengan pesan.
 
 use std::collections::BTreeMap;
