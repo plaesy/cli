@@ -23,7 +23,65 @@ fn default_bind_is_loopback_8790() {
     let config = resolve(Layer::default(), Layer::default(), Layer::default()).expect("defaults");
     assert_eq!(config.bind, "127.0.0.1:8790".parse().expect("addr"));
     assert_eq!(config.db, PathBuf::from(DEFAULT_DB));
+    assert!(config.tenancy.is_none());
     assert!(check_bind(&config, false).is_ok());
+}
+
+#[test]
+fn missing_tenancy_configuration_keeps_local_runtime_unconfigured() {
+    let config = resolve(Layer::default(), Layer::default(), Layer::default()).expect("defaults");
+    assert_eq!(config.tenancy, None);
+}
+
+#[test]
+fn malformed_tenancy_configuration_is_a_typed_startup_error() {
+    let result = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("not-a-postgres-url".to_owned()),
+            ..Layer::default()
+        },
+    );
+    assert_eq!(result, Err(ConfigError::BadTenancyDatabase));
+}
+
+#[test]
+fn valid_tenancy_configuration_selects_postgres_without_connecting_during_parse() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("postgresql://127.0.0.1/plaesy".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("postgres config");
+    assert_eq!(
+        config.tenancy,
+        Some(TenancyBackend::Postgres {
+            url: "postgresql://127.0.0.1/plaesy".to_owned()
+        })
+    );
+}
+
+#[test]
+fn configured_backend_is_consumed_by_runtime_selection() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("postgresql://127.0.0.1/plaesy".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("postgres config");
+    assert_eq!(
+        select_tenancy_backend(&config),
+        Some(TenancyBackend::Postgres {
+            url: "postgresql://127.0.0.1/plaesy".to_owned()
+        })
+    );
 }
 
 #[test]
@@ -58,6 +116,7 @@ fn environment_reads_prefixed_keys_and_skips_empty_values() {
         "PLAESY_SERVER_CORS_ORIGINS" => {
             Some("https://a.example, http://localhost:5173 ,".to_owned())
         }
+        "PLAESY_TENANCY_DB" => Some("postgresql://127.0.0.1/plaesy".to_owned()),
         _ => None,
     })
     .expect("env");
@@ -71,6 +130,10 @@ fn environment_reads_prefixed_keys_and_skips_empty_values() {
             "https://a.example".to_owned(),
             "http://localhost:5173".to_owned()
         ])
+    );
+    assert_eq!(
+        env.tenancy_db.as_deref(),
+        Some("postgresql://127.0.0.1/plaesy")
     );
 }
 

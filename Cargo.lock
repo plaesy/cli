@@ -7042,6 +7042,7 @@ dependencies = [
  "toml",
  "tower-http",
  "ureq 3.5.0",
+ "url",
 ]
 
 [[package]]

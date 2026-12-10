@@ -34,6 +34,8 @@ Other memory documents include design assessments and evaluation artifacts; they
 
 See [platform design index](platform/README.md). These documents describe goals and open design decisions, not implemented CLI behavior.
 
+- [PostgreSQL runtime and production baseline](platform/decisions/postgresql-runtime-and-production-baseline.md) — approved persistence and deployment-direction baseline; production enablement still requires evidence gates.
+
 ## Local capacity evidence
 
 - [Hardware capacity baseline (2026-12-10)](hardware-capacity-baseline-2026-12-10.md) — measured local development/test capacity only; deployment capacity remains `UNKNOWN`.
