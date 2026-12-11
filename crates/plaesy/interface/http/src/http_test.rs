@@ -65,6 +65,21 @@ async fn http_cors_allows_only_configured_origin_and_json_post_preflight() {
         .to_ascii_lowercase()
         .contains("content-type"));
 
+    let document_preflight = Request::builder()
+        .method("OPTIONS")
+        .uri("/v1/documents/flow-ir%2F1/checkout")
+        .header("origin", "https://ui.example.test")
+        .header("access-control-request-method", "PUT")
+        .header("access-control-request-headers", "content-type")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(document_preflight).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers()["access-control-allow-methods"]
+        .to_str()
+        .unwrap()
+        .contains("PUT"));
+
     let denied = Request::builder()
         .method("OPTIONS")
         .uri("/v1/validate")

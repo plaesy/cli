@@ -46,10 +46,12 @@ pub async fn get_json(url: &str) -> Result<Value, FetchError> {
         .send()
         .await
         .map_err(|e| FetchError::Network(e.to_string()))?;
+    let status = resp.status();
     let text = resp
         .text()
         .await
         .map_err(|e| FetchError::Network(e.to_string()))?;
+    ensure_success_status(status, &text)?;
     serde_json::from_str(&text).map_err(|e| FetchError::InvalidJson(e.to_string()))
 }
 

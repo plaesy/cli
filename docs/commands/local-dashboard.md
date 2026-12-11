@@ -7,6 +7,7 @@ Plaesy can run the web flow editor locally with SQLite. This path does not requi
 From the repository root, start the loopback-only server in one terminal:
 
 ```sh
+PLAESY_SERVER_CORS_ORIGINS=http://127.0.0.1:8080 \
 target/debug/plaesy.exe --plain server \
   --bind 127.0.0.1:8790 \
   --db .plaesy/local-dashboard.sqlite
@@ -31,8 +32,7 @@ Expected response:
 In a second terminal, start the Dioxus web client and point it at the local API:
 
 ```sh
-PLAESY_WEB_API_BASE_URL=http://127.0.0.1:8790 \
-  dx serve --web \
+dx serve --web \
   --package plaesy-interface-client \
   --features web \
   --bin plaesy-web \
@@ -47,7 +47,7 @@ Open the printed local address, normally:
 http://127.0.0.1:8080/flows/flw_01J9Z3K8
 ```
 
-The seeded flow is `kirim-faktur`. The editor uses the local API when it is available and keeps its in-browser fallback for development when the API is unavailable.
+The seeded flow is `kirim-faktur`. The editor defaults to the local API at `http://127.0.0.1:8790`; `PLAESY_WEB_API_BASE_URL` can override it for another development endpoint. The editor keeps its in-browser fallback when the API is unavailable.
 
 ## Verify persistence
 

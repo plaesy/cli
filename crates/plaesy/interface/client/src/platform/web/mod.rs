@@ -72,7 +72,9 @@ fn App() -> Element {
     use_future(move || {
         let store = probe_store.clone();
         async move {
-            let configured = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL"));
+            let configured = configured_api_base_url(
+                option_env!("PLAESY_WEB_API_BASE_URL").or(Some("http://127.0.0.1:8790")),
+            );
             let answered = match &configured {
                 Some(base_url) => is_server_available(base_url).await,
                 None => false,
@@ -168,6 +170,16 @@ async fn load_seed_from_server(base_url: &str, store: &MemoryStore) {
     let url = format!("{base_url}{}", services::flow_path(&id));
     if let Ok(document) = get_json(&url).await {
         let _ = services::save(store, &id, &document.to_string());
+    } else if let Ok(document) = serde_json::from_str::<Value>(FIXTURE) {
+        // The first local launch has no document row yet. Seed SQLite through the same
+        // documented HTTP path used for later edits, so the editor is genuinely API-backed
+        // instead of silently using only its in-browser fallback.
+        if matches!(
+            put_json(&url, &document).await,
+            Ok(status) if (200..300).contains(&status)
+        ) {
+            let _ = services::save(store, &id, &document.to_string());
+        }
     }
 }
 

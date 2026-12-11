@@ -58,8 +58,8 @@ pub fn router(store: SharedStore) -> Router {
 
 /// Builds the document API router with a strict cross-origin allowlist.
 ///
-/// Only the configured exact origins may use browser CORS; the allowed request
-/// surface is limited to POST with Content-Type, which covers JSON validation.
+/// Only the configured exact origins may use browser CORS. The allowed methods match
+/// the document API and validation routes used by the web editor.
 pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
     let allowed_origins: Vec<HeaderValue> = origins
         .iter()
@@ -83,7 +83,7 @@ pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
         .layer(
             CorsLayer::new()
                 .allow_origin(allowed_origins)
-                .allow_methods([Method::POST])
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
                 .allow_headers([header::CONTENT_TYPE]),
         )
         // Layer terakhir adalah yang terluar: request_id paling luar (keluar pertama, kembali
