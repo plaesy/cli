@@ -24,5 +24,7 @@
   - Their Project items are all `Blocked`; no implementation or owner decision was inferred.
 - Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 28, `Review` 4, `Blocked` 11.
 - Local Plaesy board snapshot: backlog 17, review 4, blocked 11, done 107; no todo/doing items.
+- Project status mapping follows GitHub Projects semantics: built-in `Status` is the coarse board signal (`Backlog` → `Todo`, `Review`/`Blocked` → `In Progress`, `Done` → `Done`), while `Plaesy Status` remains the evidence/lifecycle source of truth. This prevents blocked or review-gated work from appearing ready in the default board without conflating it with completion.
+- This mapping was applied and read back for all 15 `Review`/`Blocked` items; all now have built-in `Status: In Progress` while retaining their custom lifecycle status.
 - Remaining review tasks require reviewer completion; blocked/ready work must not be marked done without evidence or owner approval.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
