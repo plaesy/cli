@@ -1,13 +1,14 @@
 # Current project context
 
 - Branch: `mahbubzulkarnain/main`
-- Last source commit: `29d025ea` (`docs: separate FlyEnv development evidence`)
-- Repository source tree is clean after the feature-delivery program checkpoint.
+- Last source commit: `d3e33c7b` (`test: fix crash recovery evidence reference`)
+- Repository source tree is clean after the latest Wave 1 implementation checkpoint.
 - Active delivery strategy: `docs/platform/feature-delivery-program.md`. Development slices must continue with local/disposable evidence; production-only receipts are separate gates and do not block safe implementation work.
 - Adopted first vertical slice: `docs/platform/decisions/first-replacement-vertical-slice.md` (web tenancy/control-plane workflow using loopback HTTP, local SQLite, and development-only FlyEnv PostgreSQL integration).
 - Wave 1 implementation progress: `plaesy server` now opens the configured OIDC verifier before evaluating the non-loopback bind gate, so an opted-in non-loopback listener can proceed only when OIDC/JWKS initialization succeeds; the previous hard-coded `AUTH_ENABLED = false` gate was removed.
 - Verification for that slice: `cargo test -p plaesy-interface-cli --locked server:: -- --test-threads=1` passed 21/21; `cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings` passed; `cargo fmt --all -- --check` and `git diff --check` passed.
 - Wave 1 recovery progress: the crash-recovery backup/restore E2E test exposed an evidence-reference contract mismatch; the test now uses the canonical `sha256:<hash>` reference required by `task_run`, and `cargo test -p plaesy --locked --test run_crash_recovery` passes 3/3.
+- Combined Wave 1 focused verification: HTTP tenancy `16/16`, CLI server `21/21`, operator CLI `3/3`, and crash recovery `3/3` passed in the current checkout.
 - Recovered and compared incumbent research was validated 4/4 and moved from `backlog` to `review`.
   - Evidence index: `C:/Users/User/_/projects/plaesy-cli/audits/cross-product/incumbent-research-comparison-index.md`
   - GitHub Project item `high_chore-recover-and-compare-incumbent-research` is `Review`.
