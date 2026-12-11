@@ -30,7 +30,7 @@ that is unavailable.
 ## Non-goals
 
 - No deployment, production cutover, public hosting, or data migration.
-- No live FlyEnv lifecycle operation when the capability is unavailable.
+- No live FlyEnv MCP lifecycle operation when the capability is unavailable.
 - No live backup/restore claim when disposable database creation is blocked.
 - No secret-manager mutation, credential persistence, permission escalation, or
   manual PostgreSQL lifecycle operation.
