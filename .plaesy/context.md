@@ -10,6 +10,7 @@
 - Wave 1 recovery progress: the crash-recovery backup/restore E2E test exposed an evidence-reference contract mismatch; the test now uses the canonical `sha256:<hash>` reference required by `task_run`, and `cargo test -p plaesy --locked --test run_crash_recovery` passes 3/3.
 - Combined Wave 1 focused verification: HTTP tenancy `16/16`, CLI server `21/21`, operator CLI `3/3`, and crash recovery `3/3` passed in the current checkout.
 - Full facade verification: `CARGO_BUILD_JOBS=1 cargo test -p plaesy --locked` passed all package tests; the install E2E remains intentionally ignored because it writes persistent user PATH state and requires a disposable account.
+- Wave 2 operator lane: selected the CLI as the first operator surface. Added authorized `plaesy operator cancel`, plus acceptance coverage for cancel and recover; operator CLI now passes `5/5` tests. The task moved from `blocked` to `review`, and its GitHub Project item was read back as `Review`.
 - Recovered and compared incumbent research was validated 4/4 and moved from `backlog` to `review`.
   - Evidence index: `C:/Users/User/_/projects/plaesy-cli/audits/cross-product/incumbent-research-comparison-index.md`
   - GitHub Project item `high_chore-recover-and-compare-incumbent-research` is `Review`.
@@ -17,8 +18,8 @@
   - GitHub Project item `high_chore-define-rust-domain-architecture-and-approved-deployment-boundaries` is `Blocked`.
 - Feature baseline verification is also blocked because the task-named `docs/platform/feature-gap-register.md` and bounded Studio/deployment source paths are unavailable; no row status was changed.
   - GitHub Project item `high_chore-verify-feature-baseline-across-repositories` is `Blocked`.
-- Operator observability/recovery is blocked because the task explicitly requires an operator-surface decision, but no CLI/API/Studio surface has been selected.
-  - GitHub Project item `high_feature-add-operator-observability-and-recovery-controls` is `Blocked`.
+- Operator observability/recovery first slice uses the CLI surface; API/Studio controls remain follow-up work.
+  - GitHub Project item `high_feature-add-operator-observability-and-recovery-controls` is `Review`.
 - Source-specific migration/reconciliation is blocked by its explicit `DEFERRED` owned-path marker and lack of owner reactivation; no migration implementation was started.
   - GitHub Project item `high_chore-implement-source-specific-migration-and-reconciliation-for-selected-workflow` is `Blocked`.
 - Visual flow IR core focused verification passed **5/5 task checks**; the local Rust test run passed **8/8** `visual_flow_ir` tests, so the task moved to `review` (not `done`).
@@ -29,8 +30,8 @@
   - GitHub Project item `high_feature-enforce-isolated-concurrent-agent-changes` is `Blocked`.
 - Dependency-only backlog entries were reconciled to `Blocked`: incumbent parity gate, 11-incumbent feature audit, design-code IR decision, canonical capability inventory, and target-profile NFR qualification.
   - Their Project items are all `Blocked`; no implementation or owner decision was inferred.
-- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 28, `Review` 4, `Blocked` 11.
-- Local Plaesy board snapshot: backlog 17, review 4, blocked 11, done 107; no todo/doing items.
+- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 28, `Review` 5, `Blocked` 10.
+- Local Plaesy board snapshot: backlog 17, review 5, blocked 10, done 107; no todo/doing items.
 - Project status mapping follows GitHub Projects semantics: built-in `Status` is the coarse board signal (`Backlog` → `Todo`, `Review`/`Blocked` → `In Progress`, `Done` → `Done`), while `Plaesy Status` remains the evidence/lifecycle source of truth. This prevents blocked or review-gated work from appearing ready in the default board without conflating it with completion.
 - This mapping was applied and read back for all 15 `Review`/`Blocked` items; all now have built-in `Status: In Progress` while retaining their custom lifecycle status.
 - Review revalidation this loop: incumbent research `4/4`, install/backup/restore/rollback `5/5`, and visual-flow IR `5/5` checks passed; PostgreSQL production readiness remains in `review` at `9/12` because target-environment/live readiness evidence is still unavailable. FlyEnv is explicitly documented as development-only and not a production receipt; no task was promoted to `done`.

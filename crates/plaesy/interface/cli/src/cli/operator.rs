@@ -1,4 +1,4 @@
-//! `plaesy operator`: find one run by its id, retry or recover it, and check queue health.
+//! `plaesy operator`: find one run by its id, cancel/retry/recover it, and check queue health.
 //!
 //! The operator reads the same `<root>/.plaesy/runs.log` as `plaesy run`. Retry and recover check
 //! authorization against the run's owner and record the decision in `.plaesy/audit.log`. The
@@ -16,7 +16,7 @@ use plaesy_domain_identity::identity::PrincipalId;
 use plaesy_domain_identity::secrets::redact_text;
 use plaesy_domain_workflow::task_run::status::status_line;
 use plaesy_domain_workflow::task_run::{
-    list_runs, recover, replay, submit, CompletionOutcome, Run, RunState,
+    list_runs, recover, replay, submit, CompletionOutcome, Event, Run, RunState,
 };
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -63,6 +63,15 @@ pub enum Command {
         #[arg(long)]
         principal: Option<String>,
     },
+    /// Cancel a queued or running run after checking the caller's authorization.
+    Cancel {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
+        #[arg(long)]
+        principal: Option<String>,
+    },
     /// Report whether the run queue is readable, and how many runs are in each state
     Status {
         /// Print one JSON object instead of text lines.
@@ -87,6 +96,7 @@ pub fn run(args: &Args) -> CliResult {
             principal,
         } => retry_at(&root, run, new_run.as_deref(), principal.as_deref()),
         Command::Recover { run, principal } => recover_at(&root, run, principal.as_deref()),
+        Command::Cancel { run, principal } => cancel_at(&root, run, principal.as_deref()),
         Command::Status { json } => status_at(&root, *json),
     }
 }
@@ -180,6 +190,39 @@ pub fn recover_at(root: &Path, run_id: &str, principal: Option<&str>) -> CliResu
         recover(&log, &run.task_id, &run.run_id, DEFAULT_MAX_ATTEMPTS).map_err(unavailable)?;
     stamp(&log, &mut recovered)?;
     println!("{}", redact_text(&run_line(&recovered)));
+    Ok(())
+}
+
+/// Cancels a queued or running run and records the authorization decision in the audit log.
+///
+/// # Errors
+///
+/// Returns an error for an invalid id, a denied cancellation, a run in another state, or an
+/// unavailable run queue.
+pub fn cancel_at(root: &Path, run_id: &str, principal: Option<&str>) -> CliResult {
+    pa::validate_id("run", run_id)?;
+    let caller = pa::caller(principal)?;
+    let store = pa::load_store(root)?;
+    let log = open_log(root).map_err(unavailable)?;
+    let mut run = fetch(&log, run_id)?;
+    let action = Action::Cancel {
+        run_owner: PrincipalId::new(&run.owner),
+    };
+    pa::authorize(root, &store, &caller, &action)?.map_err(pa::denied)?;
+    if !matches!(
+        run.state,
+        RunState::Queued | RunState::Running | RunState::SessionClosed
+    ) {
+        return Err(format!(
+            "run {run_id} is {}; only queued, running, or session_closed runs can be cancelled",
+            state_name(&run.state)
+        )
+        .into());
+    }
+    run.apply_logged(&log, &Event::Cancel)
+        .map_err(unavailable)?;
+    stamp(&log, &mut run)?;
+    println!("{}", redact_text(&run_line(&run)));
     Ok(())
 }
 

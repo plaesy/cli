@@ -66,6 +66,29 @@ fn project_with_failed_run() -> tempfile::TempDir {
     dir
 }
 
+fn project_with_running_run() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".plaesy")).unwrap();
+    for (principal, role) in [("boss", "owner"), ("agent-1", "none")] {
+        let added = plaesy(
+            root,
+            "boss",
+            &["principal", "add", principal, "--role", role],
+        );
+        assert!(added.status.success(), "{}", text(&added));
+    }
+    let submitted = plaesy(
+        root,
+        "boss",
+        &["run", "submit", "--task", "task-1", "--run", "run-1"],
+    );
+    assert!(submitted.status.success(), "{}", text(&submitted));
+    let started = plaesy(root, "boss", &["run", "start", "--run", "run-1"]);
+    assert!(started.status.success(), "{}", text(&started));
+    dir
+}
+
 #[test]
 fn operator_cli_show_finds_run_by_id_without_printing_the_secret() {
     let dir = project_with_failed_run();
@@ -121,6 +144,56 @@ fn operator_cli_retry_by_plain_principal_is_denied_and_audited_by_run() {
         serde_json::from_str(String::from_utf8_lossy(&status.stdout).trim()).unwrap();
     assert_eq!(value["queue"], "ok");
     assert_eq!(value["runs"], 2);
+}
+
+#[test]
+fn operator_cli_cancel_is_authorized_audited_and_persists_cancelled_state() {
+    let dir = project_with_running_run();
+    let root = dir.path();
+
+    let denied = plaesy(root, "agent-1", &["operator", "cancel", "--run", "run-1"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("denied: not_run_owner"));
+
+    let cancelled = plaesy(root, "boss", &["operator", "cancel", "--run", "run-1"]);
+    assert!(cancelled.status.success(), "{}", text(&cancelled));
+    assert!(String::from_utf8_lossy(&cancelled.stdout).contains("state=cancelled"));
+
+    let shown = plaesy(
+        root,
+        "agent-1",
+        &["operator", "show", "--run", "run-1", "--json"],
+    );
+    assert!(shown.status.success(), "{}", text(&shown));
+    let value: serde_json::Value =
+        serde_json::from_str(String::from_utf8_lossy(&shown.stdout).trim()).unwrap();
+    assert_eq!(value["state"], "cancelled");
+
+    let audit = std::fs::read_to_string(root.join(".plaesy").join("audit.log")).unwrap();
+    assert!(
+        audit.lines().any(|line| line.contains("|cancel|allow|")),
+        "{audit}"
+    );
+}
+
+#[test]
+fn operator_cli_recover_requeues_a_running_run_for_the_owner() {
+    let dir = project_with_running_run();
+    let root = dir.path();
+
+    let recovered = plaesy(root, "boss", &["operator", "recover", "--run", "run-1"]);
+    assert!(recovered.status.success(), "{}", text(&recovered));
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("state=queued"));
+
+    let shown = plaesy(
+        root,
+        "agent-1",
+        &["operator", "show", "--run", "run-1", "--json"],
+    );
+    assert!(shown.status.success(), "{}", text(&shown));
+    let value: serde_json::Value =
+        serde_json::from_str(String::from_utf8_lossy(&shown.stdout).trim()).unwrap();
+    assert_eq!(value["state"], "queued");
 }
 
 #[test]
