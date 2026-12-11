@@ -83,7 +83,7 @@ fn task_run_restore_drill_recovers_log_and_evidence_from_backup() {
     run.apply_logged(
         &log,
         &Event::Complete {
-            evidence: reference.sha256.clone(),
+            evidence: format!("sha256:{}", reference.sha256),
         },
     )
     .unwrap();
@@ -124,7 +124,7 @@ fn task_run_restore_drill_recovers_log_and_evidence_from_backup() {
     assert_eq!(
         recovered.state,
         RunState::Succeeded {
-            evidence: reference.sha256.clone()
+            evidence: format!("sha256:{}", reference.sha256)
         }
     );
     let restored_store = EvidenceStore::open(restored.path().join("evidence"));
