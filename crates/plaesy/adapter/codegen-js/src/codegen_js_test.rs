@@ -127,12 +127,20 @@ fn js_unsupported_expression_makes_the_module_a_loss() {
 /// Memeriksa sintaks dengan `node --check` bila Node tersedia. Tanpa Node, tes ini dilewati dengan pesan.
 #[test]
 fn js_generated_module_has_valid_syntax_when_node_is_available() {
-    if std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_err()
+    let node_probe = std::process::Command::new("node").arg("--version").output();
+    if !node_probe
+        .as_ref()
+        .is_ok_and(|output| output.status.success())
     {
-        eprintln!("LEWAT: node tidak terpasang, pemeriksaan sintaks JavaScript dilewati");
+        let detail = node_probe
+            .as_ref()
+            .ok()
+            .map(|output| String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            .filter(|stderr| !stderr.is_empty())
+            .unwrap_or_else(|| "node tidak ditemukan".to_owned());
+        eprintln!(
+            "LEWAT: pemeriksaan sintaks JavaScript dilewati ({detail})"
+        );
         return;
     }
     let generated = generate(&example("kirim-faktur.json")).unwrap();
