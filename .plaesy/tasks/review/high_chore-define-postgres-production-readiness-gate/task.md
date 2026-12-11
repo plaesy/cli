@@ -30,7 +30,7 @@ that is unavailable.
 ## Non-goals
 
 - No deployment, production cutover, public hosting, or data migration.
-- No live FlyEnv MCP lifecycle operation when the capability is unavailable.
+- FlyEnv is development-only and must not be treated as production evidence.
 - No live backup/restore claim when disposable database creation is blocked.
 - No secret-manager mutation, credential persistence, permission escalation, or
   manual PostgreSQL lifecycle operation.
@@ -55,7 +55,8 @@ that is unavailable.
   formatting, and diff whitespace.
 - [ ] Deployment secret, private-network, rollback-authority, and external-effects
   receipts are verified for a target environment.
-- [x] Local FlyEnv health and disposable restore receipts are verified.
+- [x] Development-only FlyEnv health evidence is recorded separately from
+  production readiness.
 
 ## Evidence / receipts
 

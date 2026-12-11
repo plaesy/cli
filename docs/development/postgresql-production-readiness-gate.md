@@ -14,7 +14,8 @@ gates keep the task in `review`.
 Production remains unavailable while any required gate is `UNKNOWN`, `BLOCKED`,
 or missing its receipt. External effects remain disabled until every required
 gate below is verified by an authorized reviewer. Local integration tests may
-use the FlyEnv-managed PostgreSQL instance; production acceptance is separate.
+use the FlyEnv-managed PostgreSQL instance for development only; FlyEnv is not
+a production deployment or production receipt.
 
 ## Required gates
 
@@ -88,16 +89,18 @@ as done. Edge deployment evidence is not claimed.
 - Retention, RPO, and RTO are measured and recorded; they are not inferred from
   code or documentation.
 
-**Receipt:** FlyEnv health before and after the drill, backup checksum and
-listing, disposable restore output, adapter tests against the restored database,
+**Receipt:** target-environment backup health, backup checksum and listing,
+disposable restore output, adapter tests against the restored database,
 reconciliation result, cleanup result, and approved retention/RPO/RTO record.
+Development-only FlyEnv health may support a local drill but cannot substitute
+for this production receipt.
 
 **Current evidence:** backup artifact integrity and focused migration tests are
 recorded in `high_chore-verify-postgres-backup-restore-and-migration-recovery`.
-FlyEnv MCP verified PostgreSQL 17.11 was running before the artifact drill, and
-the custom-format dump/checksum/list checks passed. Disposable restore remains
-unavailable because the current role lacks `CREATEDB`; no post-drill lifecycle,
-restore, retention, RPO, or RTO claim is made.
+Development-only FlyEnv verified PostgreSQL 17.11 was running before the local
+artifact drill, and the custom-format dump/checksum/list checks passed.
+Disposable restore remains unavailable because the current role lacks `CREATEDB`;
+no production backup lifecycle, restore, retention, RPO, or RTO claim is made.
 
 ### 6. Secrets
 
@@ -173,7 +176,7 @@ production enablement is claimed.
 | Schema migration | Locally evidenced | No production execution claim |
 | Tenancy isolation | Locally evidenced | No production traffic claim |
 | HTTP contract | Locally evidenced | No edge deployment claim |
-| Backup/restore | Blocked | `CREATEDB` and FlyEnv lifecycle evidence unavailable |
+| Backup/restore | Blocked | `CREATEDB` blocks local restore; FlyEnv is development-only |
 | Secrets | Documented, unverified | Deployment secret and role receipts required |
 | Private DB network | Documented, unverified | Listener and firewall receipts required |
 | Rollback/recovery authority | Documented, unverified | Named authority and drill receipt required |
