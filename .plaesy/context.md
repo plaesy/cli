@@ -16,7 +16,11 @@
   - GitHub Project item `high_chore-implement-source-specific-migration-and-reconciliation-for-selected-workflow` is `Blocked`.
 - Visual flow IR core focused verification passed **5/5 task checks**; the local Rust test run passed **8/8** `visual_flow_ir` tests, so the task moved to `review` (not `done`).
   - GitHub Project item `high_feature-implement-visual-flow-ir-core-in-rust` is `Review`.
-- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 35, `Review` 4, `Blocked` 4.
-- Local Plaesy board snapshot: backlog 24, review 4, blocked 4, done 107; no todo/doing items.
+- Control-plane availability measurement is blocked because the required 28-day live probe environment and endpoint owner decision do not exist in the checkout.
+  - GitHub Project item `high_chore-measure-control-plane-availability-over-28-days` is `Blocked`.
+- Concurrent-agent isolation is blocked because the task requires an owner-selected deployment profile before choosing the isolation/conflict boundary.
+  - GitHub Project item `high_feature-enforce-isolated-concurrent-agent-changes` is `Blocked`.
+- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 33, `Review` 4, `Blocked` 6.
+- Local Plaesy board snapshot: backlog 22, review 4, blocked 6, done 107; no todo/doing items.
 - Remaining review tasks require reviewer completion; blocked/ready work must not be marked done without evidence or owner approval.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
