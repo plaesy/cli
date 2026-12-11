@@ -9,6 +9,7 @@
 - Verification for that slice: `cargo test -p plaesy-interface-cli --locked server:: -- --test-threads=1` passed 21/21; `cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings` passed; `cargo fmt --all -- --check` and `git diff --check` passed.
 - Wave 1 recovery progress: the crash-recovery backup/restore E2E test exposed an evidence-reference contract mismatch; the test now uses the canonical `sha256:<hash>` reference required by `task_run`, and `cargo test -p plaesy --locked --test run_crash_recovery` passes 3/3.
 - Combined Wave 1 focused verification: HTTP tenancy `16/16`, CLI server `21/21`, operator CLI `3/3`, and crash recovery `3/3` passed in the current checkout.
+- Full facade verification: `CARGO_BUILD_JOBS=1 cargo test -p plaesy --locked` passed all package tests; the install E2E remains intentionally ignored because it writes persistent user PATH state and requires a disposable account.
 - Recovered and compared incumbent research was validated 4/4 and moved from `backlog` to `review`.
   - Evidence index: `C:/Users/User/_/projects/plaesy-cli/audits/cross-product/incumbent-research-comparison-index.md`
   - GitHub Project item `high_chore-recover-and-compare-incumbent-research` is `Review`.

@@ -104,7 +104,10 @@ fn run_exec_records_agent_execution_and_evidence_in_the_run_log() {
     );
     assert!(exec.status.success(), "{}", stderr(&exec));
     let line = stdout(&exec);
-    assert!(line.contains("state=succeeded evidence=sha256:"), "{line}");
+    assert!(
+        line.contains("state=execution_completed outcome=succeeded evidence=sha256:"),
+        "{line}"
+    );
     let hash = line
         .split("evidence=sha256:")
         .nth(1)
@@ -122,9 +125,9 @@ fn run_exec_records_agent_execution_and_evidence_in_the_run_log() {
 
     // The run log holds the start, then the completion that names the stored evidence.
     let log = run_log(root);
-    assert!(log.contains("|r1|1|start"), "{log}");
+    assert!(log.contains("|run:r1:exec|start"), "{log}");
     assert!(
-        log.contains(&format!("|r1|1|complete:sha256:{hash}")),
+        log.contains(&format!("|run:r1|execution_complete_success:sha256:{hash}")),
         "{log}"
     );
 
@@ -132,7 +135,8 @@ fn run_exec_records_agent_execution_and_evidence_in_the_run_log() {
     let show = plaesy(root, &["run", "show", "--run", "r1", "--json"]);
     assert!(show.status.success(), "{}", stderr(&show));
     let view: serde_json::Value = serde_json::from_str(&stdout(&show)).expect("json");
-    assert_eq!(view["state"], "succeeded");
+    assert_eq!(view["state"], "execution_completed");
+    assert_eq!(view["outcome"], "succeeded");
     assert_eq!(view["owner"], "agent-1");
     assert_eq!(view["evidence"], format!("sha256:{hash}"));
 
@@ -168,7 +172,7 @@ fn run_exec_records_agent_execution_and_evidence_in_the_run_log() {
     );
     assert!(failed.status.success(), "{}", stderr(&failed));
     assert!(
-        stdout(&failed).contains("state=failed reason=tool_missing"),
+        stdout(&failed).contains("state=execution_completed outcome=failed reason=tool_missing"),
         "{}",
         stdout(&failed)
     );
