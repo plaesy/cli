@@ -32,7 +32,9 @@ async fn web_flow_renders_real_document() {
     })
     .await
     .expect("viewport");
-    page.goto(&url, None).await.expect("goto web");
+    page.goto(&format!("{url}flows/flw_01J9Z3K8"), None)
+        .await
+        .expect("goto web flow");
     page.locator("h1")
         .wait_for(None)
         .await
@@ -45,7 +47,7 @@ async fn web_flow_renders_real_document() {
         .expect("text")
         .unwrap_or_default();
     assert_eq!(heading, "kirim-faktur");
-    assert_eq!(page.locator("section").count().await.expect("count"), 3);
+    assert_eq!(page.locator("section").count().await.expect("count"), 4);
     assert_eq!(
         page.locator("section h2")
             .first()
@@ -54,6 +56,14 @@ async fn web_flow_renders_real_document() {
             .expect("h2")
             .unwrap_or_default(),
         "Modul"
+    );
+    assert_eq!(
+        page.locator("section[aria-label='Kode Rust'] h2")
+            .text_content()
+            .await
+            .expect("codegen h2")
+            .unwrap_or_default(),
+        "Kode Rust"
     );
 
     if let Ok(path) = std::env::var("PLAESY_WEB_SHOT") {
