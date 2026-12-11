@@ -12,7 +12,9 @@
   - GitHub Project item `high_chore-verify-feature-baseline-across-repositories` is `Blocked`.
 - Operator observability/recovery is blocked because the task explicitly requires an operator-surface decision, but no CLI/API/Studio surface has been selected.
   - GitHub Project item `high_feature-add-operator-observability-and-recovery-controls` is `Blocked`.
-- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 37, `Review` 3, `Blocked` 3.
-- Local Plaesy board snapshot: backlog 26, review 3, blocked 3, done 107; no todo/doing items.
+- Source-specific migration/reconciliation is blocked by its explicit `DEFERRED` owned-path marker and lack of owner reactivation; no migration implementation was started.
+  - GitHub Project item `high_chore-implement-source-specific-migration-and-reconciliation-for-selected-workflow` is `Blocked`.
+- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 36, `Review` 3, `Blocked` 4.
+- Local Plaesy board snapshot: backlog 25, review 3, blocked 4, done 107; no todo/doing items.
 - Remaining review tasks require reviewer completion; blocked/ready work must not be marked done without evidence or owner approval.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
