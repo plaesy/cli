@@ -20,7 +20,9 @@
   - GitHub Project item `high_chore-measure-control-plane-availability-over-28-days` is `Blocked`.
 - Concurrent-agent isolation is blocked because the task requires an owner-selected deployment profile before choosing the isolation/conflict boundary.
   - GitHub Project item `high_feature-enforce-isolated-concurrent-agent-changes` is `Blocked`.
-- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 33, `Review` 4, `Blocked` 6.
-- Local Plaesy board snapshot: backlog 22, review 4, blocked 6, done 107; no todo/doing items.
+- Dependency-only backlog entries were reconciled to `Blocked`: incumbent parity gate, 11-incumbent feature audit, design-code IR decision, canonical capability inventory, and target-profile NFR qualification.
+  - Their Project items are all `Blocked`; no implementation or owner decision was inferred.
+- Current GitHub Project snapshot after reconciliation: 139 items; Plaesy Status `Done` 96, `Backlog` 28, `Review` 4, `Blocked` 11.
+- Local Plaesy board snapshot: backlog 17, review 4, blocked 11, done 107; no todo/doing items.
 - Remaining review tasks require reviewer completion; blocked/ready work must not be marked done without evidence or owner approval.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
