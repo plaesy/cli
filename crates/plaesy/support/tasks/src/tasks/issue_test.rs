@@ -520,6 +520,24 @@ fn rejects_unknown_types_and_duplicate_metadata() {
 }
 
 #[test]
+fn accepts_feature_and_chore_issue_types_from_legacy_task_metadata() {
+    let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let tasks = tasks_dir(dir.path());
+    fs::create_dir_all(tasks.join("todo")).unwrap();
+
+    for (id, kind) in [("feature-task", "feature"), ("chore-task", "chore")] {
+        let folder = tasks.join("todo").join(id);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(TASK_FILE), "---\ntitle: Item\n---\n").unwrap();
+        let mut record = issue(id, None, &[]);
+        record.kind = kind.into();
+        write_metadata_unlocked(&folder, &record).unwrap();
+    }
+
+    assert!(Issue::validate_collection(&tasks).unwrap().is_empty());
+}
+
+#[test]
 fn detects_missing_references_and_cycles() {
     let dir = tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let tasks = tasks_dir(dir.path());

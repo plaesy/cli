@@ -20,7 +20,7 @@ pub struct Args {
     pub category: String,
     /// Task title
     pub title: String,
-    /// Issue type: issue, story, bug, epic, task, or subtask
+    /// Issue type: issue, story, bug, feature, chore, epic, task, or subtask
     #[arg(long = "type", default_value = "task")]
     pub kind: String,
     /// Parent task identifier
@@ -73,7 +73,11 @@ pub fn run(args: &Args, tasks_dir: &Path, spec: &str) -> CliResult {
     if spec.is_empty() {
         return Err("no spec: the current git branch is unknown; pass --spec <folder>".into());
     }
-    if !["issue", "story", "bug", "epic", "task", "subtask"].contains(&args.kind.as_str()) {
+    if ![
+        "issue", "story", "bug", "feature", "chore", "epic", "task", "subtask",
+    ]
+    .contains(&args.kind.as_str())
+    {
         return Err(format!("unknown issue type: {:?}", args.kind).into());
     }
     for (field, value) in [

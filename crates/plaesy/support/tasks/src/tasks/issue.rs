@@ -146,7 +146,7 @@ pub struct Issue {
     /// Current lifecycle folder. Used to disambiguate legacy duplicate names.
     #[serde(skip, default = "default_status")]
     pub status: Status,
-    /// Classification such as issue, story, bug, epic, task, or subtask.
+    /// Classification such as issue, story, bug, feature, chore, epic, task, or subtask.
     #[serde(default = "default_type", rename = "type")]
     pub kind: String,
     /// Optional parent issue identifier.
@@ -394,7 +394,10 @@ impl Issue {
                     problems.push(format!("{id}: cannot be its own parent"));
                 }
             }
-            if !["issue", "story", "bug", "epic", "task", "subtask"].contains(&issue.kind.as_str())
+            if ![
+                "issue", "story", "bug", "feature", "chore", "epic", "task", "subtask",
+            ]
+            .contains(&issue.kind.as_str())
             {
                 problems.push(format!("{id}: unknown type {:?}", issue.kind));
             }
