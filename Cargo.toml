@@ -124,7 +124,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 opt-level = 3
 lto = true
 codegen-units = 1
-strip = true
+# Keep Wasm custom sections intact; Dioxus/wasm-bindgen needs them while packaging the web bundle.
+strip = false
 
 [profile.bench]
 inherits = "release"

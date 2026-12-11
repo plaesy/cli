@@ -4,11 +4,22 @@ Plaesy can run the web flow editor locally with SQLite. This path does not requi
 
 ## Start the local dashboard
 
-The shortest path starts both the SQLite API and the Dioxus web editor:
+The shortest path starts both the SQLite API and the packaged web editor:
 
 ```sh
 target/debug/plaesy.exe --plain web start
 ```
+
+For an installed release, the installer/package must place the compiled web assets in a `web/`
+directory beside the Plaesy binary. End users do **not** need to install `dx`. Developers can use
+the explicit development mode instead:
+
+```sh
+target/debug/plaesy.exe --plain web start --dev
+```
+
+`--dev` is the only mode that requires the Dioxus `dx` tool. A custom packaged asset directory can
+be supplied with `--web-dir <path>` or `PLAESY_WEB_DIR`.
 
 Then open:
 
@@ -16,7 +27,7 @@ Then open:
 http://127.0.0.1:8080/flows/flw_01J9Z3K8
 ```
 
-Use `plaesy web start --help` to override the API bind, web port, or SQLite path.
+Use `plaesy web start --help` to override the API bind, web port, SQLite path, or web asset path.
 
 ## Run the components separately
 

@@ -1,4 +1,4 @@
-.PHONY: help build release test test-one lint fmt fmt-check bench eval lme docs clean model verify reload audit package check-artifacts
+.PHONY: help build release web-release test test-one lint fmt fmt-check bench eval lme docs clean model verify reload audit package check-artifacts
 
 help:
 	@echo "Plaesy CLI - build targets"
@@ -16,7 +16,7 @@ help:
 	@echo "  make model                 Download the ONNX embedding model (one-time)"
 	@echo "  make verify                build + test + lint + fmt-check"
 	@echo "  make audit                 Known-vulnerability scan (needs: cargo install cargo-audit)"
-	@echo "  make package               Release binary + SHA256SUMS in dist/ (manual replacement for CI)"
+	@echo "  make package               Release binary, web assets, and SHA256SUMS in dist/ (manual replacement for CI)"
 	@echo "  make check-artifacts       List machine-local .plaesy files tracked by git (read-only)"
 
 build:
@@ -24,6 +24,9 @@ build:
 
 release:
 	cargo build --release
+
+web-release:
+	dx build --web --package plaesy-interface-client --features web --bin plaesy-web --release
 
 test:
 	cargo test --workspace --locked
@@ -57,11 +60,12 @@ audit:
 # Local packaging of the release binary, equivalent to the old CI bundle step.
 # Unix-style recipe; on Windows run it from Git Bash or WSL.
 PACKAGE_PLATFORM ?= $(shell uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')-$(shell uname -m 2>/dev/null)
-package: release
+package: release web-release
 	@rm -rf dist/package && mkdir -p dist/package
 	cp target/release/plaesy dist/package/
+	cp -r target/dx/plaesy-web/release/web/public dist/package/web
 	cp LICENSE dist/package/
-	tar -czf dist/plaesy-$(PACKAGE_PLATFORM).tar.gz -C dist/package plaesy LICENSE
+	tar -czf dist/plaesy-$(PACKAGE_PLATFORM).tar.gz -C dist/package plaesy web LICENSE
 	cd dist && sha256sum plaesy-$(PACKAGE_PLATFORM).tar.gz > SHA256SUMS
 	@echo "Packaged dist/plaesy-$(PACKAGE_PLATFORM).tar.gz"
 
