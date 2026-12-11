@@ -138,9 +138,7 @@ fn js_generated_module_has_valid_syntax_when_node_is_available() {
             .map(|output| String::from_utf8_lossy(&output.stderr).trim().to_owned())
             .filter(|stderr| !stderr.is_empty())
             .unwrap_or_else(|| "node tidak ditemukan".to_owned());
-        eprintln!(
-            "LEWAT: pemeriksaan sintaks JavaScript dilewati ({detail})"
-        );
+        eprintln!("LEWAT: pemeriksaan sintaks JavaScript dilewati ({detail})");
         return;
     }
     let generated = generate(&example("kirim-faktur.json")).unwrap();
