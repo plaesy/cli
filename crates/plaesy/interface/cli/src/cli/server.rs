@@ -2,7 +2,7 @@
 //!
 //! Config layers, lowest to highest: built-in defaults, the `--config` TOML file, `PLAESY_SERVER_*`
 //! environment variables, then command-line flags. The bind address is loopback by default. A
-//! non-loopback bind is refused until authentication exists (backend plan, slice 4).
+//! non-loopback bind is refused until configured OIDC authentication exists.
 
 use std::future::Future;
 use std::io;
@@ -43,9 +43,6 @@ pub const DEFAULT_DB: &str = ".plaesy/server.sqlite";
 const ENV_PREFIX: &str = "PLAESY_SERVER_";
 /// Explicit opt-in for the PostgreSQL tenancy adapter.
 const TENANCY_DB_ENV: &str = "PLAESY_TENANCY_DB";
-/// Authentication is not implemented yet (slice 3 and 4). Until it is, non-loopback binds stay refused.
-const AUTH_ENABLED: bool = false;
-
 /// Command-line arguments. Security-sensitive switches are file or environment only, on purpose.
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -265,13 +262,15 @@ pub fn run(args: &Args) -> CliResult {
     };
     let env = layer_from_env(|name| std::env::var(name).ok())?;
     let config = resolve(file, env, args.layer())?;
-    check_bind(&config, AUTH_ENABLED)?;
+    // OIDC is opened before the bind gate so a non-loopback listener can only start when
+    // authentication is actually configured and its initial JWKS is available.
+    let verifier = open_verifier()?;
+    check_bind(&config, verifier.is_some())?;
     if !config.bind.ip().is_loopback() && tls_paths().is_none() {
         return Err("bind non-loopback butuh TLS: set PLAESY_TLS_CERT dan PLAESY_TLS_KEY".into());
     }
     // The JWKS fetch and the synchronous PostgreSQL client start their own runtime, so they must
     // run before the async runtime is entered.
-    let verifier = open_verifier()?;
     let tenancy = open_tenancy(select_tenancy_backend(&config).as_ref(), verifier.clone())?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(run_until_shutdown(config, tenancy, verifier))

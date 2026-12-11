@@ -5,6 +5,8 @@
 - Repository source tree is clean after the feature-delivery program checkpoint.
 - Active delivery strategy: `docs/platform/feature-delivery-program.md`. Development slices must continue with local/disposable evidence; production-only receipts are separate gates and do not block safe implementation work.
 - Adopted first vertical slice: `docs/platform/decisions/first-replacement-vertical-slice.md` (web tenancy/control-plane workflow using loopback HTTP, local SQLite, and development-only FlyEnv PostgreSQL integration).
+- Wave 1 implementation progress: `plaesy server` now opens the configured OIDC verifier before evaluating the non-loopback bind gate, so an opted-in non-loopback listener can proceed only when OIDC/JWKS initialization succeeds; the previous hard-coded `AUTH_ENABLED = false` gate was removed.
+- Verification for that slice: `cargo test -p plaesy-interface-cli --locked server:: -- --test-threads=1` passed 21/21; `cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings` passed; `cargo fmt --all -- --check` and `git diff --check` passed.
 - Recovered and compared incumbent research was validated 4/4 and moved from `backlog` to `review`.
   - Evidence index: `C:/Users/User/_/projects/plaesy-cli/audits/cross-product/incumbent-research-comparison-index.md`
   - GitHub Project item `high_chore-recover-and-compare-incumbent-research` is `Review`.
