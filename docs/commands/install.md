@@ -13,7 +13,9 @@ older same-name executable cannot shadow this install. The command never edits m
 On Unix, it updates the active shell startup file, including Nushell's
 `config.nu`; on Windows, it updates the user PATH. Open a new terminal after
 installation. If the PATH update fails, it prints manual instructions and
-leaves the installed binary in place.
+leaves the installed binary in place. When the running binary belongs to a release bundle, the
+adjacent packaged `web/` assets are copied beside the installed binary so `plaesy web start` does
+not require the Dioxus `dx` development tool.
 
 **No flags.** Detects the running executable and copies it into the managed install directory.
 

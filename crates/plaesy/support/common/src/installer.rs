@@ -204,7 +204,47 @@ fn install_from(src: &Path) -> Result<PathBuf, InstallerError> {
             .map_err(|e| InstallerError::io("create install directory", e))?;
     }
     copy_file(src, &dst)?;
+    let Some(parent) = dst.parent() else {
+        return Err(InstallerError::io(
+            "resolve installed asset directory",
+            io::Error::new(io::ErrorKind::InvalidInput, "installed path has no parent"),
+        ));
+    };
+    copy_web_assets(src, parent)?;
     Ok(dst)
+}
+
+fn copy_web_assets(src: &Path, install_dir: &Path) -> Result<(), InstallerError> {
+    let Some(source_dir) = src.parent().map(|parent| parent.join("web")) else {
+        return Ok(());
+    };
+    if !source_dir.is_dir() {
+        return Ok(());
+    }
+    let destination = install_dir.join("web");
+    if destination.exists() {
+        fs::remove_dir_all(&destination)
+            .map_err(|e| InstallerError::io("replace installed web assets", e))?;
+    }
+    copy_directory(&source_dir, &destination)
+}
+
+fn copy_directory(source: &Path, destination: &Path) -> Result<(), InstallerError> {
+    fs::create_dir_all(destination)
+        .map_err(|e| InstallerError::io("create web asset directory", e))?;
+    for entry in
+        fs::read_dir(source).map_err(|e| InstallerError::io("read web asset directory", e))?
+    {
+        let entry = entry.map_err(|e| InstallerError::io("read web asset entry", e))?;
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        if source_path.is_dir() {
+            copy_directory(&source_path, &destination_path)?;
+        } else {
+            copy_file(&source_path, &destination_path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Copies through a unique temporary file, then replaces `dst` with one rename operation.
@@ -308,6 +348,8 @@ pub struct Report {
     pub binary_path: PathBuf,
     /// The installed binary was written because it was missing or different.
     pub binary_copied: bool,
+    /// Packaged web assets were copied beside the installed binary.
+    pub web_copied: bool,
     pub on_path: bool,
 }
 
@@ -337,13 +379,18 @@ fn sync_install() -> Result<Report, InstallerError> {
     let src = running_binary()?;
     let dst = installed_path()?;
     let binary_copied = binary_differs(&src, &dst)?;
-    if binary_copied {
+    let web_copied = src
+        .parent()
+        .map(|parent| parent.join("web").is_dir())
+        .unwrap_or(false);
+    if binary_copied || web_copied {
         install_from(&src)?;
     }
 
     Ok(Report {
         binary_path: dst,
         binary_copied,
+        web_copied,
         on_path: on_path(&install_dir()?),
     })
 }

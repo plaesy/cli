@@ -48,6 +48,29 @@ fn differing_digest_is_detected() {
 }
 
 #[test]
+fn copy_web_assets_keeps_packaged_runtime_assets_beside_the_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bundle");
+    let install = dir.path().join("install");
+    fs::create_dir_all(source.join("web/assets")).unwrap();
+    fs::write(source.join("web/index.html"), "<html>web</html>").unwrap();
+    fs::write(source.join("web/assets/app.js"), "console.log('ok')").unwrap();
+    let binary = source.join("plaesy");
+    fs::write(&binary, "binary").unwrap();
+
+    copy_web_assets(&binary, &install).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(install.join("web/index.html")).unwrap(),
+        "<html>web</html>"
+    );
+    assert_eq!(
+        fs::read_to_string(install.join("web/assets/app.js")).unwrap(),
+        "console.log('ok')"
+    );
+}
+
+#[test]
 fn confirm_defaults_to_no() {
     assert!(confirm(io::Cursor::new("y\n"), ""));
     assert!(confirm(io::Cursor::new("YES\n"), ""));
