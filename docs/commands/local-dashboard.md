@@ -2,7 +2,27 @@
 
 Plaesy can run the web flow editor locally with SQLite. This path does not require PostgreSQL, OIDC, or a remote service.
 
-## Start the local document API
+## Start the local dashboard
+
+The shortest path starts both the SQLite API and the Dioxus web editor:
+
+```sh
+target/debug/plaesy.exe --plain web start
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8080/flows/flw_01J9Z3K8
+```
+
+Use `plaesy web start --help` to override the API bind, web port, or SQLite path.
+
+## Run the components separately
+
+For debugging, the API and web editor can still be started independently.
+
+### Start the local document API
 
 From the repository root, start the loopback-only server in one terminal:
 
@@ -27,7 +47,7 @@ Expected response:
 {"ok":true}
 ```
 
-## Start the web editor
+### Start the web editor
 
 In a second terminal, start the Dioxus web client and point it at the local API:
 
