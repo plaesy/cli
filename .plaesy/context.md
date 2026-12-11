@@ -1,8 +1,8 @@
 # Current project context
 
 - Branch: `mahbubzulkarnain/main`
-- Last source commit: `d3e33c7b` (`test: fix crash recovery evidence reference`)
-- Repository source tree is clean after the latest Wave 1 implementation checkpoint.
+- Last source commit: `e2744244` (`feat: add plaesy web start command`), verified on `origin/mahbubzulkarnain/main`.
+- Repository source tree is clean after the local dashboard CLI ergonomics slice.
 - Active delivery strategy: `docs/platform/feature-delivery-program.md`. Development slices must continue with local/disposable evidence; production-only receipts are separate gates and do not block safe implementation work.
 - Adopted first vertical slice: `docs/platform/decisions/first-replacement-vertical-slice.md` (web tenancy/control-plane workflow using loopback HTTP, local SQLite, and development-only FlyEnv PostgreSQL integration).
 - Wave 1 implementation progress: `plaesy server` now opens the configured OIDC verifier before evaluating the non-loopback bind gate, so an opted-in non-loopback listener can proceed only when OIDC/JWKS initialization succeeds; the previous hard-coded `AUTH_ENABLED = false` gate was removed.
@@ -44,3 +44,5 @@
 - Review revalidation this loop: visual-flow codegen `6/6` and Dioxus client default/web suites `234/234` and `259/259` passed; PostgreSQL production readiness remains in `review` at `9/12` because target-environment/live readiness evidence is still unavailable. FlyEnv is explicitly documented as development-only and not a production receipt; no task was promoted to `done`.
 - Remaining review tasks require reviewer completion; production-gate unknowns must not block unrelated development lanes.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
+- Local dashboard CLI ergonomics: added `plaesy web start`, which launches the loopback SQLite API and Dioxus web editor together, configures local CORS, prints the flow URL, and terminates the API when the web process exits. Component-by-component commands remain available for debugging in `docs/commands/local-dashboard.md`.
+- Verification after the CLI slice: `cargo test -p plaesy-interface-cli --locked web` passed 3/3; `cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, `plaesy web --help`, and `plaesy web start --help` passed. Remote branch SHA is `e2744244e4439f5e5780e037ab0e03b44cd25fd5`.
