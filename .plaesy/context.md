@@ -1,8 +1,10 @@
 # Current project context
 
 - Branch: `mahbubzulkarnain/main`
-- Last source commit: `101ed717` (`fix: accept legacy task issue types`)
-- Repository source tree is clean; no new source change was required this loop.
+- Last source commit: `29d025ea` (`docs: separate FlyEnv development evidence`)
+- Repository source tree is clean after the feature-delivery program checkpoint.
+- Active delivery strategy: `docs/platform/feature-delivery-program.md`. Development slices must continue with local/disposable evidence; production-only receipts are separate gates and do not block safe implementation work.
+- Adopted first vertical slice: `docs/platform/decisions/first-replacement-vertical-slice.md` (web tenancy/control-plane workflow using loopback HTTP, local SQLite, and development-only FlyEnv PostgreSQL integration).
 - Recovered and compared incumbent research was validated 4/4 and moved from `backlog` to `review`.
   - Evidence index: `C:/Users/User/_/projects/plaesy-cli/audits/cross-product/incumbent-research-comparison-index.md`
   - GitHub Project item `high_chore-recover-and-compare-incumbent-research` is `Review`.
@@ -27,5 +29,5 @@
 - Project status mapping follows GitHub Projects semantics: built-in `Status` is the coarse board signal (`Backlog` → `Todo`, `Review`/`Blocked` → `In Progress`, `Done` → `Done`), while `Plaesy Status` remains the evidence/lifecycle source of truth. This prevents blocked or review-gated work from appearing ready in the default board without conflating it with completion.
 - This mapping was applied and read back for all 15 `Review`/`Blocked` items; all now have built-in `Status: In Progress` while retaining their custom lifecycle status.
 - Review revalidation this loop: incumbent research `4/4`, install/backup/restore/rollback `5/5`, and visual-flow IR `5/5` checks passed; PostgreSQL production readiness remains in `review` at `9/12` because target-environment/live readiness evidence is still unavailable. FlyEnv is explicitly documented as development-only and not a production receipt; no task was promoted to `done`.
-- Remaining review tasks require reviewer completion; blocked/ready work must not be marked done without evidence or owner approval.
+- Remaining review tasks require reviewer completion; production-gate unknowns must not block unrelated development lanes.
 - Verification this loop: `tasks validate --run high_chore-recover-and-compare-incumbent-research` passed 4/4; `git diff --check` passed; `plaesy status --plain` passed.
