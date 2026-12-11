@@ -17,7 +17,7 @@
 //!
 //! Stdout hanya berisi pesan JSON-RPC, satu per baris.
 
-use plaesy_service::port::{DocumentStore, StoreError};
+use plaesy_service::port::{DocumentStore, SessionStore, StoreError};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::{Component, Path};
@@ -28,8 +28,7 @@ use std::sync::Mutex;
 pub const PROTOCOL_VERSION: u64 = 1;
 
 /// Pesan yang dikirim saat `session/prompt`, bila belum ada model terpasang.
-pub const NO_MODEL_TEXT: &str =
-    "Plaesy belum punya model bahasa terpasang. Pesan diterima, tetapi tidak ada jawaban yang dihasilkan.";
+pub const NO_MODEL_TEXT: &str = "Plaesy belum punya model bahasa terpasang. Pesan diterima, tetapi tidak ada jawaban yang dihasilkan.";
 
 const SESSION_KIND: &str = "acp.session";
 
@@ -227,7 +226,7 @@ pub trait ModelBackend: Send + Sync {
 
 /// Agen ACP di atas sebuah penyimpanan dokumen.
 pub struct Agent<'a> {
-    store: &'a dyn DocumentStore,
+    store: SessionStore<'a>,
     model: Option<Box<dyn ModelBackend + 'a>>,
     /// `clientCapabilities` dari `initialize`. `Null` sebelum initialize.
     client: Mutex<Value>,
@@ -239,7 +238,7 @@ impl<'a> Agent<'a> {
     #[must_use]
     pub fn new(store: &'a dyn DocumentStore) -> Self {
         Self {
-            store,
+            store: SessionStore::new(store),
             model: None,
             client: Mutex::new(Value::Null),
             next_id: AtomicU64::new(0),
@@ -250,7 +249,7 @@ impl<'a> Agent<'a> {
     #[must_use]
     pub fn with_model(store: &'a dyn DocumentStore, model: Box<dyn ModelBackend + 'a>) -> Self {
         Self {
-            store,
+            store: SessionStore::new(store),
             model: Some(model),
             client: Mutex::new(Value::Null),
             next_id: AtomicU64::new(0),

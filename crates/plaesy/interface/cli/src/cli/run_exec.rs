@@ -8,14 +8,18 @@
 
 use super::{find_run, open_log, DEFAULT_MAX_ATTEMPTS};
 use crate::cli::{project_authz as pa, CliResult};
+use plaesy_adapter_runstore::RunSink;
 use plaesy_adapter_runtime::adapter::{
-    outcome_violations, CancelFlag, ExecutionAdapter, FakeAdapter, Outcome, Script,
+    outcome_violations, CancelFlag, ExecutionAdapter, FakeAdapter, OperationIdentity, Outcome,
+    Script,
 };
 use plaesy_common::evidence::EvidenceStore;
 use plaesy_domain_identity::authz::Action;
 use plaesy_domain_identity::identity::PrincipalId;
 use plaesy_domain_workflow::task_run::status::status_line;
-use plaesy_domain_workflow::task_run::{list_runs, recover, replay, Event, Run, RunState};
+use plaesy_domain_workflow::task_run::{
+    list_runs, recover, replay, CompletionOutcome, Event, EventIdentity, Run, RunState,
+};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -70,7 +74,18 @@ pub fn exec_at(
     if run.state != RunState::Queued {
         return Err(format!("run cannot start from its state: {}", status_line(&run)).into());
     }
-    run.apply_logged(&log, &Event::Start)?;
+    let start_identity = EventIdentity::new(
+        &run.project_id,
+        &run.session_id,
+        &format!("{run_id}-exec-start"),
+        log.recover()?.records.len() as u64 + 1,
+        &format!("{}:exec", run.idempotency_key),
+    )?;
+    if !run.apply_idempotent_logged(&log, &Event::Start, &start_identity)? {
+        return Err("execution request was already applied".into());
+    }
+    // The local controller session is closed before the adapter outcome is durable.
+    run.apply_logged(&log, &Event::SessionClose)?;
 
     let mut adapter = FakeAdapter::new(script(outcome, run_id, &run, reason));
     let result = adapter.execute(&run.task_id, &CancelFlag::new());
@@ -83,6 +98,127 @@ pub fn exec_at(
     };
     run.apply_logged(&log, &event)?;
     println!("{} owner={}", status_line(&run), run.owner);
+    Ok(())
+}
+
+/// Persists the deferred-work boundary after execution has completed.
+pub fn settle_deferred_at(
+    root: &Path,
+    run_id: &str,
+    principal: Option<&str>,
+    reason: &str,
+) -> CliResult {
+    pa::validate_id("run", run_id)?;
+    if reason.trim().is_empty() || reason.contains(['\n', '\r']) {
+        return Err("settlement reason must not be empty and must not contain a line break".into());
+    }
+    let caller = pa::caller(principal)?;
+    let store = pa::load_store(root)?;
+    let log = open_log(root)?;
+    let mut run = find_run(&log, run_id)?;
+    let owner = PrincipalId::new(&run.owner);
+    pa::authorize(root, &store, &caller, &Action::Start { run_owner: owner })?
+        .map_err(pa::denied)?;
+    run.apply_logged(&log, &Event::WaitForDeferredWork)?;
+    run.apply_logged(
+        &log,
+        &Event::SettleDeferredWork {
+            reason: reason.to_owned(),
+        },
+    )?;
+    println!("{} owner={}", status_line(&run), run.owner);
+    Ok(())
+}
+
+/// Reconciles an ambiguous run using the fake adapter and records the durable result.
+pub fn reconcile_at(
+    root: &Path,
+    run_id: &str,
+    principal: Option<&str>,
+    project_id: Option<&str>,
+    attempt: Option<u32>,
+    idempotency_key: Option<&str>,
+) -> CliResult {
+    let mut adapter = FakeAdapter::new(Script::Timeout);
+    reconcile_at_with_adapter(
+        root,
+        run_id,
+        principal,
+        project_id,
+        attempt,
+        idempotency_key,
+        &mut adapter,
+    )
+}
+
+/// Testable reconciliation boundary with an injected adapter.
+pub fn reconcile_at_with_adapter(
+    root: &Path,
+    run_id: &str,
+    principal: Option<&str>,
+    project_id: Option<&str>,
+    attempt: Option<u32>,
+    idempotency_key: Option<&str>,
+    adapter: &mut dyn ExecutionAdapter,
+) -> CliResult {
+    pa::validate_id("run", run_id)?;
+    if let Some(project) = project_id {
+        pa::validate_id("project", project)?;
+    }
+    if let Some(key) = idempotency_key {
+        pa::validate_id("idempotency_key", key)?;
+    }
+    if attempt == Some(0) {
+        return Err("attempt must be greater than zero".into());
+    }
+
+    let caller = pa::caller(principal)?;
+    let store = pa::load_store(root)?;
+    let log = open_log(root)?;
+    let mut run = find_run(&log, run_id)?;
+    let owner = PrincipalId::new(&run.owner);
+    pa::authorize(root, &store, &caller, &Action::Start { run_owner: owner })?
+        .map_err(pa::denied)?;
+    if project_id.is_some_and(|value| value != run.project_id)
+        || attempt.is_some_and(|value| value != run.attempt)
+        || idempotency_key.is_some_and(|value| value != run.idempotency_key)
+    {
+        return Err("reconciliation identity conflicts with the persisted run".into());
+    }
+    if !matches!(run.state, RunState::AmbiguousExternalOutcome { .. }) {
+        return Err(format!(
+            "run cannot be reconciled from its state: {}",
+            status_line(&run)
+        )
+        .into());
+    }
+
+    let operation = OperationIdentity::new(
+        run.project_id.clone(),
+        run.run_id.clone(),
+        run.attempt,
+        run.idempotency_key.clone(),
+    )?;
+    let event = Event::ReconcileExternal {
+        outcome: adapter.reconcile(&operation),
+    };
+    let identity = EventIdentity::new(
+        &run.project_id,
+        &run.session_id,
+        &format!("{run_id}-reconcile"),
+        log.recover()?.records.len() as u64 + 1,
+        &format!("reconcile:{}", operation.idempotency_key),
+    )?;
+    let appended = run.apply_idempotent_logged(&log, &event, &identity)?;
+    if appended {
+        println!("{} owner={}", status_line(&run), run.owner);
+    } else {
+        println!(
+            "{} owner={} (already reconciled)",
+            status_line(&run),
+            run.owner
+        );
+    }
     Ok(())
 }
 
@@ -106,16 +242,20 @@ fn event_for(root: &Path, outcome: &Outcome) -> Event {
         Outcome::Succeeded { evidence } => {
             let store = EvidenceStore::open(root.join(".plaesy").join(EVIDENCE_DIR));
             match store.put(evidence.as_bytes()) {
-                Ok(stored) => Event::Complete {
-                    evidence: format!("sha256:{}", stored.sha256),
+                Ok(stored) => Event::ExecutionComplete {
+                    outcome: CompletionOutcome::Succeeded {
+                        evidence: format!("sha256:{}", stored.sha256),
+                    },
                 },
                 Err(_) => Event::Fail {
                     reason: "evidence_write_failed".to_owned(),
                 },
             }
         }
-        Outcome::Failed { reason } => Event::Fail {
-            reason: reason.clone(),
+        Outcome::Failed { reason } => Event::ExecutionComplete {
+            outcome: CompletionOutcome::Failed {
+                reason: reason.clone(),
+            },
         },
         Outcome::TimedOut => Event::Timeout,
         Outcome::Cancelled => Event::Cancel,
@@ -165,16 +305,40 @@ pub fn show_at(root: &Path, run_id: &str, as_json: bool) -> CliResult {
     Ok(())
 }
 
-/// JSON view of a run. `evidence` is the stored SHA-256 when the run succeeded, otherwise null.
+/// JSON view of a run, including evidence or a reason when the state carries one.
 fn run_json(run: &Run) -> Value {
-    let (state, evidence) = match &run.state {
-        RunState::Queued => ("queued", None),
-        RunState::Running => ("running", None),
-        RunState::Succeeded { evidence } => ("succeeded", Some(evidence.clone())),
-        RunState::Failed { .. } => ("failed", None),
-        RunState::TimedOut => ("timed_out", None),
-        RunState::Cancelled => ("cancelled", None),
-        RunState::Interrupted => ("interrupted", None),
+    let (state, evidence, reason) = match &run.state {
+        RunState::Queued => ("queued", None, None),
+        RunState::Running => ("running", None, None),
+        RunState::Succeeded { evidence } => ("succeeded", Some(evidence.clone()), None),
+        RunState::Failed { reason } => ("failed", None, Some(reason.clone())),
+        RunState::TimedOut => ("timed_out", None, None),
+        RunState::Cancelled => ("cancelled", None, None),
+        RunState::Interrupted => ("interrupted", None, None),
+        RunState::AmbiguousExternalOutcome { reason } => {
+            ("ambiguous_external_outcome", None, Some(reason.clone()))
+        }
+        RunState::SessionClosed => ("session_closed", None, None),
+        RunState::ExecutionCompleted { outcome } => match outcome {
+            CompletionOutcome::Succeeded { evidence } => {
+                ("execution_completed", Some(evidence.clone()), None)
+            }
+            CompletionOutcome::Failed { reason } | CompletionOutcome::Unknown { reason } => {
+                ("execution_completed", None, Some(reason.clone()))
+            }
+        },
+        RunState::WaitingForDeferredWork => ("waiting_for_deferred_work", None, None),
+        RunState::DeferredWorkSettled { reason } => {
+            ("deferred_work_settled", None, Some(reason.clone()))
+        }
+    };
+    let outcome = match &run.state {
+        RunState::ExecutionCompleted { outcome } => Some(match outcome {
+            CompletionOutcome::Succeeded { .. } => "succeeded",
+            CompletionOutcome::Failed { .. } => "failed",
+            CompletionOutcome::Unknown { .. } => "unknown",
+        }),
+        _ => None,
     };
     json!({
         "task_id": run.task_id,
@@ -184,6 +348,8 @@ fn run_json(run: &Run) -> Value {
         "state": state,
         "owner": run.owner,
         "evidence": evidence,
+        "reason": reason,
+        "outcome": outcome,
         "status": status_line(run),
     })
 }

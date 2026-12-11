@@ -65,4 +65,8 @@ For local development, `make reload` builds the debug binary and runs its `insta
 replaces the binary in the normal per-user install directory and ensures that directory is on the
 user PATH; it does not create a separate development install path.
 
+For the reproducible install, repair, upgrade, uninstall, and bounded restore checks, see
+[install lifecycle verification](install-lifecycle.md). That runbook keeps unavailable deployment
+backup/rollback behavior explicitly **UNKNOWN** rather than inferring it from local tests.
+
 See [command index](README.md).

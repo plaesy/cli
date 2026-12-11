@@ -1,0 +1,53 @@
+{
+  "id": "high_feature-wire-postgres-runtime-selection",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/done/high_feature-wire-postgres-runtime-selection/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria",
+      "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/done/high_feature-wire-postgres-runtime-selection/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "focused-server-tests",
+      "check": "Server configuration tests pass",
+      "run": "cargo test -p plaesy-interface-cli --locked server::server_test:: -- --test-threads=1",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "test"
+    },
+    {
+      "id": "package-tests",
+      "check": "CLI package tests pass",
+      "run": "cargo test -p plaesy-interface-cli --locked",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "test"
+    },
+    {
+      "id": "clippy",
+      "check": "CLI package Clippy passes",
+      "run": "cargo clippy -p plaesy-interface-cli --all-targets --locked -- -D warnings",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "test"
+    },
+    {
+      "id": "format",
+      "check": "Workspace formatting passes",
+      "run": "cargo fmt --all -- --check",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "test"
+    }
+  ]
+}

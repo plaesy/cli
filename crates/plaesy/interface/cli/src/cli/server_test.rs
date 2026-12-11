@@ -23,7 +23,98 @@ fn default_bind_is_loopback_8790() {
     let config = resolve(Layer::default(), Layer::default(), Layer::default()).expect("defaults");
     assert_eq!(config.bind, "127.0.0.1:8790".parse().expect("addr"));
     assert_eq!(config.db, PathBuf::from(DEFAULT_DB));
+    assert!(config.tenancy.is_none());
     assert!(check_bind(&config, false).is_ok());
+}
+
+#[test]
+fn missing_tenancy_configuration_keeps_local_runtime_unconfigured() {
+    let config = resolve(Layer::default(), Layer::default(), Layer::default()).expect("defaults");
+    assert_eq!(config.tenancy, None);
+}
+
+#[test]
+fn malformed_tenancy_configuration_is_a_typed_startup_error() {
+    let result = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("not-a-postgres-url".to_owned()),
+            ..Layer::default()
+        },
+    );
+    assert_eq!(result, Err(ConfigError::BadTenancyDatabase));
+}
+
+#[test]
+fn valid_tenancy_configuration_selects_postgres_without_connecting_during_parse() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("postgresql://127.0.0.1/plaesy".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("postgres config");
+    assert_eq!(
+        config.tenancy,
+        Some(TenancyBackend::Postgres {
+            url: "postgresql://127.0.0.1/plaesy".to_owned()
+        })
+    );
+}
+
+#[test]
+fn sqlite_tenancy_configuration_selects_a_local_persistent_backend() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("sqlite:.plaesy/tenancy.sqlite".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("sqlite config");
+    assert_eq!(
+        config.tenancy,
+        Some(TenancyBackend::Sqlite {
+            path: PathBuf::from(".plaesy/tenancy.sqlite")
+        })
+    );
+}
+
+#[test]
+fn sqlite_tenancy_round_trips_the_domain_snapshot() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("tenancy.sqlite");
+    let mut store = SqliteTenancy::open(&path).expect("open sqlite tenancy");
+    let mut tenancy = Tenancy::new();
+    let user = plaesy_domain_identity::tenancy::UserId::new("root");
+    tenancy.register_user(user.clone());
+    tenancy.bootstrap_super_admin(&user).expect("bootstrap");
+    store.save(&tenancy).expect("save");
+    let loaded = store.load().expect("load");
+    assert_eq!(loaded.snapshot(), tenancy.snapshot());
+}
+
+#[test]
+fn configured_backend_is_consumed_by_runtime_selection() {
+    let config = resolve(
+        Layer::default(),
+        Layer::default(),
+        Layer {
+            tenancy_db: Some("postgresql://127.0.0.1/plaesy".to_owned()),
+            ..Layer::default()
+        },
+    )
+    .expect("postgres config");
+    assert_eq!(
+        select_tenancy_backend(&config),
+        Some(TenancyBackend::Postgres {
+            url: "postgresql://127.0.0.1/plaesy".to_owned()
+        })
+    );
 }
 
 #[test]
@@ -58,6 +149,7 @@ fn environment_reads_prefixed_keys_and_skips_empty_values() {
         "PLAESY_SERVER_CORS_ORIGINS" => {
             Some("https://a.example, http://localhost:5173 ,".to_owned())
         }
+        "PLAESY_TENANCY_DB" => Some("postgresql://127.0.0.1/plaesy".to_owned()),
         _ => None,
     })
     .expect("env");
@@ -71,6 +163,10 @@ fn environment_reads_prefixed_keys_and_skips_empty_values() {
             "https://a.example".to_owned(),
             "http://localhost:5173".to_owned()
         ])
+    );
+    assert_eq!(
+        env.tenancy_db.as_deref(),
+        Some("postgresql://127.0.0.1/plaesy")
     );
 }
 
@@ -285,5 +381,32 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
 
     let rest = "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
     let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+}
+
+#[tokio::test]
+async fn sqlite_backend_mounts_the_authenticated_tenancy_http_flow() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let backend = TenancyBackend::Sqlite {
+        path: directory.path().join("tenancy.sqlite"),
+    };
+    let source: KeySource = Arc::new(|| Ok(r#"{"keys":[]}"#.to_owned()));
+    let verifier = Arc::new(
+        Verifier::with_source(
+            "https://auth.example.test/realms/plaesy",
+            "plaesy-api",
+            source,
+        )
+        .expect("verifier"),
+    );
+    let tenancy = open_tenancy(Some(&backend), Some(verifier.clone()))
+        .expect("open sqlite tenancy")
+        .expect("tenancy app");
+    let docs = open_store(&directory.path().join("docs.sqlite")).expect("docs store");
+    let response = raw_request(
+        build_app(docs, Some(tenancy), &[], Some(verifier)),
+        "GET /v1/tenancy/orgs HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }

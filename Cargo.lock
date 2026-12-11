@@ -6796,6 +6796,7 @@ name = "plaesy-adapter-tenancy-postgres"
 version = "0.0.1"
 dependencies = [
  "plaesy-domain-identity",
+ "plaesy-service",
  "postgres",
 ]
 
@@ -6966,6 +6967,7 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -7040,6 +7042,7 @@ dependencies = [
  "toml",
  "tower-http",
  "ureq 3.5.0",
+ "url",
 ]
 
 [[package]]
@@ -7168,6 +7171,7 @@ dependencies = [
  "plaesy-domain-data",
  "plaesy-domain-design",
  "plaesy-domain-flow",
+ "plaesy-domain-identity",
  "plaesy-kernel",
  "serde_json",
 ]

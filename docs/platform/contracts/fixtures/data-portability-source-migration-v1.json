@@ -1,0 +1,113 @@
+{
+  "contract": "plaesy.data-portability-source-migration",
+  "version": 1,
+  "fixture_id": "data-portability-source-migration-v1",
+  "source": {
+    "name": "fixture-source",
+    "version": "synthetic-1",
+    "scope": "fixture-001",
+    "snapshot": {
+      "projects": [
+        {"id": "p-1", "name": "Alpha"},
+        {"id": "p-2", "name": "Beta"}
+      ],
+      "tasks": [
+        {"id": "t-1", "project_id": "p-1", "name": "First"},
+        {"id": "t-2", "project_id": "p-1", "name": "Second"},
+        {"id": "t-3", "project_id": "p-missing", "name": "Orphan"},
+        {"id": "t-4", "project_id": "p-1", "name": "Lossy"}
+      ]
+    },
+    "snapshot_sha256": "7067bad52e2a97dd7d819f494856421a07f97ead4bdcc8aee5f0b463d850cce2"
+  },
+  "workflow": {
+    "id": "synthetic-project-task",
+    "version": "1"
+  },
+  "manifest": {
+    "member_encoding": "canonical JSONL: UTF-8, sorted keys, newline per record",
+    "members": {
+      "entities/project.jsonl": "ebfcf001394999d7f421cd47900235a4bb171382fab611c6355987ec7cf5f99a",
+      "entities/task.jsonl": "0bfd2d275b0fe1a1723a8471ab9d9d663741048a7208f8d35077de74a5d6a08c",
+      "relations/task-project.jsonl": "7c95e697c18013828dedb1a6370f2a306d36a51b55c1d5d42069c5d10f5fd5df"
+    },
+    "manifest_sha256": "9bdc974a8b6d47aa223e32068e818af959a571f438d66d28262f06a6c1a9d5b1"
+  },
+  "records": {
+    "projects": [
+      {
+        "source_id": "p-1",
+        "target_id": "project-1",
+        "payload": {"name": "Alpha", "owner_email": "owner@example.test"},
+        "payload_sha256": "df76205e1d148c81a3193fb108a66789d57a4e30ae43639728c0aabeae4bd5b7"
+      },
+      {
+        "source_id": "p-2",
+        "target_id": "project-1",
+        "payload": {"name": "Beta", "owner_email": "other@example.test"},
+        "payload_sha256": "c22c123f3e720749147ee583b1664ee29b0c17fd3622dbb1d055ffcec7f8455d"
+      }
+    ],
+    "tasks": [
+      {
+        "source_id": "t-1",
+        "target_id": "task-1",
+        "payload": {"name": "First", "project_id": "p-1", "status": "open"},
+        "payload_sha256": "cf118fba5010f608a3cb64ee4a63fd9c4d91376517fa21c94ade06226cd96532"
+      },
+      {
+        "source_id": "t-1",
+        "target_id": "task-1",
+        "payload": {"name": "First", "project_id": "p-1", "status": "open"},
+        "payload_sha256": "cf118fba5010f608a3cb64ee4a63fd9c4d91376517fa21c94ade06226cd96532"
+      },
+      {
+        "source_id": "t-2",
+        "target_id": "task-2",
+        "payload": {"name": "Second", "project_id": "p-1", "status": "open"},
+        "payload_sha256": "5ccc73b3bfc2cd1928c5d9843887237dba1802cd135765508f8c5abae7babcf1"
+      },
+      {
+        "source_id": "t-2",
+        "target_id": "task-2",
+        "payload": {"name": "Second (edited)", "project_id": "p-1", "status": "open"},
+        "payload_sha256": "0d7d02213bd8d746217b43c83bbcb73ee892e036f4b331deb85f1c37c419b181"
+      },
+      {
+        "source_id": "t-3",
+        "target_id": "task-3",
+        "payload": {"name": "Orphan", "project_id": "p-missing", "status": "open"},
+        "payload_sha256": "1d7bee4552dac817fc151b16d958b9609f7b4faf866feac7b36dc81035e3b96d"
+      },
+      {
+        "source_id": "t-4",
+        "target_id": "task-4",
+        "payload": {"custom_field": "not-supported", "name": "Lossy", "project_id": "p-1", "status": "open"},
+        "payload_sha256": "ac5c94682cb9c4d098f0ac1b7f97b7074b5813807d3ad6a9b4017706f47f889c"
+      }
+    ]
+  },
+  "relations": [
+    {"source_id": "t-1", "target_id": "p-1", "relation_type": "belongs_to"},
+    {"source_id": "t-2", "target_id": "p-1", "relation_type": "belongs_to"},
+    {"source_id": "t-3", "target_id": "p-missing", "relation_type": "belongs_to"},
+    {"source_id": "t-4", "target_id": "p-1", "relation_type": "belongs_to"}
+  ],
+  "expected": {
+    "default_policy": "reject-conflict",
+    "exact_duplicates": 1,
+    "same_key_different_payload": 1,
+    "identity_collisions": 1,
+    "unresolved_references": 1,
+    "unsupported_fields": 1,
+    "apply_allowed": false,
+    "dry_run_source_mutated": false,
+    "rollback_source_mutated": false,
+    "required_outcomes": [
+      "DuplicateConflict",
+      "IdentityMappingConflict",
+      "ReferentialIntegrityFailure",
+      "LossReport"
+    ]
+  }
+}

@@ -27,9 +27,11 @@ use plaesy_interface_http::tenancy::{
 };
 use plaesy_interface_http::ws::{ws_router, WsApp};
 use plaesy_interface_http::{router_with_cors, SharedStore};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::net::TcpListener;
+use url::Url;
 
 use super::CliResult;
 
@@ -39,6 +41,8 @@ pub const DEFAULT_BIND: &str = "127.0.0.1:8790";
 pub const DEFAULT_DB: &str = ".plaesy/server.sqlite";
 /// Prefix for environment overrides, for example `PLAESY_SERVER_BIND`.
 const ENV_PREFIX: &str = "PLAESY_SERVER_";
+/// Explicit opt-in for the PostgreSQL tenancy adapter.
+const TENANCY_DB_ENV: &str = "PLAESY_TENANCY_DB";
 /// Authentication is not implemented yet (slice 3 and 4). Until it is, non-loopback binds stay refused.
 const AUTH_ENABLED: bool = false;
 
@@ -72,6 +76,7 @@ impl Args {
 pub struct Layer {
     pub bind: Option<String>,
     pub db: Option<PathBuf>,
+    pub tenancy_db: Option<String>,
     pub allow_non_loopback: Option<bool>,
     pub tls_terminated_upstream: Option<bool>,
     pub cors_origins: Option<Vec<String>>,
@@ -84,6 +89,7 @@ impl Layer {
         Layer {
             bind: higher.bind.or(self.bind),
             db: higher.db.or(self.db),
+            tenancy_db: higher.tenancy_db.or(self.tenancy_db),
             allow_non_loopback: higher.allow_non_loopback.or(self.allow_non_loopback),
             tls_terminated_upstream: higher
                 .tls_terminated_upstream
@@ -106,6 +112,17 @@ pub enum ConfigError {
     NonLoopbackRefused,
     #[error("bind non-loopback belum diizinkan: autentikasi perangkat belum aktif")]
     AuthRequired,
+    #[error("konfigurasi database tenancy tidak valid")]
+    BadTenancyDatabase,
+}
+
+/// Persistence adapter selected for tenancy at server startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TenancyBackend {
+    /// SQLite is the local/default development tenancy backend.
+    Sqlite { path: PathBuf },
+    /// PostgreSQL is selected only when explicitly configured.
+    Postgres { url: String },
 }
 
 /// Configuration after all layers are merged and checked.
@@ -116,6 +133,7 @@ pub struct ServerConfig {
     pub allow_non_loopback: bool,
     pub tls_terminated_upstream: bool,
     pub cors_origins: Vec<String>,
+    pub tenancy: Option<TenancyBackend>,
 }
 
 /// Builds the `Layer` for `PLAESY_SERVER_*` variables. `get` returns the raw value of a variable.
@@ -143,6 +161,9 @@ pub fn layer_from_env(get: impl Fn(&str) -> Option<String>) -> Result<Layer, Con
                 .filter(|origin| !origin.is_empty())
                 .collect()
         }),
+        tenancy_db: get(TENANCY_DB_ENV)
+            .filter(|value| !value.is_empty())
+            .or_else(|| read("TENANCY_DB").map(|(_, value)| value)),
     })
 }
 
@@ -170,13 +191,42 @@ pub fn resolve(file: Layer, env: Layer, flags: Layer) -> Result<ServerConfig, Co
     for origin in &cors_origins {
         validate_origin(origin)?;
     }
+    let tenancy = parse_tenancy_backend(merged.tenancy_db)?;
     Ok(ServerConfig {
         bind,
         db: merged.db.unwrap_or_else(|| PathBuf::from(DEFAULT_DB)),
         allow_non_loopback: merged.allow_non_loopback.unwrap_or(false),
         tls_terminated_upstream: merged.tls_terminated_upstream.unwrap_or(false),
         cors_origins,
+        tenancy,
     })
+}
+
+fn parse_tenancy_backend(value: Option<String>) -> Result<Option<TenancyBackend>, ConfigError> {
+    let Some(url) = value.filter(|value| !value.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if let Some(path) = url.strip_prefix("sqlite:") {
+        let path = path.strip_prefix("//").unwrap_or(path);
+        if path.trim().is_empty() {
+            return Err(ConfigError::BadTenancyDatabase);
+        }
+        return Ok(Some(TenancyBackend::Sqlite {
+            path: PathBuf::from(path),
+        }));
+    }
+    let parsed = Url::parse(&url).map_err(|_| ConfigError::BadTenancyDatabase)?;
+    if !matches!(parsed.scheme(), "postgres" | "postgresql")
+        || parsed.host_str().is_none()
+        || parsed.path().trim_matches('/').is_empty()
+    {
+        return Err(ConfigError::BadTenancyDatabase);
+    }
+    Ok(Some(TenancyBackend::Postgres { url }))
+}
+
+fn select_tenancy_backend(config: &ServerConfig) -> Option<TenancyBackend> {
+    config.tenancy.clone()
 }
 
 fn validate_origin(origin: &str) -> Result<(), ConfigError> {
@@ -222,7 +272,7 @@ pub fn run(args: &Args) -> CliResult {
     // The JWKS fetch and the synchronous PostgreSQL client start their own runtime, so they must
     // run before the async runtime is entered.
     let verifier = open_verifier()?;
-    let tenancy = open_tenancy(verifier.clone())?;
+    let tenancy = open_tenancy(select_tenancy_backend(&config).as_ref(), verifier.clone())?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(run_until_shutdown(config, tenancy, verifier))
 }
@@ -421,25 +471,31 @@ pub fn open_verifier() -> Result<Option<Arc<Verifier>>, Box<dyn std::error::Erro
     )?)))
 }
 
-/// Opens the PostgreSQL tenancy store when `PLAESY_TENANCY_DB` is set. Without it, the tenancy
-/// routes are not mounted. The URL is never printed. The tenancy routes use `verifier`, which
-/// comes from [`open_verifier`].
+/// Opens the selected PostgreSQL tenancy store. Without explicit tenancy configuration, the
+/// tenancy routes are not mounted. The URL is never printed. The tenancy routes use `verifier`,
+/// which comes from [`open_verifier`].
 ///
 /// # Errors
 ///
 /// Missing OIDC settings, or connection or migration errors from PostgreSQL.
 pub fn open_tenancy(
+    backend: Option<&TenancyBackend>,
     verifier: Option<Arc<Verifier>>,
 ) -> Result<Option<TenancyApp>, Box<dyn std::error::Error>> {
-    let Ok(url) = std::env::var("PLAESY_TENANCY_DB") else {
+    let Some(backend) = backend else {
         return Ok(None);
     };
     let verifier = verifier.ok_or(
         "PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE wajib diisi bila PLAESY_TENANCY_DB dipakai",
     )?;
-    let mut store = TenancyStore::connect(&url)?;
-    store.migrate()?;
-    let shared: SharedTenancy = Arc::new(Mutex::new(PgTenancy { store }));
+    let shared: SharedTenancy = match backend {
+        TenancyBackend::Sqlite { path } => Arc::new(Mutex::new(SqliteTenancy::open(path)?)),
+        TenancyBackend::Postgres { url } => {
+            let mut store = TenancyStore::connect(url)?;
+            store.migrate()?;
+            Arc::new(Mutex::new(PgTenancy { store }))
+        }
+    };
     Ok(Some(TenancyApp {
         store: shared,
         verifier,
@@ -565,6 +621,67 @@ fn fetch_jwks(issuer: &str) -> Result<String, Box<dyn std::error::Error>> {
 /// Adapter from the HTTP port to the PostgreSQL store.
 struct PgTenancy {
     store: TenancyStore,
+}
+
+/// Small local SQLite tenancy adapter. The domain snapshot remains the storage boundary so the
+/// local backend and PostgreSQL backend exercise the same authorization rules.
+struct SqliteTenancy {
+    connection: rusqlite::Connection,
+}
+
+impl SqliteTenancy {
+    fn open(path: &Path) -> Result<Self, rusqlite::Error> {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        }
+        let connection = rusqlite::Connection::open(path)?;
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tenancy_state (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL)",
+        )?;
+        Ok(Self { connection })
+    }
+}
+
+impl TenancyStorage for SqliteTenancy {
+    fn load(&mut self) -> Result<Tenancy, String> {
+        let snapshot = self
+            .connection
+            .query_row(
+                "SELECT snapshot FROM tenancy_state WHERE id = 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        snapshot
+            .map(|value| serde_json::from_str(&value).map(Tenancy::from_snapshot))
+            .transpose()
+            .map_err(|error| error.to_string())
+            .map(|value| value.unwrap_or_else(Tenancy::new))
+    }
+
+    fn save(&mut self, tenancy: &Tenancy) -> Result<(), String> {
+        let snapshot =
+            serde_json::to_string(&tenancy.snapshot()).map_err(|error| error.to_string())?;
+        let transaction = self
+            .connection
+            .transaction()
+            .map_err(|error| error.to_string())?;
+        transaction
+            .execute("DELETE FROM tenancy_state WHERE id = 1", [])
+            .map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                "INSERT INTO tenancy_state (id, snapshot) VALUES (1, ?1)",
+                [&snapshot],
+            )
+            .map_err(|error| error.to_string())?;
+        transaction.commit().map_err(|error| error.to_string())
+    }
 }
 
 impl TenancyStorage for PgTenancy {

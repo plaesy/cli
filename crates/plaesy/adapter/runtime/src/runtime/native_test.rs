@@ -5,6 +5,22 @@ fn cargo() -> PathBuf {
 }
 
 #[test]
+fn bounded_runtime_native_reconciliation_never_infers_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = NativeProcessAdapter::new(
+        cargo(),
+        vec!["--version".into()],
+        dir.path(),
+        Duration::from_secs(60),
+        vec![cargo()],
+    );
+    let operation = OperationIdentity::new("project-1", "run-1", 1, "request-1").unwrap();
+    assert!(matches!(
+        adapter.reconcile(&operation),
+        ReconciliationOutcome::Unresolved { .. }
+    ));
+}
+#[test]
 fn bounded_runtime_native_allowed_program_reports_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let mut adapter = NativeProcessAdapter::new(

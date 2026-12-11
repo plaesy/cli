@@ -11,7 +11,7 @@ use plaesy_domain_identity::authz::Action;
 use plaesy_domain_identity::identity::PrincipalId;
 use plaesy_domain_workflow::task_run::migrate::open_run_log;
 use plaesy_domain_workflow::task_run::status::status_line;
-use plaesy_domain_workflow::task_run::{list_runs, replay, submit, Event, Run};
+use plaesy_domain_workflow::task_run::{list_runs, replay, submit_scoped, Event, Run};
 use std::error::Error;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -39,6 +39,15 @@ pub enum Command {
         /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
         #[arg(long)]
         principal: Option<String>,
+        /// Project identity persisted with the run.
+        #[arg(long)]
+        project: Option<String>,
+        /// Controller session identity persisted with the run.
+        #[arg(long)]
+        session: Option<String>,
+        /// Idempotency identity for the protected execution request.
+        #[arg(long)]
+        idempotency_key: Option<String>,
     },
     /// Move a queued run to running. Records the transition only; no adapter runs.
     Start {
@@ -73,6 +82,36 @@ pub enum Command {
         /// Failure reason, used with `--outcome fail`.
         #[arg(long, default_value = "scripted_failure")]
         reason: String,
+    },
+    /// Record deferred-work settlement after execution completion.
+    Settle {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
+        #[arg(long)]
+        principal: Option<String>,
+        /// Settlement reason.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Reconcile an ambiguous external operation through the fake execution adapter.
+    Reconcile {
+        /// Run id.
+        #[arg(long)]
+        run: String,
+        /// Caller principal. Defaults to `PLAESY_PRINCIPAL`.
+        #[arg(long)]
+        principal: Option<String>,
+        /// Provider project identity. Derived from the persisted run when omitted.
+        #[arg(long)]
+        project: Option<String>,
+        /// Provider attempt identity. Derived from the persisted run when omitted.
+        #[arg(long)]
+        attempt: Option<u32>,
+        /// Provider idempotency identity. Derived from the persisted run when omitted.
+        #[arg(long)]
+        idempotency_key: Option<String>,
     },
     /// List every run in the project's run log. Read-only.
     List {
@@ -111,7 +150,18 @@ pub fn run(args: &Args) -> CliResult {
             task,
             run,
             principal,
-        } => submit_at(&root, task, run.as_deref(), principal.as_deref()),
+            project,
+            session,
+            idempotency_key,
+        } => submit_at_scoped(
+            &root,
+            task,
+            run.as_deref(),
+            principal.as_deref(),
+            project.as_deref(),
+            session.as_deref(),
+            idempotency_key.as_deref(),
+        ),
         Command::Start { run, principal } => {
             change_at(&root, run, principal.as_deref(), Change::Start)
         }
@@ -124,6 +174,25 @@ pub fn run(args: &Args) -> CliResult {
             outcome,
             reason,
         } => run_exec::exec_at(&root, run, principal.as_deref(), *outcome, reason),
+        Command::Settle {
+            run,
+            principal,
+            reason,
+        } => run_exec::settle_deferred_at(&root, run, principal.as_deref(), reason),
+        Command::Reconcile {
+            run,
+            principal,
+            project,
+            attempt,
+            idempotency_key,
+        } => run_exec::reconcile_at(
+            &root,
+            run,
+            principal.as_deref(),
+            project.as_deref(),
+            *attempt,
+            idempotency_key.as_deref(),
+        ),
         Command::List { json } => run_exec::list_at(&root, *json),
         Command::Show { run, json } => run_exec::show_at(&root, run, *json),
     }
@@ -140,6 +209,19 @@ pub fn submit_at(
     run_id: Option<&str>,
     principal: Option<&str>,
 ) -> CliResult {
+    submit_at_scoped(root, task, run_id, principal, None, None, None)
+}
+
+/// Queues a run with explicit lifecycle identity, while retaining the legacy entry point.
+pub fn submit_at_scoped(
+    root: &Path,
+    task: &str,
+    run_id: Option<&str>,
+    principal: Option<&str>,
+    project_id: Option<&str>,
+    session_id: Option<&str>,
+    idempotency_key: Option<&str>,
+) -> CliResult {
     pa::validate_id("task", task)?;
     if let Some(id) = run_id {
         pa::validate_id("run", id)?;
@@ -149,7 +231,22 @@ pub fn submit_at(
     pa::authorize(root, &store, &caller, &Action::Submit)?.map_err(pa::denied)?;
     let log = open_log(root)?;
     let run_id = run_id.map_or_else(generated_run_id, str::to_owned);
-    let mut run = submit(&log, task, &run_id, DEFAULT_MAX_ATTEMPTS, &caller)?;
+    let project_id = project_id.map_or_else(|| default_project_id(root), str::to_owned);
+    let session_id = session_id.map_or_else(generated_session_id, str::to_owned);
+    let idempotency_key = idempotency_key.map_or_else(|| format!("run:{run_id}"), str::to_owned);
+    pa::validate_id("project", &project_id)?;
+    pa::validate_id("session", &session_id)?;
+    pa::validate_id("idempotency_key", &idempotency_key)?;
+    let mut run = submit_scoped(
+        &log,
+        &project_id,
+        task,
+        &run_id,
+        &session_id,
+        &idempotency_key,
+        DEFAULT_MAX_ATTEMPTS,
+        &caller,
+    )?;
     stamp(&log, &mut run)?;
     println!("{} owner={}", status_line(&run), run.owner);
     Ok(())
@@ -214,6 +311,20 @@ fn generated_run_id() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
     format!("run-{millis}")
+}
+
+fn generated_session_id() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis());
+    format!("cli-session-{millis}")
+}
+
+fn default_project_id(root: &Path) -> String {
+    root.file_name().map_or_else(
+        || "project".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 #[path = "run_exec.rs"]

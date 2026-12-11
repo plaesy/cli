@@ -1,0 +1,9 @@
+{
+  "id": "high_chore-verify-postgres-backup-restore-and-migration-recovery",
+  "type": "chore",
+  "depends_on": [
+    "high_feature-wire-postgres-runtime-selection",
+    "high_chore-define-postgres-schema-migration-lifecycle"
+  ],
+  "labels": ["postgresql", "backup", "restore", "migration", "phase-verification"]
+}

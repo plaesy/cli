@@ -364,6 +364,16 @@ fn status_frontmatter_is_prepared_without_mutating_source_bytes() {
     assert_eq!(updated, b"---\ntitle: Example\nstatus: doing\n---\nbody\n");
 }
 
+#[test]
+fn status_frontmatter_repair_preserves_windows_line_endings() {
+    let original = b"---\r\nspec: example\r\nstatus: backlog\r\n---\r\nbody\r\n";
+    let updated = with_frontmatter_status(original, Status::Done);
+    assert_eq!(
+        updated,
+        b"---\r\nspec: example\r\nstatus: done\r\n---\r\nbody\r\n"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn moving_task_does_not_write_through_symlinked_task_directory() {

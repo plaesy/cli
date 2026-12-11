@@ -1,0 +1,46 @@
+{
+  "id": "high_chore-audit-work-management-and-os-products",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria section",
+      "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "spec-index-lists-task",
+      "check": "Spec task index lists this task",
+      "run": "grep -q 'high_chore-audit-work-management-and-os-products' .plaesy/spec/plaesy-agent-platform/README.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "frontmatter-present",
+      "check": "task.md has spec, topic and status frontmatter",
+      "run": "head -1 .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md | grep -q '^---$' && grep -q '^spec:' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md && grep -q '^status:' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
+      "expected": "pass",
+      "status": "pending",
+      "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Work-management and OS audit passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown audits/cross-product/work-management-and-os-products.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
+    }
+  ]
+}
