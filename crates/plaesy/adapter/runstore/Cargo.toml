@@ -10,6 +10,7 @@ description = "Log run berbasis file dengan checksum dan ekor terpotong (adapter
 [dependencies]
 plaesy-domain-identity = { path = "../../domain/identity" }
 plaesy-domain-workflow = { path = "../../domain/workflow" }
+plaesy-service = { path = "../../service" }
 sha2 = { workspace = true }
 
 [dev-dependencies]

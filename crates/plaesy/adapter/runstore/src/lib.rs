@@ -1,9 +1,11 @@
 //! File-backed run log (adapter). Implements the `RunSink` port of `plaesy-domain-workflow`.
 
 pub mod authz_audit;
+pub mod execution;
 pub mod file;
 
 pub use authz_audit::AuthzAuditLog;
+pub use execution::DevelopmentRunExecutor;
 pub use file::{checksum, RunLog};
 pub use plaesy_domain_workflow::runstore::{Recovered, RunLogError, RunSink};
 

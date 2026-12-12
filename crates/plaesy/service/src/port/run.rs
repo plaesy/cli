@@ -63,11 +63,22 @@ pub trait RunExecutionPort {
     fn submit(&self, request: RunRequest) -> Result<RunSnapshot, RunServiceError>;
 
     /// Executes a queued run through the configured development/runtime adapter.
-    fn execute(&self, run_id: &str, owner: &str) -> Result<RunSnapshot, RunServiceError>;
+    fn execute(
+        &self,
+        task_id: &str,
+        run_id: &str,
+        owner: &str,
+    ) -> Result<RunSnapshot, RunServiceError>;
 
     /// Cancels a queued or running run owned by the caller.
-    fn cancel(&self, run_id: &str, owner: &str) -> Result<RunSnapshot, RunServiceError>;
+    fn cancel(
+        &self,
+        task_id: &str,
+        run_id: &str,
+        owner: &str,
+    ) -> Result<RunSnapshot, RunServiceError>;
 
     /// Reads one run without changing its durable state.
-    fn get(&self, run_id: &str, owner: &str) -> Result<RunSnapshot, RunServiceError>;
+    fn get(&self, task_id: &str, run_id: &str, owner: &str)
+        -> Result<RunSnapshot, RunServiceError>;
 }
