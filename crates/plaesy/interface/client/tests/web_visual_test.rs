@@ -66,6 +66,37 @@ async fn web_flow_renders_real_document() {
         "Kode Rust"
     );
 
+    let initial_modules = page
+        .locator("button.module-card")
+        .count()
+        .await
+        .expect("module cards");
+    assert!(
+        initial_modules > 0,
+        "fixture harus menampilkan minimal satu modul"
+    );
+    assert_eq!(
+        page.locator("button.palette-item")
+            .count()
+            .await
+            .expect("palette items"),
+        5,
+        "palette workflow harus menampilkan lima jenis node"
+    );
+    page.locator("button.palette-item")
+        .first()
+        .click(None)
+        .await
+        .expect("tambah node dari palette");
+    assert_eq!(
+        page.locator("button.module-card")
+            .count()
+            .await
+            .expect("module cards after add"),
+        initial_modules + 1,
+        "menambah node dari palette harus memperbarui canvas"
+    );
+
     if let Ok(path) = std::env::var("PLAESY_WEB_SHOT") {
         page.screenshot_to_file(std::path::Path::new(&path), None)
             .await
