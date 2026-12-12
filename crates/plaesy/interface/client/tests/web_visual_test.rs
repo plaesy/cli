@@ -195,6 +195,15 @@ async fn web_flow_renders_real_document() {
         initial_modules + 1,
         "node yang disimpan harus tetap ada setelah reload"
     );
+    assert!(
+        page.locator("button.module-card")
+            .nth(1)
+            .inner_text()
+            .await
+            .expect("teks koneksi setelah reload")
+            .contains("invoice ← m1.invoice.id"),
+        "koneksi yang disimpan harus tetap ada setelah reload"
+    );
 
     if let Ok(path) = std::env::var("PLAESY_WEB_SHOT") {
         page.screenshot_to_file(std::path::Path::new(&path), None)
