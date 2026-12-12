@@ -131,6 +131,32 @@ async fn web_flow_renders_real_document() {
         before_nudge, after_nudge,
         "nudge keyboard harus mengubah posisi"
     );
+    let second_module = page.locator("button.module-card").nth(1);
+    second_module.click(None).await.expect("pilih modul tujuan");
+    page.locator("#connect-input")
+        .fill("invoice", None)
+        .await
+        .expect("isi nama input koneksi");
+    page.locator("#connect-module")
+        .select_option("m1", None)
+        .await
+        .expect("pilih modul sumber koneksi");
+    page.locator("#connect-path")
+        .fill("invoice.id", None)
+        .await
+        .expect("isi path sumber koneksi");
+    page.locator(".connect-form button")
+        .click(None)
+        .await
+        .expect("sambungkan modul");
+    assert!(
+        second_module
+            .inner_text()
+            .await
+            .expect("teks modul tersambung")
+            .contains("invoice ← m1.invoice.id"),
+        "koneksi baru harus tampil pada kartu modul"
+    );
     assert_eq!(
         page.locator(".palette > button.palette-item")
             .count()
