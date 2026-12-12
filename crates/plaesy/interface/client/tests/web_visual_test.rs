@@ -209,6 +209,30 @@ async fn web_flow_renders_real_document() {
         initial_modules + 1,
         "menambah node dari palette harus memperbarui canvas"
     );
+    page.locator("#undo-flow")
+        .click(None)
+        .await
+        .expect("batalkan penambahan node");
+    assert_eq!(
+        page.locator("button.module-card")
+            .count()
+            .await
+            .expect("module cards after undo"),
+        initial_modules,
+        "undo harus menghapus perubahan terakhir"
+    );
+    page.locator("#redo-flow")
+        .click(None)
+        .await
+        .expect("ulangi penambahan node");
+    assert_eq!(
+        page.locator("button.module-card")
+            .count()
+            .await
+            .expect("module cards after redo"),
+        initial_modules + 1,
+        "redo harus mengembalikan perubahan terakhir"
+    );
     page.locator("#save-flow")
         .click(None)
         .await

@@ -715,8 +715,8 @@ fn FlowWorkspace(
                         span { "{zoom_percent}%" }
                         button { "aria-label": msg::ZOOM_IN_LABEL, onclick: move |_| editor.zoom_by(1.1), "+" }
                     }
-                    button { class: "button button-save", onclick: move |_| editor.undo_step(), "{msg::UNDO_LABEL}" }
-                    button { class: "button button-save", onclick: move |_| editor.redo_step(), "{msg::REDO_LABEL}" }
+                    button { id: "undo-flow", class: "button button-save", onclick: move |_| editor.undo_step(), "{msg::UNDO_LABEL}" }
+                    button { id: "redo-flow", class: "button button-save", onclick: move |_| editor.redo_step(), "{msg::REDO_LABEL}" }
                     button { class: "button button-validate", onclick: move |_| {
                         #[cfg(feature = "web")]
                         editor.check_with_server();
