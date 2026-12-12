@@ -64,7 +64,7 @@
     {
       "id": "adapter-tests-pass",
       "check": "Adapter tests pass (unit and loopback end-to-end)",
-      "run": "cargo test -p plaesy-adapter-work-management --locked jira",
+      "run": "cargo test -p plaesy-adapter-work-management --locked jira -- --test-threads=1",
       "expected": "pass",
       "status": "failed",
       "histories": [
@@ -82,12 +82,17 @@
           "at": "2026-12-12T00:49:09Z",
           "actual": "adapter-tests-pass: output hash changed since the receipt was written",
           "run": "cargo test -p plaesy-adapter-work-management --locked jira"
+        },
+        {
+          "at": "2026-12-12T00:53:00Z",
+          "actual": "adapter-tests-pass: output hash changed since the receipt was written",
+          "run": "cargo test -p plaesy-adapter-work-management --locked jira -- --test-threads=1"
         }
       ],
       "receipt": {
         "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/adapter-tests-pass.out",
         "exit_code": 0,
-        "sha256": "aa2a0757997488814e3dce0fe924471e84243161d4716699f9d34ca30988a22a"
+        "sha256": "2ba6c454699f89ba1caf98f17f03b888a41ced2b0cb08cb27c135c5887b61658"
       },
       "evidence": "test"
     },
