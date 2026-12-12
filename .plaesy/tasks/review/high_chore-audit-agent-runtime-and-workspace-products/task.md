@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: plaesy-agent-platform
 title: Audit agent runtime and workspace products
 phase: research
-status: backlog
+status: review
 ---
 
 # Audit agent runtime and workspace products

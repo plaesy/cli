@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: plaesy-agent-platform
 title: Audit creative authoring products
 phase: research
-status: backlog
+status: review
 ---
 
 # Audit creative authoring products

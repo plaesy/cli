@@ -6,7 +6,13 @@
       "check": "Task file exists",
       "run": "test -s .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-work-management-and-os-products/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -14,7 +20,13 @@
       "check": "Task has acceptance criteria section",
       "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-work-management-and-os-products/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -22,7 +34,13 @@
       "check": "Spec task index lists this task",
       "run": "grep -q 'high_chore-audit-work-management-and-os-products' .plaesy/spec/plaesy-agent-platform/README.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-work-management-and-os-products/spec-index-lists-task.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -30,7 +48,13 @@
       "check": "task.md has spec, topic and status frontmatter",
       "run": "head -1 .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md | grep -q '^---$' && grep -q '^spec:' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md && grep -q '^status:' .plaesy/tasks/*/high_chore-audit-work-management-and-os-products/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-work-management-and-os-products/frontmatter-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -40,6 +64,11 @@
       "expected": "pass",
       "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-work-management-and-os-products/behavior-evidence.out",
+        "exit_code": 0,
+        "sha256": "b9919e0af15ce28f6c89b78237c4613413033345e1fee493ee91e6458aea4c0b"
+      },
       "evidence": "test"
     }
   ]

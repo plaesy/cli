@@ -1,16 +1,16 @@
 ---
 spec: plaesy-agent-platform
-topic: chore-audit-deckcraft-capability-ledger
-title: Audit DeckCraft capability ledger
+topic: chore-audit-nimbalyst-capability-ledger
+title: Audit Nimbalyst capability ledger
 phase: research
-status: backlog
+status: review
 ---
 
-# Audit DeckCraft capability ledger
+# Audit Nimbalyst capability ledger
 
 ## Goal
 
-Produce a cited, bounded, leaf-capability ledger for DeckCraft that can be reconciled into the program backlog without implying parity or owner-approved scope.
+Produce a cited, bounded, leaf-capability ledger for Nimbalyst that can be reconciled into the program backlog without implying parity or owner-approved scope.
 
 ## Scope
 
@@ -36,7 +36,7 @@ Produce a cited, bounded, leaf-capability ledger for DeckCraft that can be recon
 
 ## Dependencies
 
-- Parent family task: `high_chore-audit-creative-authoring-products`.
+- Parent family task: `high_chore-audit-agent-runtime-and-workspace-products`.
 - `high_chore-complete-evidence-backed-feature-audit-for-11-incumbents` and `high_chore-verify-feature-baseline-across-repositories`.
 - Use pinned discovery snapshots unless owner-approved baselines are supplied; label the distinction.
 

@@ -1,16 +1,16 @@
 ---
 spec: plaesy-agent-platform
-topic: chore-audit-nimbalyst-capability-ledger
-title: Audit Nimbalyst capability ledger
+topic: chore-audit-wordcraft-capability-ledger
+title: Audit WordCraft capability ledger
 phase: research
-status: backlog
+status: review
 ---
 
-# Audit Nimbalyst capability ledger
+# Audit WordCraft capability ledger
 
 ## Goal
 
-Produce a cited, bounded, leaf-capability ledger for Nimbalyst that can be reconciled into the program backlog without implying parity or owner-approved scope.
+Produce a cited, bounded, leaf-capability ledger for WordCraft that can be reconciled into the program backlog without implying parity or owner-approved scope.
 
 ## Scope
 
@@ -36,7 +36,7 @@ Produce a cited, bounded, leaf-capability ledger for Nimbalyst that can be recon
 
 ## Dependencies
 
-- Parent family task: `high_chore-audit-agent-runtime-and-workspace-products`.
+- Parent family task: `high_chore-audit-creative-authoring-products`.
 - `high_chore-complete-evidence-backed-feature-audit-for-11-incumbents` and `high_chore-verify-feature-baseline-across-repositories`.
 - Use pinned discovery snapshots unless owner-approved baselines are supplied; label the distinction.
 

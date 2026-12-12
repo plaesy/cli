@@ -1,16 +1,16 @@
 ---
 spec: plaesy-agent-platform
-topic: chore-audit-wordcraft-capability-ledger
-title: Audit WordCraft capability ledger
+topic: chore-audit-deckcraft-capability-ledger
+title: Audit DeckCraft capability ledger
 phase: research
-status: backlog
+status: review
 ---
 
-# Audit WordCraft capability ledger
+# Audit DeckCraft capability ledger
 
 ## Goal
 
-Produce a cited, bounded, leaf-capability ledger for WordCraft that can be reconciled into the program backlog without implying parity or owner-approved scope.
+Produce a cited, bounded, leaf-capability ledger for DeckCraft that can be reconciled into the program backlog without implying parity or owner-approved scope.
 
 ## Scope
 

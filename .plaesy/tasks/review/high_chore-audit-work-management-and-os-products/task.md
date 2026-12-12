@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: plaesy-agent-platform
 title: Audit work management and OS automation products
 phase: research
-status: backlog
+status: review
 ---
 
 # Audit work management and OS automation products

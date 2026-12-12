@@ -98,12 +98,17 @@
           "at": "2026-11-19T17:29:54Z",
           "actual": "exit code 127",
           "run": "target/debug/plaesy.exe validate markdown docs/platform/audits/wordcraft.md --no-baseline"
+        },
+        {
+          "at": "2026-12-12T00:37:09Z",
+          "actual": "ledger-lint: output hash changed since the receipt was written",
+          "run": "export PATH=\"$HOME/.local/bin:$PATH\" && target/debug/plaesy.exe validate markdown docs/platform/audits/wordcraft.md --no-baseline"
         }
       ],
       "receipt": {
         "output": ".plaesy/receipts/high_chore-audit-wordcraft-capability-ledger/ledger-lint.out",
         "exit_code": 0,
-        "sha256": "6f21df0f507d14b90ba628987ad82a16aab7324cfa28391be52722271fa65876"
+        "sha256": "b9919e0af15ce28f6c89b78237c4613413033345e1fee493ee91e6458aea4c0b"
       },
       "evidence": "test"
     },
@@ -139,6 +144,11 @@
       "expected": "pass",
       "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_chore-audit-wordcraft-capability-ledger/behavior-evidence.out",
+        "exit_code": 0,
+        "sha256": "b9919e0af15ce28f6c89b78237c4613413033345e1fee493ee91e6458aea4c0b"
+      },
       "evidence": "test"
     }
   ]
