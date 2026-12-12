@@ -6,7 +6,7 @@
       "check": "Task file exists",
       "run": "test -s .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T16:51:43Z",
@@ -14,6 +14,11 @@
           "run": "test -s .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -21,7 +26,7 @@
       "check": "Task has acceptance section",
       "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T16:51:43Z",
@@ -29,6 +34,11 @@
           "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -36,7 +46,7 @@
       "check": "Draft owner decision on scope, sync, mapping, and auth is recorded",
       "run": "grep -q '## Owner decision (draft assumption; confirm provider details before implementation)' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T16:51:43Z",
@@ -44,6 +54,11 @@
           "run": "grep -q '## Owner decision (draft assumption; confirm provider details before implementation)' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/owner-decision-recorded.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -51,26 +66,42 @@
       "check": "Adapter tests pass (unit and loopback end-to-end)",
       "run": "cargo test -p plaesy-adapter-work-management --locked jira",
       "expected": "pass",
-      "status": "passed",
-      "histories": [],
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-12T00:45:38Z",
+          "actual": "adapter-tests-pass: output hash changed since the receipt was written",
+          "run": "cargo test -p plaesy-adapter-work-management --locked jira"
+        },
+        {
+          "at": "2026-12-12T00:48:35Z",
+          "actual": "adapter-tests-pass: output hash changed since the receipt was written",
+          "run": "cargo test -p plaesy-adapter-work-management --locked jira"
+        },
+        {
+          "at": "2026-12-12T00:49:09Z",
+          "actual": "adapter-tests-pass: output hash changed since the receipt was written",
+          "run": "cargo test -p plaesy-adapter-work-management --locked jira"
+        }
+      ],
       "receipt": {
         "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/adapter-tests-pass.out",
         "exit_code": 0,
-        "sha256": "f9c02fb9b40d979da04a0d9cc9dca4eb12ae7a0c49ad30c9f1e69653d1b317bd"
+        "sha256": "aa2a0757997488814e3dce0fe924471e84243161d4716699f9d34ca30988a22a"
       },
       "evidence": "test"
     },
     {
       "id": "cli-end-to-end-pass",
       "check": "plaesy work end-to-end test passes through the real binary",
-      "run": "cargo test -p plaesy --locked --test work_cli jira",
+      "run": "cargo test -p plaesy --locked --test work_cli",
       "expected": "pass",
       "status": "passed",
       "histories": [],
       "receipt": {
         "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/cli-end-to-end-pass.out",
         "exit_code": 0,
-        "sha256": "f2709fa028bbf3200720c41f464287308245481c804a74cc1bb04a60f7040ce4"
+        "sha256": "c88dcf9d96d1ab808d21fe92a2dc9944b359f514d1dd0bb6bb9faa3386349a7e"
       },
       "evidence": "test"
     },
@@ -79,7 +110,7 @@
       "check": "Draft covers capabilities, authentication, tenant scope, rate limits, idempotency, conflicts, and UNKNOWNs",
       "run": "grep -q '^## Proposed contract' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Authentication and authorization' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Project and tenant scope' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Rate limits and request budgeting' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Idempotency and replay contract' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Conflict and retry policy' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^## UNKNOWNs requiring owner/provider confirmation' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T16:51:43Z",
@@ -87,6 +118,11 @@
           "run": "grep -q '^## Proposed contract' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Authentication and authorization' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Project and tenant scope' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Rate limits and request budgeting' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Idempotency and replay contract' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^### Conflict and retry policy' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md && grep -q '^## UNKNOWNs requiring owner/provider confirmation' .plaesy/tasks/*/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/task.md"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/bounded-contract-headings-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     }
   ]

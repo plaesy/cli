@@ -6,8 +6,13 @@
       "check": "Task file exists",
       "run": "target/debug/plaesy.exe --plain tasks show high_feature-draft-integrate-openproject-as-an-external-work-management-adapter >/dev/null",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -15,8 +20,13 @@
       "check": "Task has acceptance section",
       "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -24,8 +34,13 @@
       "check": "Draft contract is recorded",
       "run": "grep -q '^## Proposed contract' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/owner-decision-recorded.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -33,8 +48,13 @@
       "check": "Draft covers auth, scope, rate limits, idempotency, conflict/retry, and UNKNOWNs",
       "run": "grep -q '^## Authentication and authorization' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Project and tenant scope' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Idempotency and retry contract' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## Conflict and retry policy' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md && grep -q '^## UNKNOWNs requiring owner/provider confirmation' .plaesy/tasks/*/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/task.md",
       "expected": "pass",
-      "status": "pending",
+      "status": "passed",
       "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/high_feature-draft-integrate-openproject-as-an-external-work-management-adapter/required-risk-contracts-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     }
   ]

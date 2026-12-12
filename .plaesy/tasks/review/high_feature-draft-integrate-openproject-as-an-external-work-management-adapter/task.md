@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: feature-draft-integrate-openproject-as-an-external-work-management-adapter
 title: Draft: integrate OpenProject as an external work-management adapter
 phase: implement
-status: backlog
+status: review
 ---
 
 # Draft: integrate OpenProject as an external work-management adapter

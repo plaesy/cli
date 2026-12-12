@@ -10,6 +10,10 @@ status: backlog
 
 Status: DRAFT for owner review. This document is a bounded design contract, not an approval to ship, a compatibility promise, or evidence of production readiness.
 
+## Owner decision (draft assumption; confirm provider details before implementation)
+
+This draft assumes a Jira Cloud REST v3, single-site and single-project integration using runtime-injected credentials, explicit linked-issue writes, Plaesy as the task-state source of truth, bounded reads, and fail-closed conflict handling. These are draft assumptions for review, not owner approval; the UNKNOWNs below remain unresolved until the owner records the supported deployment, authentication method, scope, mapping, and conflict policy.
+
 ## Goal
 
 Let Plaesy read Jira issues and explicitly project selected Plaesy task-status changes to linked Jira issues without making Jira the source of truth.
