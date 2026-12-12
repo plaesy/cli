@@ -39,6 +39,23 @@ async fn web_flow_renders_real_document() {
         .wait_for(None)
         .await
         .expect("heading muncul");
+    page.locator("#save-flow")
+        .wait_for(None)
+        .await
+        .expect("tombol simpan muncul");
+    let status = page.locator(".status-line");
+    let mut status_text = String::new();
+    for _ in 0..20 {
+        status_text = status.inner_text().await.expect("status editor");
+        if status_text.contains("Tersimpan ke server HTTP") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    assert!(
+        status_text.contains("Tersimpan ke server HTTP"),
+        "server API belum siap: {status_text}"
+    );
     assert_eq!(
         page.locator("header.topbar").count().await.expect("topbar"),
         1
@@ -114,6 +131,23 @@ async fn web_flow_renders_real_document() {
             .expect("module cards after add"),
         initial_modules + 1,
         "menambah node dari palette harus memperbarui canvas"
+    );
+    page.locator("#save-flow")
+        .click(None)
+        .await
+        .expect("simpan flow");
+    page.reload(None).await.expect("reload halaman flow");
+    page.locator("h1")
+        .wait_for(None)
+        .await
+        .expect("heading setelah reload");
+    assert_eq!(
+        page.locator("button.module-card")
+            .count()
+            .await
+            .expect("module cards after reload"),
+        initial_modules + 1,
+        "node yang disimpan harus tetap ada setelah reload"
     );
 
     if let Ok(path) = std::env::var("PLAESY_WEB_SHOT") {

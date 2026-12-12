@@ -723,7 +723,7 @@ fn FlowWorkspace(
                         #[cfg(not(feature = "web"))]
                         editor.check();
                     }, "{msg::VALIDATE_LABEL}" }
-                    button { class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, server_available), "{msg::SAVE_DRAFT_LABEL}" }
+                    button { id: "save-flow", class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, server_available), "{msg::SAVE_DRAFT_LABEL}" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",
