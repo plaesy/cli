@@ -8,6 +8,7 @@ pub mod documents;
 pub mod port;
 pub mod validate;
 
+pub use port::run::{RunExecutionPort, RunRequest, RunServiceError, RunSnapshot};
 pub use validate::{validate_document, ValidationReport};
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 //! `id`. Port ini tidak tahu tentang SQL atau berkas; itu urusan adapter.
 
 pub mod http;
+pub mod run;
 pub mod tenancy;
 
 use serde_json::Value;
