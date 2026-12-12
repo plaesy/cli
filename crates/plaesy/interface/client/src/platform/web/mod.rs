@@ -7,7 +7,8 @@
 
 use crate::adapter::http::document_path;
 use crate::adapter::http::web::{
-    configured_api_base_url, get_json, is_server_available, put_json, validate_document,
+    configured_api_base_url, execute_flow, get_json, is_server_available, put_json,
+    validate_document,
 };
 use crate::features::flow::document::patch_document;
 use crate::features::flow::inspect::{connect_candidates, flagged_modules, source_expression};
@@ -580,6 +581,29 @@ impl Editor {
             status.set(message.to_owned());
         });
     }
+
+    /// Menjalankan flow melalui development runtime API dan menampilkan evidence yang diterima.
+    #[cfg(feature = "web")]
+    fn run_flow(mut self, flow_id: &str) {
+        let Some(base_url) = configured_api_base_url(option_env!("PLAESY_WEB_API_BASE_URL")) else {
+            self.status
+                .set("Runtime API belum dikonfigurasi".to_owned());
+            return;
+        };
+        let document = patch_document(&(self.original)(), &(self.modules)());
+        let flow_id = flow_id.to_owned();
+        let mut status = self.status;
+        status.set("Menjalankan flow lokal…".to_owned());
+        spawn(async move {
+            match execute_flow(&base_url, &flow_id, &document).await {
+                Ok(result) => {
+                    let evidence = result["evidence"].as_str().unwrap_or("tanpa evidence");
+                    status.set(format!("Flow selesai · {evidence}"));
+                }
+                Err(error) => status.set(format!("Runtime gagal: {error}")),
+            }
+        });
+    }
 }
 
 #[component]
@@ -724,6 +748,10 @@ fn FlowWorkspace(
                         editor.check();
                     }, "{msg::VALIDATE_LABEL}" }
                     button { id: "save-flow", class: "button button-save", onclick: move |_| editor.save(&save_store, &save_id, server_available), "{msg::SAVE_DRAFT_LABEL}" }
+                    button { id: "run-flow", class: "button button-validate", onclick: move |_| {
+                        #[cfg(feature = "web")]
+                        editor.run_flow(&flow_id);
+                    }, "Jalankan lokal" }
                 }
             }
             section { class: "canvas-section", "aria-label": "Modul",

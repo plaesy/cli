@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use std::sync::Mutex;
 
+use plaesy_adapter_runstore::DevelopmentRunExecutor;
 use plaesy_adapter_sqlite::SqliteStore;
 use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
@@ -26,7 +27,9 @@ use plaesy_interface_http::tenancy::{
     tenancy_router_with, SharedTenancy, TenancyApp, TenancyStorage,
 };
 use plaesy_interface_http::ws::{ws_router, WsApp};
-use plaesy_interface_http::{router_with_cors, SharedStore};
+use plaesy_interface_http::{
+    router_with_cors, run_router_with_cors, SharedRunExecutor, SharedStore,
+};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use thiserror::Error;
@@ -330,6 +333,11 @@ fn build_app(
     cors_origins: &[String],
     verifier: Option<Arc<Verifier>>,
 ) -> axum::Router {
+    let run_log = std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(".plaesy")
+        .join("runs.log");
+    let executor: SharedRunExecutor = Arc::new(DevelopmentRunExecutor::open(run_log));
     let realtime = verifier.map(|verifier| {
         let ws = WsApp::new(verifier, cors_origins.to_vec());
         let api = ApiState::new(ws.clone(), Arc::new(VaultTasks), env!("CARGO_PKG_VERSION"));
@@ -340,9 +348,12 @@ fn build_app(
             let extra = realtime
                 .as_ref()
                 .map_or_else(axum::Router::new, |(_, api)| api.clone());
-            router_with_cors(store, cors_origins).merge(tenancy_router_with(state, extra))
+            router_with_cors(store, cors_origins)
+                .merge(run_router_with_cors(Arc::clone(&executor), cors_origins))
+                .merge(tenancy_router_with(state, extra))
         }
-        None => router_with_cors(store, cors_origins),
+        None => router_with_cors(store, cors_origins)
+            .merge(run_router_with_cors(executor, cors_origins)),
     };
     match realtime {
         Some((ws, api)) => {

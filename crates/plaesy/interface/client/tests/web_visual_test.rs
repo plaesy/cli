@@ -56,6 +56,22 @@ async fn web_flow_renders_real_document() {
         status_text.contains("Tersimpan ke server HTTP"),
         "server API belum siap: {status_text}"
     );
+    page.locator("#run-flow")
+        .click(None)
+        .await
+        .expect("jalankan flow lokal");
+    let mut run_status = String::new();
+    for _ in 0..20 {
+        run_status = status.inner_text().await.expect("status runtime");
+        if run_status.contains("Flow selesai") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    assert!(
+        run_status.contains("Flow selesai") && run_status.contains("sha256:"),
+        "runtime API belum menghasilkan evidence: {run_status}"
+    );
     assert_eq!(
         page.locator("header.topbar").count().await.expect("topbar"),
         1

@@ -2,7 +2,7 @@
 //! Jalur ini terpisah dari [`Transport`] sinkron di `mod.rs` karena browser fetch async.
 
 use gloo_net::http::Request as FetchRequest;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fmt;
 
 /// Galat transport fetch di browser.
@@ -687,4 +687,40 @@ pub async fn post_json(url: &str, body: &Value) -> Result<Value, FetchError> {
 pub async fn is_server_available(base_url: &str) -> bool {
     let url = format!("{}/v1/health", base_url.trim_end_matches('/'));
     get_json(&url).await.is_ok()
+}
+
+/// Menjalankan satu flow melalui development run API dan mengembalikan snapshot akhirnya.
+///
+/// Endpoint ini sengaja memakai owner lokal tetap karena hanya dipakai oleh server loopback
+/// development; production authentication tetap berada di boundary server.
+pub async fn execute_flow(
+    base_url: &str,
+    flow_id: &str,
+    document: &Value,
+) -> Result<Value, FetchError> {
+    let run_id = format!("web-{flow_id}-{}", js_sys::Date::now() as u64);
+    let root = base_url.trim_end_matches('/');
+    let submit = json!({
+        "project_id": "local",
+        "task_id": flow_id,
+        "run_id": run_id,
+        "session_id": "web",
+        "idempotency_key": format!("web:{flow_id}:{}", js_sys::Date::now() as u64),
+        "owner": "local-web",
+        "max_attempts": 3,
+        "payload": document,
+    });
+    post_json(&format!("{root}/v1/runs"), &submit).await?;
+    let response = FetchRequest::post(&format!("{root}/v1/runs/{flow_id}/{run_id}/execute"))
+        .header("x-plaesy-owner", "local-web")
+        .send()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    ensure_success_status(status, &text)?;
+    serde_json::from_str(&text).map_err(|error| FetchError::InvalidJson(error.to_string()))
 }

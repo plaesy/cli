@@ -7,6 +7,7 @@
 //! - `GET /v1/documents/{kind}` daftar id untuk satu kind
 //! - `GET|PUT|DELETE /v1/documents/{kind}/{id}`
 //! - `POST /v1/validate`, `POST /v1/openapi`, `POST /v1/codegen/flow/{lang}`
+//! - `POST /v1/runs`, `GET|POST /v1/runs/{task}/{run}[/{execute|cancel}]`
 //! - `GET /v1/ws` realtime JSON-RPC (router terpisah, lihat [`ws::ws_router`])
 //! - `GET /v1/status`, `GET /v1/chat/threads[/{id}]`, `GET /v1/tasks` (router terpisah, lihat
 //!   [`api::api_router`]); semua memerlukan bearer token
@@ -43,6 +44,8 @@ pub mod bff;
 pub mod tenancy;
 pub mod ws;
 
+pub mod runs;
+
 /// Maksimum body permintaan yang diterima (64 KiB).
 const MAX_BODY_BYTES: u64 = 64 * 1024;
 /// Waktu tunggu maksimum per permintaan.
@@ -51,6 +54,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_ID_HEADER: &str = "x-request-id";
 
 pub type SharedStore = Arc<dyn DocumentStore + Send + Sync>;
+pub type SharedRunExecutor = Arc<dyn plaesy_service::RunExecutionPort + Send + Sync>;
+
+pub use runs::{run_router, run_router_with_cors};
 
 pub fn router(store: SharedStore) -> Router {
     router_with_cors(store, &[])
@@ -84,7 +90,10 @@ pub fn router_with_cors(store: SharedStore, origins: &[String]) -> Router {
             CorsLayer::new()
                 .allow_origin(allowed_origins)
                 .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-                .allow_headers([header::CONTENT_TYPE]),
+                .allow_headers([
+                    header::CONTENT_TYPE,
+                    header::HeaderName::from_static("x-plaesy-owner"),
+                ]),
         )
         // Layer terakhir adalah yang terluar: request_id paling luar (keluar pertama, kembali
         // terakhir), lalu timeout, lalu body limit. Urutan ini menjaga X-Request-ID di respons 413.
@@ -295,3 +304,7 @@ fn error_response(error: &StoreError) -> Response {
 #[cfg(test)]
 #[path = "http_test.rs"]
 mod http_test;
+
+#[cfg(test)]
+#[path = "runs_test.rs"]
+mod runs_test;

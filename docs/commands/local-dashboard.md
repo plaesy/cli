@@ -95,6 +95,33 @@ curl http://127.0.0.1:8790/v1/documents/flow-ir%2F1/local-e2e
 
 Stop and restart the API with the same `--db` path, then repeat the `GET`; the document remains available.
 
+## Run a flow locally
+
+The editor's **Jalankan lokal** button exercises the same loopback API used by the CLI run
+lifecycle. It submits, authorizes, executes, and reads back a durable run with deterministic
+development evidence. The endpoint is development-only and does not invoke an external side effect.
+
+The equivalent API calls are:
+
+```sh
+curl -X POST \
+  -H 'Content-Type: application/json' \
+  --data '{"project_id":"local","task_id":"task-local","run_id":"run-local","session_id":"web","idempotency_key":"request:run-local","owner":"alice","max_attempts":3,"payload":{"kind":"local"}}' \
+  http://127.0.0.1:8790/v1/runs
+
+curl -X POST \
+  -H 'X-Plaesy-Owner: alice' \
+  http://127.0.0.1:8790/v1/runs/task-local/run-local/execute
+
+curl \
+  -H 'X-Plaesy-Owner: alice' \
+  http://127.0.0.1:8790/v1/runs/task-local/run-local
+```
+
+The final response contains `state: "succeeded"` and an evidence reference beginning with
+`sha256:`. The owner header is a local development authorization boundary; production identity must
+be supplied by the configured authenticated server rather than by a browser-controlled header.
+
 ## Current boundary
 
 This is the local single-user development path. PostgreSQL, production deployment, non-loopback binding, OIDC, and multi-user tenancy are separate gates. Do not treat this SQLite setup as production evidence.
@@ -103,5 +130,5 @@ For browser verification, run:
 
 ```sh
 PLAESY_WEB_URL=http://127.0.0.1:8080/ \
-  cargo test -p plaesy-interface-client --locked --test web_visual_test -- --nocapture
+  cargo test -p plaesy-interface-client --locked --features web --test web_visual_test -- --nocapture
 ```
