@@ -3,6 +3,7 @@
 
 pub const EXTRA_STYLE: &str = r#"
 .nav-tabs{display:flex;gap:8px}.nav-tab{height:34px;padding:0 14px;border-radius:7px;background:#202E43;font-size:13px}.nav-tab:hover{background:#293A4C}
+.flow-menu{padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid #293A4C}.flow-menu-back{width:100%;margin-bottom:18px}.flow-menu-item{height:auto;min-height:48px;flex-direction:column;align-items:flex-start;gap:3px;margin-bottom:7px}.flow-menu-item.active{background:#2C4665;outline:1px solid #5D8AC0}.flow-menu-new{height:40px;min-height:40px;margin-top:8px;justify-content:flex-start}
 .list-page .list-body{padding:24px 26px}.flow-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:520px}.flow-list .palette-item{height:auto;padding:12px 14px;flex-direction:column;align-items:flex-start;gap:4px}
 .canvas-section h2{margin:0;padding:14px 26px 0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}
 .flow-edges{padding:14px 26px 18px;border-top:1px solid #344254}.flow-edges h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9EB0C1;font-weight:600}

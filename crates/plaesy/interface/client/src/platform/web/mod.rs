@@ -118,7 +118,21 @@ fn App() -> Element {
             Page::FlowEditor(id) => {
                 let key_text = id.clone();
                 rsx! {
-                    FlowEditor { key: "{key_text}", store: store.clone(), flow_id: id, server_available }
+                    FlowEditor {
+                        key: "{key_text}",
+                        store: store.clone(),
+                        flow_id: id,
+                        server_available,
+                        on_open: move |next: String| page.set(Page::FlowEditor(next)),
+                        on_back: move |_| page.set(Page::FlowList),
+                        on_create: {
+                            let store = store.clone();
+                            move |_| {
+                                let id = create_flow(&store);
+                                page.set(Page::FlowEditor(id));
+                            }
+                        },
+                    }
                 }
             }
             Page::DataList | Page::DataEditor(_) => rsx! {
@@ -272,11 +286,26 @@ fn FlowList(
 }
 
 #[component]
-fn FlowEditor(store: Rc<MemoryStore>, flow_id: String, server_available: bool) -> Element {
+fn FlowEditor(
+    store: Rc<MemoryStore>,
+    flow_id: String,
+    server_available: bool,
+    on_open: EventHandler<String>,
+    on_back: EventHandler<()>,
+    on_create: EventHandler<()>,
+) -> Element {
     let loaded = use_hook(|| load_flow(&store, &flow_id));
     match loaded {
         Ok(flow) => rsx! {
-            FlowWorkspace { store: store.clone(), flow_id: flow_id.clone(), flow, server_available }
+            FlowWorkspace {
+                store: store.clone(),
+                flow_id: flow_id.clone(),
+                flow,
+                server_available,
+                on_open,
+                on_back,
+                on_create,
+            }
         },
         Err(message) => rsx! {
             main { class: "error-page", h1 { "Gagal memuat flow" }, p { "{message}" } }
@@ -559,6 +588,9 @@ fn FlowWorkspace(
     flow_id: String,
     flow: LoadedFlow,
     server_available: bool,
+    on_open: EventHandler<String>,
+    on_back: EventHandler<()>,
+    on_create: EventHandler<()>,
 ) -> Element {
     let editor = Editor {
         modules: use_signal(|| flow.modules.clone()),
@@ -633,9 +665,29 @@ fn FlowWorkspace(
     let title = flow.name.clone();
     let save_store = store.clone();
     let save_id = flow_id.clone();
+    let prefix = document_path(FLOW_KIND, "");
+    let ids: Vec<String> = store
+        .paths_with_prefix(&prefix)
+        .iter()
+        .filter_map(|path| path.strip_prefix(prefix.as_str()).map(str::to_owned))
+        .collect();
+    let flow_menu = list_flows(&*store, &ids).readable;
 
     rsx! { div { class: "workspace",
         aside { class: "palette",
+            div { class: "flow-menu", "aria-label": "Navigasi flow",
+                button { class: "button button-save flow-menu-back", onclick: move |_| on_back.call(()), "Semua flow" }
+                div { class: "eyebrow", "DAFTAR FLOW" }
+                for (id, name) in flow_menu {
+                    button {
+                        class: if id == flow_id { "palette-item flow-menu-item active" } else { "palette-item flow-menu-item" },
+                        onclick: move |_| on_open.call(id.clone()),
+                        span { "{name}" }
+                        small { class: "library-path", "{id}" }
+                    }
+                }
+                button { class: "palette-item flow-menu-new", onclick: move |_| on_create.call(()), "+ Flow baru" }
+            }
             div { class: "eyebrow", "{msg::PALETTE_HEADING}" }
             for (kind, color) in [
                 ("action", "#7BA7FF"),

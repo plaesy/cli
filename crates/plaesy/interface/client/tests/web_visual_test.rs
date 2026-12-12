@@ -39,6 +39,25 @@ async fn web_flow_renders_real_document() {
         .wait_for(None)
         .await
         .expect("heading muncul");
+    assert_eq!(
+        page.locator("header.topbar").count().await.expect("topbar"),
+        1
+    );
+    assert_eq!(
+        page.locator("nav.nav-tabs").count().await.expect("navbar"),
+        1
+    );
+    assert_eq!(
+        page.locator(".flow-menu").count().await.expect("flow menu"),
+        1
+    );
+    assert_eq!(
+        page.locator("button.flow-menu-back")
+            .count()
+            .await
+            .expect("flow menu back"),
+        1
+    );
 
     let heading = page
         .locator("h1")
@@ -76,14 +95,14 @@ async fn web_flow_renders_real_document() {
         "fixture harus menampilkan minimal satu modul"
     );
     assert_eq!(
-        page.locator("button.palette-item")
+        page.locator(".palette > button.palette-item")
             .count()
             .await
             .expect("palette items"),
         5,
         "palette workflow harus menampilkan lima jenis node"
     );
-    page.locator("button.palette-item")
+    page.locator(".palette > button.palette-item")
         .first()
         .click(None)
         .await
