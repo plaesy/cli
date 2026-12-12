@@ -6,7 +6,7 @@
       "check": "Task file exists",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:07Z",
@@ -14,6 +14,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "87c473a89190f6d963aed79ecd94ead3ace1bb318125bdf104990b2bca9e8923"
+      },
       "evidence": "doc"
     },
     {
@@ -21,7 +26,7 @@
       "check": "Task has acceptance criteria section",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails | grep -q '^## Acceptance criteria'",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:07Z",
@@ -29,6 +34,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails | grep -q '^## Acceptance criteria'"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -41,7 +51,7 @@
       "receipt": {
         "output": ".plaesy/receipts/medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails/reproduce-gap.out",
         "exit_code": 0,
-        "sha256": "d74fe95f23f20d2dbd5b918ad806f9fd3857803ca3a722e743d3a2b14c9e1e01"
+        "sha256": "0b5806ec28eeda192be28a3bbefa4153bbf1ebdfa7fac6f171c1f0619ce94f4a"
       }
     }
   ]

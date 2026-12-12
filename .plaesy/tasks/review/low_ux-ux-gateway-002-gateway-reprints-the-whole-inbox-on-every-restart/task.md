@@ -3,7 +3,7 @@ spec: plaesy-gaps
 topic: ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart
 title: UX-GATEWAY-002: gateway reprints the whole inbox on every restart
 phase: implement
-status: backlog
+status: review
 ---
 
 # UX-GATEWAY-002: gateway reprints the whole inbox on every restart

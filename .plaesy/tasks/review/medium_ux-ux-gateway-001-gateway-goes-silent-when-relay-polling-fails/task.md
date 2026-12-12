@@ -3,7 +3,7 @@ spec: plaesy-gaps
 topic: ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails
 title: UX-GATEWAY-001: gateway goes silent when relay polling fails
 phase: implement
-status: backlog
+status: review
 ---
 
 # UX-GATEWAY-001: gateway goes silent when relay polling fails

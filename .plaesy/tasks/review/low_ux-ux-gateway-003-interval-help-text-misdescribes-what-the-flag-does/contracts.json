@@ -6,7 +6,7 @@
       "check": "Task file exists",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:17Z",
@@ -14,6 +14,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "17896e42766ae2d8c4b6454b7e4e1adfdb3a9e7742c16054a87bdd47d77a1421"
+      },
       "evidence": "doc"
     },
     {
@@ -21,7 +26,7 @@
       "check": "Task has acceptance criteria section",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does | grep -q '^## Acceptance criteria'",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:17Z",
@@ -29,6 +34,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does | grep -q '^## Acceptance criteria'"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -41,7 +51,7 @@
       "receipt": {
         "output": ".plaesy/receipts/low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does/reproduce-gap.out",
         "exit_code": 0,
-        "sha256": "9b2f750ad57450d108d1514f6ca2c771d18fb3b9ce07607c8b4acfe9bd5a0b4e"
+        "sha256": "1bef96b9a8c8e83efe3c582eb29c86d485504bcee4c55ca1eb53678cb4332487"
       }
     }
   ]

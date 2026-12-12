@@ -6,7 +6,7 @@
       "check": "Task file exists",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:14Z",
@@ -14,6 +14,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart/task-file-present.out",
+        "exit_code": 0,
+        "sha256": "7242a49b9b1c4b55d0501e945addff28efd0ce6aba87995a329027b0401f041c"
+      },
       "evidence": "doc"
     },
     {
@@ -21,7 +26,7 @@
       "check": "Task has acceptance criteria section",
       "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart | grep -q '^## Acceptance criteria'",
       "expected": "pass",
-      "status": "failed",
+      "status": "passed",
       "histories": [
         {
           "at": "2026-12-09T17:12:14Z",
@@ -29,6 +34,11 @@
           "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart | grep -q '^## Acceptance criteria'"
         }
       ],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart/acceptance-section-present.out",
+        "exit_code": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
       "evidence": "doc"
     },
     {
@@ -41,7 +51,7 @@
       "receipt": {
         "output": ".plaesy/receipts/low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart/reproduce-gap.out",
         "exit_code": 0,
-        "sha256": "9edfdb99aadc3770dfd30da3ece714b4d97505e47b6b0659b668f485dee887fa"
+        "sha256": "7a73a0b58ad407575b33e4acb5875858da13224f63692c2b7e0916d257544935"
       }
     }
   ]

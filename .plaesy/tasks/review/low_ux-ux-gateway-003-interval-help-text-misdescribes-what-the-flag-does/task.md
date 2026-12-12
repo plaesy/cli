@@ -3,7 +3,7 @@ spec: plaesy-gaps
 topic: ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does
 title: UX-GATEWAY-003: --interval help text misdescribes what the flag does
 phase: implement
-status: backlog
+status: review
 ---
 
 # UX-GATEWAY-003: --interval help text misdescribes what the flag does
