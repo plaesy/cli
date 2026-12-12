@@ -131,6 +131,37 @@ async fn web_flow_renders_real_document() {
         before_nudge, after_nudge,
         "nudge keyboard harus mengubah posisi"
     );
+    let before_pointer_drag = first_module
+        .get_attribute("style")
+        .await
+        .expect("style modul sebelum drag")
+        .expect("style modul tersedia sebelum drag");
+    let box_before_drag = first_module
+        .bounding_box()
+        .await
+        .expect("kotak modul sebelum drag")
+        .expect("kotak modul tersedia sebelum drag");
+    let start_x = box_before_drag.x + box_before_drag.width / 2.0;
+    let start_y = box_before_drag.y + box_before_drag.height / 2.0;
+    page.mouse()
+        .move_to(start_x, start_y, None)
+        .await
+        .expect("arahkan pointer ke modul");
+    page.mouse().down(None).await.expect("mulai drag modul");
+    page.mouse()
+        .move_to(start_x + 40.0, start_y + 20.0, None)
+        .await
+        .expect("geser pointer modul");
+    page.mouse().up(None).await.expect("akhiri drag modul");
+    let after_pointer_drag = first_module
+        .get_attribute("style")
+        .await
+        .expect("style modul sesudah drag")
+        .expect("style modul tersedia sesudah drag");
+    assert_ne!(
+        before_pointer_drag, after_pointer_drag,
+        "drag pointer harus mengubah posisi"
+    );
     let second_module = page.locator("button.module-card").nth(1);
     second_module.click(None).await.expect("pilih modul tujuan");
     page.locator("#connect-input")
