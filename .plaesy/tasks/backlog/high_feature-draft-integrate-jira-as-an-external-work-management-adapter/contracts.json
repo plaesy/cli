@@ -87,12 +87,17 @@
           "at": "2026-12-12T00:53:00Z",
           "actual": "adapter-tests-pass: output hash changed since the receipt was written",
           "run": "cargo test -p plaesy-adapter-work-management --locked jira -- --test-threads=1"
+        },
+        {
+          "at": "2026-12-12T00:55:42Z",
+          "actual": "adapter-tests-pass: output hash changed since the receipt was written",
+          "run": "cargo test -p plaesy-adapter-work-management --locked jira -- --test-threads=1"
         }
       ],
       "receipt": {
         "output": ".plaesy/receipts/high_feature-draft-integrate-jira-as-an-external-work-management-adapter/adapter-tests-pass.out",
         "exit_code": 0,
-        "sha256": "2ba6c454699f89ba1caf98f17f03b888a41ced2b0cb08cb27c135c5887b61658"
+        "sha256": "64be772cb84de5e60af2db08127d07b108a47af4cccf32360e1d7ab69d1f975d"
       },
       "evidence": "test"
     },
