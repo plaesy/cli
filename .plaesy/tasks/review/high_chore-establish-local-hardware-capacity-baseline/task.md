@@ -3,7 +3,7 @@ spec: plaesy-agent-platform
 topic: plaesy-agent-platform
 title: Establish local hardware capacity baseline
 phase: verify
-status: backlog
+status: review
 ---
 
 # establish-local-hardware-capacity-baseline
