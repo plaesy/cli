@@ -111,6 +111,26 @@ async fn web_flow_renders_real_document() {
         initial_modules > 0,
         "fixture harus menampilkan minimal satu modul"
     );
+    let first_module = page.locator("button.module-card").nth(0);
+    let before_nudge = first_module
+        .get_attribute("style")
+        .await
+        .expect("style modul sebelum nudge")
+        .expect("style modul tersedia");
+    first_module.click(None).await.expect("pilih modul pertama");
+    first_module
+        .press("ArrowRight", None)
+        .await
+        .expect("geser modul dengan keyboard");
+    let after_nudge = first_module
+        .get_attribute("style")
+        .await
+        .expect("style modul sesudah nudge")
+        .expect("style modul tersedia sesudah nudge");
+    assert_ne!(
+        before_nudge, after_nudge,
+        "nudge keyboard harus mengubah posisi"
+    );
     assert_eq!(
         page.locator(".palette > button.palette-item")
             .count()
