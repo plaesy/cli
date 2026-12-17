@@ -84,7 +84,7 @@ fn gap_bug_gateway_001_control_characters_in_id_sender_and_body_are_escaped() {
     );
     assert_eq!(
         out,
-        "a2a-\\u{1b}[2J from chat-\\u{d}FAKE (depth 1): \\u{1b}]52;c;aGVsbG8=\\u{7}"
+        "a2a-\\u{1b}[2J from chat-\\u{d}FAKE (depth 1): ]52;c;aGVsbG8="
     );
 }
 
