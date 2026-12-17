@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use super::gateway::terminal_safe;
+use super::gateway::{terminal_safe, terminal_visible};
 
 pub const MAX_DEPTH: u32 = 3;
 pub const MAX_TEXT: usize = 4096;
@@ -158,9 +158,9 @@ pub fn ack_args(id: &str, agent: &str) -> Vec<String> {
     ]
 }
 
-/// Shown to the person: sender, depth, and text, with the id needed to reply or acknowledge. Every
-/// field passes through [`terminal_safe`], so control characters from another agent stay visible
-/// text and cannot reach the terminal.
+/// Shown to the person: sender, depth, and text, with the id needed to reply or acknowledge.
+/// Identity fields use [`terminal_visible`] so control characters remain distinguishable; message
+/// text uses [`terminal_safe`] so control characters cannot reach the terminal.
 pub fn render_incoming(items: &[Incoming]) -> String {
     if items.is_empty() {
         return "no messages".to_owned();
@@ -171,8 +171,8 @@ pub fn render_incoming(items: &[Incoming]) -> String {
             let envelope = decode(&item.body);
             format!(
                 "{} from {} (depth {}): {}",
-                terminal_safe(&item.id),
-                terminal_safe(&item.sender),
+                terminal_visible(&item.id),
+                terminal_visible(&item.sender),
                 envelope.depth,
                 terminal_safe(&envelope.text)
             )
