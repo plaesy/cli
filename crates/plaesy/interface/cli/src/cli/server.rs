@@ -347,7 +347,7 @@ fn build_app(
         }
         None => router_with_cors(store, cors_origins),
     };
-    let app = match realtime {
+    match realtime {
         Some((ws, api)) => {
             let ws_cors = cors_layer(cors_origins);
             let mut app = app
@@ -366,8 +366,7 @@ fn build_app(
             );
             app
         }
-    };
-    app
+    }
 }
 
 fn cors_layer(cors_origins: &[String]) -> CorsLayer {
