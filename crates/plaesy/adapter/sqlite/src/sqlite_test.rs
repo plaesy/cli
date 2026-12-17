@@ -1,4 +1,5 @@
 use super::*;
+use plaesy_service::port::SessionStore;
 use serde_json::json;
 
 fn store() -> (tempfile::TempDir, SqliteStore) {
@@ -47,6 +48,22 @@ fn sqlite_delete_reports_whether_document_existed() {
     assert!(store.delete("flow-ir/1", "a").unwrap());
     assert!(!store.delete("flow-ir/1", "a").unwrap());
     assert_eq!(store.get("flow-ir/1", "a").unwrap(), None);
+}
+
+#[test]
+fn sqlite_session_facade_matches_canonical_store_operations() {
+    let (_dir, store) = store();
+    let facade = SessionStore::new(&store);
+    facade
+        .put("acp.session", "sess-1", &json!({"messages": []}))
+        .unwrap();
+    assert_eq!(
+        facade.get("acp.session", "sess-1").unwrap(),
+        Some(json!({"messages": []}))
+    );
+    assert_eq!(facade.list("acp.session").unwrap(), vec!["sess-1"]);
+    assert!(facade.delete("acp.session", "sess-1").unwrap());
+    assert_eq!(store.get("acp.session", "sess-1").unwrap(), None);
 }
 
 #[test]

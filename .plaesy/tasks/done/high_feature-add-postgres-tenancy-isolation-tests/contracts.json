@@ -1,0 +1,11 @@
+{
+  "id": "high_feature-add-postgres-tenancy-isolation-tests",
+  "checklist": [
+    {"id":"task-file-present","check":"Task file exists","run":"test -s .plaesy/tasks/done/high_feature-add-postgres-tenancy-isolation-tests/task.md","expected":"pass","status":"pending","evidence":"doc"},
+    {"id":"acceptance-section-present","check":"Task has acceptance criteria","run":"grep -q '^## Acceptance criteria' .plaesy/tasks/done/high_feature-add-postgres-tenancy-isolation-tests/task.md","expected":"pass","status":"pending","evidence":"doc"},
+    {"id":"postgres-isolation-tests","check":"PostgreSQL tenancy isolation tests pass","run":"PLAESY_TEST_POSTGRES_URL='postgresql://plaesy_test@127.0.0.1:5432/plaesy_integration' cargo test -p plaesy-adapter-tenancy-postgres --locked --test store_test -- --test-threads=1 --nocapture","expected":"pass","status":"pending","evidence":"test"},
+    {"id":"clippy","check":"PostgreSQL adapter Clippy passes","run":"cargo clippy -p plaesy-adapter-tenancy-postgres --all-targets --locked -- -D warnings","expected":"pass","status":"pending","evidence":"test"},
+    {"id":"format","check":"Workspace formatting passes","run":"cargo fmt --all -- --check","expected":"pass","status":"pending","evidence":"test"},
+    {"id":"diff-check","check":"Diff whitespace check passes","run":"git diff --check","expected":"pass","status":"pending","evidence":"test"}
+  ]
+}

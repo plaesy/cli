@@ -1,0 +1,12 @@
+{
+  "id": "high_feature-draft-integrate-openproject-as-an-external-work-management-adapter",
+  "type": "task",
+  "depends_on": [
+    "high_chore-audit-openproject-capability-ledger"
+  ],
+  "labels": [
+    "openproject",
+    "draft"
+  ],
+  "status": "backlog"
+}

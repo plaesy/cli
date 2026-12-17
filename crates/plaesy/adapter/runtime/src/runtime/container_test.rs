@@ -233,6 +233,20 @@ fn bounded_runtime_container_disabled_by_default() {
 }
 
 #[test]
+fn bounded_runtime_container_reconciliation_never_infers_success() {
+    let mut adapter = ContainerizedAdapter::new(
+        sample_spec(),
+        Duration::from_secs(60),
+        vec!["alpine:3.20".into()],
+    )
+    .with_docker_binary(missing_docker());
+    let operation = OperationIdentity::new("project-1", "run-1", 1, "request-1").unwrap();
+    assert!(matches!(
+        adapter.reconcile(&operation),
+        ReconciliationOutcome::Unresolved { .. }
+    ));
+}
+#[test]
 fn bounded_runtime_container_image_outside_allowlist_is_refused() {
     let mut adapter = ContainerizedAdapter::new(
         sample_spec(),
@@ -248,7 +262,6 @@ fn bounded_runtime_container_image_outside_allowlist_is_refused() {
         }
     );
 }
-
 #[test]
 fn bounded_runtime_container_invalid_spec_fails_before_spawn() {
     let mut spec = sample_spec();

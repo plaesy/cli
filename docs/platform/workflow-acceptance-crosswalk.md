@@ -1,5 +1,7 @@
 # Acceptance crosswalk: investigate/build/compare and OS automation workflows
 
+Canonical incumbent capability inventory: [bounded recovery inventory](canonical-cross-incumbent-capability-inventory.md) and [validation evidence](canonical-cross-incumbent-capability-inventory-validation.md). The inventory preserves `UNKNOWN` Plaesy baselines because the task-named feature register and intended Studio/deployment paths are unavailable in this checkout.
+
 Measured status of the two tasks `high_feature-deliver-selected-investigate-build-compare-workflow` and `high_feature-deliver-selected-approved-os-automation-workflow`. A row is `met` only when the named test ran and passed in this checkout. Anything else stays `open` or `UNKNOWN`.
 
 Scope of evidence: scoped `cargo test -p <crate>` runs only. The owner-only workspace gate (`make verify`) has not been run.

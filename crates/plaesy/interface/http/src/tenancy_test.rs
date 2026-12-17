@@ -27,22 +27,27 @@ impl TenancyStorage for MemStore {
     }
 }
 
-fn app() -> Router {
+fn app_with_store() -> (Router, Arc<Mutex<MemStore>>) {
     let key = DecodingKey::from_rsa_pem(PUBLIC_PEM).unwrap();
     let verifier = Verifier::new(
         ISSUER,
         AUDIENCE,
         [("kid-1".to_owned(), Algorithm::RS256, key)],
     );
-    let store = MemStore {
+    let store = Arc::new(Mutex::new(MemStore {
         snapshot: Tenancy::new().snapshot(),
-    };
-    let shared: SharedTenancy = Arc::new(Mutex::new(store));
-    tenancy_router(TenancyApp {
+    }));
+    let shared: SharedTenancy = store.clone();
+    let router = tenancy_router(TenancyApp {
         store: shared,
         verifier: Arc::new(verifier),
         bff: crate::bff::BffSetup::Disabled(Vec::new()),
-    })
+    });
+    (router, store)
+}
+
+fn app() -> Router {
+    app_with_store().0
 }
 
 /// Access token uji untuk `sub` tertentu, ditandatangani kunci uji.
@@ -539,4 +544,94 @@ async fn new_read_routes_reject_missing_token() {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         assert_eq!(body, json!({"error": "unauthorized"}));
     }
+}
+
+#[tokio::test]
+async fn authorization_contract_preserves_append_only_audit_for_allowed_and_denied() {
+    let (app, store) = app_with_store();
+    assert_eq!(
+        send(&app, "POST", "/v1/tenancy/bootstrap", Some("root"), None)
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/v1/tenancy/orgs",
+            Some("root"),
+            Some(json!({"id": "org-a", "admin": "alice"})),
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/v1/tenancy/workspaces",
+            Some("alice"),
+            Some(json!({"id": "w1", "org": "org-a"})),
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/v1/tenancy/projects",
+            Some("alice"),
+            Some(json!({"id": "p1", "workspace": "w1"})),
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+
+    let (feature_status, feature_body) = send(
+        &app,
+        "PUT",
+        "/v1/tenancy/orgs/org-a/features/tasks",
+        Some("root"),
+        Some(json!({"status": "active"})),
+    )
+    .await;
+    assert_eq!(feature_status, StatusCode::OK, "{feature_body}");
+
+    let before = store.lock().unwrap().snapshot.audit.len();
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/authorize",
+        Some("alice"),
+        Some(json!({"project": "p1", "feature": "tasks", "level": "view"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"allowed": true}));
+    let after_allowed = store.lock().unwrap().snapshot.audit.len();
+    assert_eq!(after_allowed, before + 1);
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/tenancy/authorize",
+        Some("alice"),
+        Some(json!({"project": "missing", "feature": "tasks", "level": "view"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body, json!({"error": "unknown_scope"}));
+    let store = store.lock().unwrap();
+    assert_eq!(store.snapshot.audit.len(), after_allowed + 1);
+    let last = store.snapshot.audit.last().unwrap();
+    assert!(!last.allowed);
+    assert_eq!(
+        last.reason,
+        Some(plaesy_domain_identity::tenancy::Denial::UnknownScope)
+    );
 }

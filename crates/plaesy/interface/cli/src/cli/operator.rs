@@ -15,7 +15,9 @@ use plaesy_domain_identity::authz::Action;
 use plaesy_domain_identity::identity::PrincipalId;
 use plaesy_domain_identity::secrets::redact_text;
 use plaesy_domain_workflow::task_run::status::status_line;
-use plaesy_domain_workflow::task_run::{list_runs, recover, replay, submit, Run, RunState};
+use plaesy_domain_workflow::task_run::{
+    list_runs, recover, replay, submit, CompletionOutcome, Run, RunState,
+};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{Display, Write as _};
@@ -238,6 +240,11 @@ fn state_name(state: &RunState) -> &'static str {
         RunState::TimedOut => "timed_out",
         RunState::Cancelled => "cancelled",
         RunState::Interrupted => "interrupted",
+        RunState::AmbiguousExternalOutcome { .. } => "ambiguous_external_outcome",
+        RunState::SessionClosed => "session_closed",
+        RunState::ExecutionCompleted { .. } => "execution_completed",
+        RunState::WaitingForDeferredWork => "waiting_for_deferred_work",
+        RunState::DeferredWorkSettled { .. } => "deferred_work_settled",
     }
 }
 
@@ -246,6 +253,14 @@ fn detail(state: &RunState) -> (Option<&str>, Option<&str>) {
     match state {
         RunState::Failed { reason } => (Some(reason), None),
         RunState::Succeeded { evidence } => (None, Some(evidence)),
+        RunState::AmbiguousExternalOutcome { reason } => (Some(reason), None),
+        RunState::ExecutionCompleted { outcome } => match outcome {
+            CompletionOutcome::Succeeded { evidence } => (None, Some(evidence)),
+            CompletionOutcome::Failed { reason } | CompletionOutcome::Unknown { reason } => {
+                (Some(reason), None)
+            }
+        },
+        RunState::DeferredWorkSettled { reason } => (Some(reason), None),
         _ => (None, None),
     }
 }
@@ -278,6 +293,14 @@ fn run_line(run: &Run) -> String {
 
 fn run_json(run: &Run) -> serde_json::Value {
     let (reason, evidence) = detail(&run.state);
+    let outcome = match &run.state {
+        RunState::ExecutionCompleted { outcome } => Some(match outcome {
+            CompletionOutcome::Succeeded { .. } => "succeeded",
+            CompletionOutcome::Failed { .. } => "failed",
+            CompletionOutcome::Unknown { .. } => "unknown",
+        }),
+        _ => None,
+    };
     serde_json::json!({
         "task": redact_text(&run.task_id),
         "run": redact_text(&run.run_id),
@@ -289,6 +312,7 @@ fn run_json(run: &Run) -> serde_json::Value {
         "updated_at": run.updated_at,
         "reason": reason.map(redact_text),
         "evidence": evidence.map(redact_text),
+        "outcome": outcome,
     })
 }
 

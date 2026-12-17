@@ -10,7 +10,8 @@
 //! required before real tools run. The adapter is the bounded boundary, not a sandbox.
 
 use super::tree::{self, ProcessTree};
-use crate::adapter::{CancelFlag, ExecutionAdapter, Outcome};
+use crate::adapter::{CancelFlag, ExecutionAdapter, OperationIdentity, Outcome};
+use plaesy_domain_workflow::task_run::ReconciliationOutcome;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -186,6 +187,12 @@ impl ExecutionAdapter for NativeProcessAdapter {
         match self.run_captured(cancel) {
             Ok(captured) => captured.into_outcome(),
             Err(reason) => Outcome::Failed { reason },
+        }
+    }
+
+    fn reconcile(&mut self, _operation: &OperationIdentity) -> ReconciliationOutcome {
+        ReconciliationOutcome::Unresolved {
+            reason: "native-process: provider operation record unavailable".to_owned(),
         }
     }
 }

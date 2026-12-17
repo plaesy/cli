@@ -1,0 +1,48 @@
+{
+  "id": "low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:17Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria section",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does | grep -q '^## Acceptance criteria'",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:17Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does | grep -q '^## Acceptance criteria'"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "reproduce-gap",
+      "check": "Reproduction of UX-GATEWAY-003: test gap_ux_gateway_003 in plaesy-interface-cli fails before the fix and passes after it",
+      "run": "cargo test -p plaesy-interface-cli --locked gap_ux_gateway_003",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does/reproduce-gap.out",
+        "exit_code": 0,
+        "sha256": "9b2f750ad57450d108d1514f6ca2c771d18fb3b9ce07607c8b4acfe9bd5a0b4e"
+      }
+    }
+  ]
+}

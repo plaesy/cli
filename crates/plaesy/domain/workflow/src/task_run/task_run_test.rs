@@ -2,6 +2,311 @@ use super::*;
 use crate::runstore::MemoryLog;
 
 #[test]
+fn protected_operation_is_idempotent_and_conflicting_reuse_fails_closed() {
+    let log = MemoryLog::default();
+    let mut run = Run::scoped("project-1", "task-1", "run-1", "session-1", "request-1", 3);
+    let identity = EventIdentity::new("project-1", "session-1", "event-1", 1, "request-1").unwrap();
+    assert!(run
+        .apply_idempotent_logged(&log, &Event::Start, &identity)
+        .unwrap());
+    assert!(!run
+        .apply_idempotent_logged(&log, &Event::Start, &identity)
+        .unwrap());
+    assert_eq!(log.recover().unwrap().records.len(), 1);
+    let conflict = EventIdentity::new("project-1", "session-1", "event-2", 2, "request-1").unwrap();
+    assert_eq!(
+        run.apply_idempotent_logged(&log, &Event::Cancel, &conflict),
+        Err(TransitionError::ConflictingIdempotencyKey)
+    );
+}
+
+#[test]
+fn reconciliation_is_explicit_unresolved_then_resolved_and_replayable() {
+    let log = MemoryLog::default();
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply_logged(&log, &Event::Start).unwrap();
+    run.apply_logged(&log, &Event::Restart).unwrap();
+    run.apply_logged(
+        &log,
+        &Event::AmbiguousExternalOutcome {
+            reason: "response lost".into(),
+        },
+    )
+    .unwrap();
+    run.apply_logged(
+        &log,
+        &Event::ReconcileExternal {
+            outcome: ReconciliationOutcome::Unresolved {
+                reason: "provider still unavailable".into(),
+            },
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        run.state,
+        RunState::AmbiguousExternalOutcome { .. }
+    ));
+    run.apply_logged(
+        &log,
+        &Event::ReconcileExternal {
+            outcome: ReconciliationOutcome::ResolvedFailure {
+                reason: "provider rejected request".into(),
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        replay(&log, "task-1", "run-1", 3).unwrap().state,
+        RunState::ExecutionCompleted {
+            outcome: CompletionOutcome::Failed {
+                reason: "provider rejected request".into()
+            }
+        }
+    );
+}
+
+#[test]
+fn task_run_lifecycle_outcomes_require_payloads_and_follow_contract_order() {
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply(&Event::Start).unwrap();
+    assert_eq!(
+        run.apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "  ".into(),
+            }
+        }),
+        Err(TransitionError::EmptyEvidence)
+    );
+    assert_eq!(
+        run.apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "receipt\nforbidden".into(),
+            }
+        }),
+        Err(TransitionError::EmptyEvidence)
+    );
+    assert!(matches!(
+        run.apply(&Event::WaitForDeferredWork),
+        Err(TransitionError::Invalid { .. })
+    ));
+    run.apply(&Event::SessionClose).unwrap();
+    assert!(matches!(
+        run.apply(&Event::WaitForDeferredWork),
+        Err(TransitionError::Invalid { .. })
+    ));
+    run.apply(&Event::ExecutionComplete {
+        outcome: CompletionOutcome::Succeeded {
+            evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                .into(),
+        },
+    })
+    .unwrap();
+    assert_eq!(
+        run.state,
+        RunState::ExecutionCompleted {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                    .into(),
+            }
+        }
+    );
+    assert!(matches!(
+        run.apply(&Event::SettleDeferredWork {
+            reason: "too early".into()
+        }),
+        Err(TransitionError::Invalid { .. })
+    ));
+    run.apply(&Event::WaitForDeferredWork).unwrap();
+    assert_eq!(run.state, RunState::WaitingForDeferredWork);
+    assert_eq!(
+        run.apply(&Event::SettleDeferredWork {
+            reason: "  ".into()
+        }),
+        Err(TransitionError::EmptyReason)
+    );
+    run.apply(&Event::SettleDeferredWork {
+        reason: "callback delivered".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        run.state,
+        RunState::DeferredWorkSettled {
+            reason: "callback delivered".into()
+        }
+    );
+    assert!(matches!(
+        run.apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "late".into(),
+            }
+        }),
+        Err(TransitionError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn task_run_ambiguous_external_outcome_requires_reason_and_is_terminal() {
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply(&Event::Start).unwrap();
+    run.apply(&Event::Restart).unwrap();
+    assert_eq!(
+        run.apply(&Event::AmbiguousExternalOutcome {
+            reason: "\t".into()
+        }),
+        Err(TransitionError::EmptyReason)
+    );
+    run.apply(&Event::AmbiguousExternalOutcome {
+        reason: "response lost".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        run.state,
+        RunState::AmbiguousExternalOutcome {
+            reason: "response lost".into()
+        }
+    );
+    assert!(run.state.is_terminal());
+    assert!(matches!(
+        run.apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                    .into(),
+            }
+        }),
+        Err(TransitionError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn task_run_recovery_does_not_requeue_an_ambiguous_external_outcome() {
+    let log = MemoryLog::default();
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply_logged(&log, &Event::Start).unwrap();
+    run.apply_logged(&log, &Event::Restart).unwrap();
+    run.apply_logged(
+        &log,
+        &Event::AmbiguousExternalOutcome {
+            reason: "external side effect may have happened".into(),
+        },
+    )
+    .unwrap();
+    let before = log.recover().unwrap().records;
+
+    let recovered = recover(&log, "task-1", "run-1", 3).unwrap();
+    assert_eq!(
+        recovered.state,
+        RunState::AmbiguousExternalOutcome {
+            reason: "external side effect may have happened".into(),
+        }
+    );
+    assert_eq!(log.recover().unwrap().records, before);
+}
+
+#[test]
+fn task_run_execution_completion_preserves_failure_and_unknown_outcomes() {
+    let mut failed = Run::new("task-1", "run-failed", 3);
+    failed.apply(&Event::Start).unwrap();
+    failed
+        .apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Failed {
+                reason: "adapter rejected".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        failed.state,
+        RunState::ExecutionCompleted {
+            outcome: CompletionOutcome::Failed {
+                reason: "adapter rejected".into(),
+            }
+        }
+    );
+
+    let mut unknown = Run::new("task-1", "run-unknown", 3);
+    unknown.apply(&Event::Start).unwrap();
+    unknown
+        .apply(&Event::ExecutionComplete {
+            outcome: CompletionOutcome::Unknown {
+                reason: "external response was lost".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        unknown.state,
+        RunState::ExecutionCompleted {
+            outcome: CompletionOutcome::Unknown {
+                reason: "external response was lost".into(),
+            }
+        }
+    );
+}
+
+#[test]
+fn task_run_lifecycle_events_append_and_replay_without_changing_run_id() {
+    let log = MemoryLog::default();
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply_logged(&log, &Event::Start).unwrap();
+    run.apply_logged(&log, &Event::SessionClose).unwrap();
+    run.apply_logged(
+        &log,
+        &Event::ExecutionComplete {
+            outcome: CompletionOutcome::Succeeded {
+                evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                    .into(),
+            },
+        },
+    )
+    .unwrap();
+    run.apply_logged(&log, &Event::WaitForDeferredWork).unwrap();
+    run.apply_logged(
+        &log,
+        &Event::SettleDeferredWork {
+            reason: "settled".into(),
+        },
+    )
+    .unwrap();
+
+    let replayed = replay(&log, "task-1", "run-1", 3).unwrap();
+    assert_eq!(replayed.run_id, "run-1");
+    assert_eq!(replayed.attempt, 1);
+    assert_eq!(replayed.state, run.state);
+    assert_eq!(
+        log.recover().unwrap().records,
+        vec![
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-1|1|run:run-1|start",
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-2|2|run:run-1|session_close",
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-3|3|run:run-1|execution_complete_success:sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-4|4|run:run-1|wait_for_deferred_work",
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-5|5|run:run-1|settle_deferred_work:settled",
+        ]
+    );
+}
+
+#[test]
+fn task_run_ambiguous_external_outcome_replays_without_inferring_success() {
+    let log = MemoryLog::default();
+    let mut run = Run::new("task-1", "run-1", 3);
+    run.apply_logged(&log, &Event::Start).unwrap();
+    run.apply_logged(&log, &Event::Restart).unwrap();
+    run.apply_logged(
+        &log,
+        &Event::AmbiguousExternalOutcome {
+            reason: "no response after timeout".into(),
+        },
+    )
+    .unwrap();
+
+    let replayed = replay(&log, "task-1", "run-1", 3).unwrap();
+    assert_eq!(replayed.run_id, "run-1");
+    assert_eq!(
+        replayed.state,
+        RunState::AmbiguousExternalOutcome {
+            reason: "no response after timeout".into()
+        }
+    );
+}
+
+#[test]
 fn task_run_happy_path_succeeds_only_with_evidence() {
     let log = MemoryLog::default();
     let mut run = Run::new("task-1", "run-1", 3);
@@ -18,14 +323,16 @@ fn task_run_happy_path_succeeds_only_with_evidence() {
     run.apply_logged(
         &log,
         &Event::Complete {
-            evidence: "sha256:abc".into(),
+            evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                .into(),
         },
     )
     .unwrap();
     assert_eq!(
         run.state,
         RunState::Succeeded {
-            evidence: "sha256:abc".into()
+            evidence: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                .into()
         }
     );
     assert_eq!(log.recover().unwrap().records.len(), 2);
@@ -121,7 +428,13 @@ fn task_run_submit_records_owner_before_any_state_event() {
     assert_eq!(run.owner, "agent-1");
     assert_eq!(run.state, RunState::Queued);
     let records = log.recover().unwrap().records;
-    assert_eq!(records, vec!["task-1|run-1|1|owner:agent-1".to_owned()]);
+    assert_eq!(
+        records,
+        vec![
+            "v1|legacy-project|task-1|run-1|1|legacy-session|event-1|1|run:run-1|owner:agent-1"
+                .to_owned()
+        ]
+    );
     let replayed = replay(&log, "task-1", "run-1", 3).unwrap();
     assert_eq!(replayed.owner, "agent-1");
 }

@@ -1,0 +1,37 @@
+# cargo-deny policy for the Plaesy CLI workspace.
+#
+# This file is intentionally policy-only: CI integration and any exception
+# disposition remain owner decisions for the approved release profile.
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+# Keep this list narrow and explicit. Add a license only with dependency review.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[bans]
+# Multiple versions are a review signal, not an automatic release blocker until
+# the approved dependency policy sets a threshold for this workspace.
+multiple-versions = "warn"
+
+# Do not permit path dependencies to escape the repository's checked-in vendor
+# or workspace sources without an explicit policy review.
+workspace-default-features = "allow"
+highlight = "all"

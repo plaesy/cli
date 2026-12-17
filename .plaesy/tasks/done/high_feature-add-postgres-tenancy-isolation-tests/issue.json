@@ -1,0 +1,9 @@
+{
+  "id": "high_feature-add-postgres-tenancy-isolation-tests",
+  "type": "feature",
+  "depends_on": [
+    "high_feature-wire-postgres-runtime-selection",
+    "high_chore-define-postgres-schema-migration-lifecycle"
+  ],
+  "labels": ["postgresql", "tenancy", "tests", "phase-verification"]
+}

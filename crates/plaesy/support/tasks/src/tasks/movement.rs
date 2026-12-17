@@ -248,7 +248,11 @@ pub(super) fn with_frontmatter_status(original: &[u8], status: Status) -> Vec<u8
     let Ok(text) = std::str::from_utf8(original) else {
         return original.to_vec();
     };
-    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    let line_ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
+        .collect();
     let mut in_front = false;
     for line in &mut lines {
         if line == "---" {
@@ -260,7 +264,7 @@ pub(super) fn with_frontmatter_status(original: &[u8], status: Status) -> Vec<u8
         }
         if in_front && line.starts_with("status:") {
             *line = format!("status: {status}");
-            return lines.join("\n").into_bytes();
+            return lines.join(line_ending).into_bytes();
         }
     }
     original.to_vec()

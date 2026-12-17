@@ -27,13 +27,17 @@ This runs the build, test suite, Clippy with warnings denied, and formatting che
 evaluation with `make eval` when changing retrieval, ranking, chunking, or tokenization. Tests that
 depend on downloaded ONNX models must skip with a clear message when the model is unavailable.
 
-## Manual release checks (no CI)
+## Release checks
 
-This project does not run CI. Run these by hand before tagging a release:
+GitHub Actions runs the Rust quality gates, cross-platform release builds, installer lifecycle
+checks, checksums, and artifact attestations. See [`docs/rust-security-release-gates.md`](docs/rust-security-release-gates.md)
+for the exact commands, evidence boundaries, and unresolved owner decisions.
+
+For local checks before tagging or reviewing a release, run:
 
 ```sh
 make verify     # build, test, clippy, fmt check
-make audit      # needs: cargo install cargo-audit --locked
+make audit      # optional; needs: cargo install cargo-audit --locked
 make package    # release binary + SHA256SUMS under dist/
 ```
 

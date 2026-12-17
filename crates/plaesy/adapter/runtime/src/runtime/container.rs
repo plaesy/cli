@@ -11,7 +11,8 @@
 //! docker-dependent tests, which skip when `docker info` fails.
 
 use super::native::run_bounded;
-use crate::adapter::{CancelFlag, ExecutionAdapter, Outcome};
+use crate::adapter::{CancelFlag, ExecutionAdapter, OperationIdentity, Outcome};
+use plaesy_domain_workflow::task_run::ReconciliationOutcome;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -367,6 +368,12 @@ impl ExecutionAdapter for ContainerizedAdapter {
             remove_container(&self.docker, &name);
         }
         outcome
+    }
+
+    fn reconcile(&mut self, _operation: &OperationIdentity) -> ReconciliationOutcome {
+        ReconciliationOutcome::Unresolved {
+            reason: "containerized-docker: provider operation record unavailable".to_owned(),
+        }
     }
 }
 

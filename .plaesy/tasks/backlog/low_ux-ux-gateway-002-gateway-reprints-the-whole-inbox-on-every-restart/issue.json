@@ -1,0 +1,9 @@
+{
+  "id": "low_ux-ux-gateway-002-gateway-reprints-the-whole-inbox-on-every-restart",
+  "type": "task",
+  "labels": [
+    "ux",
+    "sev-1",
+    "gap"
+  ]
+}

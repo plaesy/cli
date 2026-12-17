@@ -1,0 +1,1 @@
+{"id":"high_chore-freeze-tenancy-http-api-contract","type":"chore","depends_on":["high_feature-wire-postgres-runtime-selection","high_feature-add-postgres-tenancy-isolation-tests"],"labels":["postgresql","http-api","phase-verification"]}

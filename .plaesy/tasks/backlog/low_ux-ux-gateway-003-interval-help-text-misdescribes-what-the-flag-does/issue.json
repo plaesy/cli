@@ -1,0 +1,9 @@
+{
+  "id": "low_ux-ux-gateway-003-interval-help-text-misdescribes-what-the-flag-does",
+  "type": "task",
+  "labels": [
+    "ux",
+    "sev-1",
+    "gap"
+  ]
+}

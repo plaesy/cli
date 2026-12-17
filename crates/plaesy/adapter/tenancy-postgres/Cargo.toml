@@ -9,6 +9,7 @@ description = "Penyimpanan PostgreSQL untuk model tenancy (ADR 0012)."
 
 [dependencies]
 plaesy-domain-identity = { path = "../../domain/identity" }
+plaesy-service = { path = "../../service" }
 postgres = { workspace = true }
 
 [lints]

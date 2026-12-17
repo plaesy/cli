@@ -1,0 +1,12 @@
+{
+  "id": "high_chore-define-postgres-production-readiness-gate",
+  "type": "chore",
+  "depends_on": [
+    "high_feature-wire-postgres-runtime-selection",
+    "high_chore-define-postgres-schema-migration-lifecycle",
+    "high_feature-add-postgres-tenancy-isolation-tests",
+    "high_chore-freeze-tenancy-http-api-contract",
+    "high_chore-verify-postgres-backup-restore-and-migration-recovery"
+  ],
+  "labels": ["postgresql", "production-readiness", "recovery", "tenancy", "phase-verification"]
+}

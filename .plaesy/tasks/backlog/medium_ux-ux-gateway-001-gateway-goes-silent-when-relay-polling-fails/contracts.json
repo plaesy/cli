@@ -1,0 +1,48 @@
+{
+  "id": "medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:07Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria section",
+      "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails | grep -q '^## Acceptance criteria'",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T17:12:07Z",
+          "actual": "exit code 1",
+          "run": "target/debug/plaesy.exe --plain tasks --spec plaesy-gaps show medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails | grep -q '^## Acceptance criteria'"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "reproduce-gap",
+      "check": "Reproduction of UX-GATEWAY-001: test gap_ux_gateway_001 in plaesy-interface-cli fails before the fix and passes after it",
+      "run": "cargo test -p plaesy-interface-cli --locked gap_ux_gateway_001",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "receipt": {
+        "output": ".plaesy/receipts/medium_ux-ux-gateway-001-gateway-goes-silent-when-relay-polling-fails/reproduce-gap.out",
+        "exit_code": 0,
+        "sha256": "d74fe95f23f20d2dbd5b918ad806f9fd3857803ca3a722e743d3a2b14c9e1e01"
+      }
+    }
+  ]
+}

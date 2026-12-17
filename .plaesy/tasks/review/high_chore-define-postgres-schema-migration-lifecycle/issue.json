@@ -1,0 +1,6 @@
+{
+  "id": "high_chore-define-postgres-schema-migration-lifecycle",
+  "type": "chore",
+  "depends_on": ["high_feature-wire-postgres-runtime-selection"],
+  "labels": ["postgresql", "migration", "phase-implementation"]
+}

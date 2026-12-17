@@ -4,6 +4,7 @@
 //! `id`. Port ini tidak tahu tentang SQL atau berkas; itu urusan adapter.
 
 pub mod http;
+pub mod tenancy;
 
 use serde_json::Value;
 use std::fmt;
@@ -65,6 +66,44 @@ pub trait DocumentStore {
     fn delete(&self, kind: &str, id: &str) -> Result<bool, StoreError>;
 }
 
+/// Narrow worker/session facade over the canonical document store.
+///
+/// Only operations used by current runtime consumers are exposed. New
+/// persistence behavior must be added to [`DocumentStore`] and this facade
+/// together, rather than approximated by a partial worker implementation.
+#[derive(Clone, Copy)]
+pub struct SessionStore<'a> {
+    canonical: &'a dyn DocumentStore,
+}
+
+impl<'a> SessionStore<'a> {
+    /// Wraps the canonical document store without changing its semantics.
+    #[must_use]
+    pub fn new(canonical: &'a dyn DocumentStore) -> Self {
+        Self { canonical }
+    }
+
+    /// Stores a session or document through the canonical port.
+    pub fn put(&self, kind: &str, id: &str, document: &Value) -> Result<(), StoreError> {
+        self.canonical.put(kind, id, document)
+    }
+
+    /// Loads a session or document through the canonical port.
+    pub fn get(&self, kind: &str, id: &str) -> Result<Option<Value>, StoreError> {
+        self.canonical.get(kind, id)
+    }
+
+    /// Lists IDs through the canonical port.
+    pub fn list(&self, kind: &str) -> Result<Vec<String>, StoreError> {
+        self.canonical.list(kind)
+    }
+
+    /// Deletes a session or document through the canonical port.
+    pub fn delete(&self, kind: &str, id: &str) -> Result<bool, StoreError> {
+        self.canonical.delete(kind, id)
+    }
+}
+
 /// Memeriksa `kind` atau `id`: tidak kosong, panjang maksimal 256, dan tanpa karakter kontrol.
 ///
 /// # Errors
@@ -78,3 +117,11 @@ pub fn check_key(label: &str, key: &str) -> Result<(), StoreError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "session_store_test.rs"]
+mod session_store_test;
+
+#[cfg(test)]
+#[path = "tenancy_test.rs"]
+mod tenancy_test;

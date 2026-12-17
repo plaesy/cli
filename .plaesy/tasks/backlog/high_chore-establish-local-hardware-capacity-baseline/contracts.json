@@ -1,0 +1,74 @@
+{
+  "id": "high_chore-establish-local-hardware-capacity-baseline",
+  "checklist": [
+    {
+      "id": "task-file-present",
+      "check": "Task file exists",
+      "run": "test -s .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T16:47:33Z",
+          "actual": "exit code 1",
+          "run": "test -s .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "acceptance-section-present",
+      "check": "Task has acceptance criteria section",
+      "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T16:47:33Z",
+          "actual": "exit code 2",
+          "run": "grep -q '^## Acceptance criteria' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "spec-index-lists-task",
+      "check": "Spec task index lists this task",
+      "run": "grep -q 'high_chore-establish-local-hardware-capacity-baseline' .plaesy/spec/plaesy-agent-platform/README.md",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T16:47:33Z",
+          "actual": "exit code 2",
+          "run": "grep -q 'high_chore-establish-local-hardware-capacity-baseline' .plaesy/spec/plaesy-agent-platform/README.md"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "frontmatter-present",
+      "check": "task.md has spec, topic and status frontmatter",
+      "run": "head -1 .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md | grep -q '^---$' && grep -q '^spec:' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md && grep -q '^status:' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md",
+      "expected": "pass",
+      "status": "failed",
+      "histories": [
+        {
+          "at": "2026-12-09T16:47:33Z",
+          "actual": "exit code 1",
+          "run": "head -1 .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md | grep -q '^---$' && grep -q '^spec:' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md && grep -q '^status:' .plaesy/tasks/*/high_chore-establish-local-hardware-capacity-baseline/task.md"
+        }
+      ],
+      "evidence": "doc"
+    },
+    {
+      "id": "behavior-evidence",
+      "check": "Baseline artifact passes the repository Markdown validator",
+      "run": "target/debug/plaesy.exe validate markdown docs/hardware-capacity-baseline-2026-12-10.md --no-baseline",
+      "expected": "pass",
+      "status": "passed",
+      "histories": [],
+      "evidence": "test"
+    }
+  ]
+}
