@@ -134,19 +134,4 @@ Subsystems:
 ## Known discrepancies
 
 - `CONTRIBUTING.md` says "Rust 1.92 or newer" and "This project does not run CI", but `rust-toolchain.toml` pins 1.99.1 and `.github/workflows/ci.yml` exists. The workflow runs fmt, clippy, tests, a release build, and an installer end-to-end test on Linux, macOS and Windows. Treat the pinned toolchain and the workflow as current unless the user says otherwise, and check the workflow before assuming it is inactive.
-
-## Agent skills
-
-### Issue tracker
-
-Issues live in GitHub Issues for `plaesy/cli` (uses `gh`). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Five canonical triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
-
 - The Makefile's `test-one` runs `cargo test --workspace`, which conflicts with the rule to avoid workspace compiles during work. Use the scoped `cargo test -p <crate>` form instead, and leave the Makefile as it is until the owner decides.
