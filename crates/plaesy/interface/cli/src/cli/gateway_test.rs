@@ -16,9 +16,9 @@ fn gap_ux_gateway_003_interval_help_says_it_is_a_fallback() {
 }
 
 #[test]
-fn escape_sequences_are_shown_as_text_not_sent_to_the_terminal() {
+fn escape_sequences_are_stripped_before_terminal_output() {
     let clear = terminal_safe("\u{1b}[2J\u{1b}[H");
-    assert_eq!(clear, "\\u{1b}[2J\\u{1b}[H");
+    assert_eq!(clear, "[2J[H");
     assert!(!clear.contains('\u{1b}'), "{clear:?}");
 }
 
@@ -26,21 +26,21 @@ fn escape_sequences_are_shown_as_text_not_sent_to_the_terminal() {
 fn osc_clipboard_sequence_loses_its_escape_and_bell() {
     let out = terminal_safe("\u{1b}]52;c;aGVsbG8=\u{7}");
     assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
-    assert_eq!(out, "\\u{1b}]52;c;aGVsbG8=\\u{7}");
+    assert_eq!(out, "]52;c;aGVsbG8=");
 }
 
 #[test]
 fn carriage_return_cannot_overwrite_the_line() {
     let out = terminal_safe("ok\rFAKE");
     assert!(!out.contains('\r'), "{out:?}");
-    assert_eq!(out, "ok\\u{d}FAKE");
+    assert_eq!(out, "okFAKE");
 }
 
 #[test]
-fn c1_control_characters_are_escaped() {
+fn c1_control_characters_are_stripped() {
     let out = terminal_safe("\u{9b}31mmerah");
     assert!(!out.contains('\u{9b}'), "{out:?}");
-    assert_eq!(out, "\\u{9b}31mmerah");
+    assert_eq!(out, "31mmerah");
 }
 
 #[test]
@@ -55,6 +55,14 @@ fn line_feeds_and_tabs_are_kept() {
 fn ordinary_text_including_unicode_is_unchanged() {
     let text = "Selamat pagi, résumé ✓ 👋 — 日本語";
     assert_eq!(terminal_safe(text), text);
+}
+
+#[test]
+fn identity_control_characters_are_visible_escapes() {
+    assert_eq!(
+        terminal_visible("chat-\rFAKE\u{1b}[2J"),
+        "chat-\\u{d}FAKE\\u{1b}[2J"
+    );
 }
 
 /// A writer whose pipe is closed, as after `plaesy gateway serve | head -1` exits.

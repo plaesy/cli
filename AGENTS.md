@@ -7,6 +7,20 @@ This file gives coding agents guidance for working in this repository.
 
 See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learning", and ".agents/skills/rust".
 
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repository's GitHub Issues. Use `gh`; PRs are not a triage request surface. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the canonical labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use the multi-context layout: root `GLOSSARY.md` indexes context glossaries and defines shared terms. See `docs/agents/domain.md`.
+
 ## Repository state
 
 - The default branch is `main`. Check the active branch with `git branch --show-current` before committing.
