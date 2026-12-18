@@ -80,10 +80,11 @@ fn task_run_restore_drill_recovers_log_and_evidence_from_backup() {
     let mut run = Run::new("task-9", "run-9", 3);
     run.apply_logged(&log, &Event::Start).unwrap();
     let reference = store.put(b"synthetic artifact").unwrap();
+    let evidence = format!("sha256:{}", reference.sha256);
     run.apply_logged(
         &log,
         &Event::Complete {
-            evidence: reference.sha256.clone(),
+            evidence: evidence.clone(),
         },
     )
     .unwrap();
@@ -121,12 +122,7 @@ fn task_run_restore_drill_recovers_log_and_evidence_from_backup() {
     }
     let restored_log = RunLog::open(restored.path().join("run.log"));
     let recovered = recover(&restored_log, "task-9", "run-9", 3).unwrap();
-    assert_eq!(
-        recovered.state,
-        RunState::Succeeded {
-            evidence: reference.sha256.clone()
-        }
-    );
+    assert_eq!(recovered.state, RunState::Succeeded { evidence });
     let restored_store = EvidenceStore::open(restored.path().join("evidence"));
     assert_eq!(
         restored_store.get(&reference).unwrap(),

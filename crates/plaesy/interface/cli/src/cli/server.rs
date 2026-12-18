@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use std::sync::Mutex;
 
+use axum::http::{header, HeaderValue, Method};
 use plaesy_adapter_sqlite::SqliteStore;
 use plaesy_adapter_tenancy_postgres::TenancyStore;
 use plaesy_domain_identity::tenancy::Tenancy;
@@ -31,6 +32,7 @@ use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::net::TcpListener;
+use tower_http::cors::CorsLayer;
 use url::Url;
 
 use super::CliResult;
@@ -347,9 +349,12 @@ fn build_app(
     };
     match realtime {
         Some((ws, api)) => {
-            let mut app = app.merge(ws_router(ws.clone())).merge(api);
+            let ws_cors = cors_layer(cors_origins);
+            let mut app = app
+                .merge(ws_router(ws.clone()).layer(ws_cors.clone()))
+                .merge(api);
             if let Some(state) = tenancy {
-                app = app.merge(ws_proxy_routes(state, ws_router(ws)));
+                app = app.merge(ws_proxy_routes(state, ws_router(ws)).layer(ws_cors));
             }
             app
         }
@@ -362,6 +367,18 @@ fn build_app(
             app
         }
     }
+}
+
+fn cors_layer(cors_origins: &[String]) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(
+            cors_origins
+                .iter()
+                .filter_map(|origin| HeaderValue::from_str(origin).ok())
+                .collect::<Vec<_>>(),
+        )
+        .allow_methods([Method::GET])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
 
 /// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
