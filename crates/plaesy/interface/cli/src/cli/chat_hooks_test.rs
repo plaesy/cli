@@ -168,6 +168,96 @@ fn run_succeeds_and_reports_failure_and_timeout() {
 }
 
 #[test]
+#[cfg(not(windows))]
+fn transform_hook_rejects_output_over_one_megabyte() {
+    let transform = hook(
+        "transform_llm_output",
+        "sh",
+        &["-c", "head -c 1000001 /dev/zero"],
+        OnFailure::Warn,
+        Scope::User,
+    );
+    let error = run_capture(&transform, &BTreeMap::new()).expect_err("oversized output rejected");
+    assert!(error.contains("output exceeds 1MB"), "error was: {error}");
+}
+
+#[test]
+#[cfg(not(windows))]
+fn transform_hook_timeout_is_enforced_when_descendant_keeps_pipes_open() {
+    let mut transform = hook(
+        "transform_llm_output",
+        "sh",
+        &["-c", "sleep 6 & exit 0"],
+        OnFailure::Warn,
+        Scope::User,
+    );
+    transform.timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    let error = run_capture(&transform, &BTreeMap::new()).expect_err("descendant holds pipes");
+    assert!(error.contains("timed out"), "error was: {error}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+#[cfg(unix)]
+fn transform_hook_timeout_kills_descendants_that_keep_pipes_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let pid_file = dir.path().join("descendant.pid");
+    let script = format!(
+        "sleep 30 & child=$!; printf '%s' \"$child\" > {}; wait \"$child\"",
+        pid_file.display()
+    );
+    let mut transform = hook(
+        "transform_llm_output",
+        "sh",
+        &["-c", &script],
+        OnFailure::Warn,
+        Scope::User,
+    );
+    transform.timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    let error = run_capture(&transform, &BTreeMap::new()).expect_err("hook must time out");
+    assert!(error.contains("timed out"), "error was: {error}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let pid = std::fs::read_to_string(pid_file)
+        .expect("descendant pid file")
+        .parse::<libc::pid_t>()
+        .expect("descendant pid");
+    let status = unsafe { libc::kill(pid, 0) };
+    if status == 0 {
+        let proc_stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .expect("live descendant proc stat");
+        assert!(
+            proc_stat.contains(") Z "),
+            "descendant {pid} still runs: {proc_stat}"
+        );
+    } else {
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    }
+}
+
+#[test]
+#[cfg(not(windows))]
+fn transform_hook_timeout_is_enforced_when_child_does_not_read_stdin() {
+    let mut transform = hook(
+        "transform_llm_output",
+        "sh",
+        &["-c", "sleep 6"],
+        OnFailure::Warn,
+        Scope::User,
+    );
+    transform.timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    let error = run_capture(&transform, &BTreeMap::new()).expect_err("hook must time out");
+    assert!(error.contains("timed out"), "error was: {error}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
 fn warn_hook_failure_is_a_warning_and_block_hook_stops_the_send() {
     let (cmd, args) = fail_cmd();
     let warn = hook(

@@ -2,8 +2,8 @@ use super::*;
 use std::io::Read;
 use std::sync::mpsc;
 
-use ratatui::backend::TestBackend;
 use ratatui::Terminal;
+use ratatui::backend::TestBackend;
 
 /// The screen drawn at `width` by `height`, one string per row.
 fn drawn(screen: &Screen, width: u16, height: u16) -> String {
@@ -59,6 +59,32 @@ fn transcript_drops_the_oldest_lines_past_the_cap() {
     }
     assert_eq!(transcript.len(), MAX_LINES);
     assert_eq!(transcript.visible(1, 0), vec![(MAX_LINES + 4).to_string()]);
+}
+
+#[test]
+fn history_recall_preserves_draft_and_history_has_bounded_size() {
+    let mut screen = screen_with_history(&["one", "two"]);
+    screen.input.set("draft");
+
+    screen.recall_older();
+    assert_eq!(screen.input.text(), "two");
+    screen.recall_older();
+    assert_eq!(screen.input.text(), "one");
+    screen.recall_newer();
+    assert_eq!(screen.input.text(), "two");
+    screen.recall_newer();
+    assert_eq!(screen.input.text(), "draft");
+
+    screen.history.clear();
+    for index in 0..MAX_HISTORY {
+        screen.remember_line(&format!("entry-{index}"));
+    }
+    screen.remember_line("entry-500");
+    screen.remember_line("entry-500");
+    screen.remember_line(" \t ");
+    assert_eq!(screen.history.len(), MAX_HISTORY);
+    assert_eq!(screen.history.first().map(String::as_str), Some("entry-1"));
+    assert_eq!(screen.history.last().map(String::as_str), Some("entry-500"));
 }
 
 #[test]
@@ -145,6 +171,94 @@ fn typing_a_slash_lists_matching_commands_and_nothing_else() {
         .map(|(name, _, _)| *name)
         .collect();
     assert_eq!(names, vec!["/provider", "/providers"]);
+    assert_eq!(
+        suggestions("/pl")
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        vec!["/plugins", "/plugin"]
+    );
+    assert_eq!(suggestions("/quit")[0].0, "/quit");
+    for name in [
+        "/learn",
+        "/model",
+        "/resume",
+        "/skill",
+        "/subagent",
+        "/subgoal",
+        "/version",
+    ] {
+        assert_eq!(suggestions(name)[0].0, name);
+    }
+    assert_eq!(suggestions("/undo")[0].0, "/undo");
+    assert_eq!(suggestions("/history")[0].0, "/history");
+    assert_eq!(
+        suggestions("/context")
+            .iter()
+            .filter(|(name, _, _)| *name == "/context")
+            .count(),
+        1
+    );
+    assert_eq!(suggestions("/mcp")[0].0, "/mcp");
+    assert_eq!(suggestions("/role")[0].0, "/role");
+    assert_eq!(suggestions("/goal gate a")[0].0, "/goal gate add");
+    assert_eq!(suggestions("/ask")[0].0, "/ask");
+    assert_eq!(suggestions("/decision")[0].0, "/decision");
+    let goal_names: Vec<&str> = suggestions("/sub")
+        .iter()
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert!(goal_names.contains(&"/subgoal"));
+    let remove_names: Vec<&str> = suggestions("/subgoal r")
+        .iter()
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert_eq!(remove_names, vec!["/subgoal remove"]);
+    let clear_names: Vec<&str> = suggestions("/subgoal c")
+        .iter()
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert_eq!(clear_names, vec!["/subgoal clear"]);
+    assert_eq!(completion("/ver", 0).as_deref(), Some("/version "));
+    assert_eq!(
+        completion("/subgoal cle", 0).as_deref(),
+        Some("/subgoal clear ")
+    );
+    let gate_names: Vec<&str> = suggestions("/goal g")
+        .iter()
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert_eq!(
+        gate_names,
+        vec![
+            "/goal gate",
+            "/goal gate add",
+            "/goal gate list",
+            "/goal gate remove",
+            "/goal gate clear",
+        ]
+    );
+    for (prefix, expected) in [
+        ("/goal gate a", "/goal gate add"),
+        ("/goal gate l", "/goal gate list"),
+        ("/goal gate r", "/goal gate remove"),
+        ("/goal gate c", "/goal gate clear"),
+    ] {
+        let names: Vec<&str> = suggestions(prefix)
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect();
+        assert_eq!(names, vec![expected]);
+        assert_eq!(
+            completion(prefix, 0).as_deref(),
+            Some(format!("{expected} ").as_str())
+        );
+    }
+    let resume_names: Vec<&str> = suggestions("/goal r")
+        .iter()
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert_eq!(resume_names, vec!["/goal resume"]);
     assert_eq!(suggestions("/").len(), COMMANDS.len());
     assert!(
         suggestions("halo").is_empty(),
@@ -153,6 +267,10 @@ fn typing_a_slash_lists_matching_commands_and_nothing_else() {
     assert!(
         suggestions("/ask a").is_empty(),
         "after the command name, no list"
+    );
+    assert!(
+        suggestions("/unknown a").is_empty(),
+        "unknown commands must not keep the picker open while typing arguments"
     );
     assert!(suggestions("/zzz").is_empty());
 }
@@ -344,11 +462,13 @@ fn turn_marks_close_pending_lines_and_are_not_shown() {
     screen.receive("balasan satu\n");
     screen.receive(&format!("balasan dua\n{}", char::from(TURN_MARK)));
     assert_eq!(screen.pending, 1, "one mark arrived");
-    assert!(!screen
-        .transcript
-        .visible(10, 0)
-        .join("")
-        .contains(char::from(TURN_MARK)));
+    assert!(
+        !screen
+            .transcript
+            .visible(10, 0)
+            .join("")
+            .contains(char::from(TURN_MARK))
+    );
     assert_eq!(
         screen.transcript.visible(10, 0),
         vec!["balasan satu", "balasan dua"]
@@ -382,6 +502,24 @@ fn status_shows_a_busy_indicator_while_a_reply_is_pending() {
     assert!(!screen.status_text().contains("working"));
     screen.pending = 1;
     assert!(screen.status_text().contains("working"));
+}
+
+#[test]
+fn status_shows_context_percent_from_chat_state_mark() {
+    let mut screen = screen_with_history(&[]);
+    assert!(!screen.status_text().contains("ctx"));
+    screen.receive(&format!(
+        "{}ctx 1600{}",
+        char::from(STATE_MARK),
+        char::from(STATE_MARK)
+    ));
+    assert!(screen.status_text().contains("ctx 5%"));
+    screen.receive(&format!(
+        "{}not a context count{}",
+        char::from(STATE_MARK),
+        char::from(STATE_MARK)
+    ));
+    assert!(screen.status_text().contains("ctx 5%"));
 }
 
 #[test]
@@ -432,20 +570,4 @@ fn the_time_of_the_last_reply_stays_in_the_status_line_once_it_is_written() {
     screen.receive(&char::from(TURN_MARK).to_string());
     assert_eq!(screen.pending, 0);
     assert!(screen.status_text().contains("last 13s"));
-}
-
-#[test]
-fn status_shows_the_context_percent_from_the_chat_state_mark() {
-    let mut screen = screen_with_history(&[]);
-    assert!(!screen.status_text().contains("ctx"));
-    screen.receive(&format!(
-        "{}ctx 1600{}",
-        char::from(STATE_MARK),
-        char::from(STATE_MARK)
-    ));
-    assert!(
-        screen.status_text().contains("ctx 5%"),
-        "{}",
-        screen.status_text()
-    );
 }

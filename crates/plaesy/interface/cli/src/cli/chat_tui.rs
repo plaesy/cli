@@ -11,12 +11,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Paragraph};
-use ratatui::Frame;
 
 use super::chat::{BLOCK_FENCE, CONTEXT_WINDOW_TOKENS, STATE_MARK, TURN_MARK, USAGE_MARK};
 use super::chat_text::Lang;
@@ -29,6 +29,8 @@ const PAGE: usize = 10;
 const MAX_SHOWN: usize = 8;
 /// Tallest the input box grows, border included; longer entries scroll out of view.
 const MAX_ENTRY_HEIGHT: u16 = 8;
+/// Most input lines kept for Up/Down recall.
+const MAX_HISTORY: usize = 500;
 
 /// Lines typed by the person, read by the chat as if they came from stdin. Reading blocks until a
 /// line arrives, and reports end of input once the sender is gone.
@@ -265,23 +267,76 @@ pub fn action(key: &KeyEvent) -> Action {
 /// The chat commands offered when the person types `/`: name, English note, Indonesian note.
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("/exit", "end the chat", "akhiri chat"),
+    ("/quit", "end the chat", "akhiri chat"),
     ("/clear", "reset the history", "hapus riwayat"),
     ("/provider", "switch provider", "ganti provider"),
     ("/providers", "list providers", "daftar provider"),
     ("/role", "switch role", "ganti role"),
+    ("/mcp", "MCP servers", "server MCP"),
     ("/decision", "save a decision", "simpan keputusan"),
     ("/decisions", "list decisions", "daftar keputusan"),
     ("/ask", "ask a question", "ajukan pertanyaan"),
     ("/pending", "open questions", "pertanyaan terbuka"),
     ("/pick", "answer a question", "jawab pertanyaan"),
     ("/tasks", "task menu", "menu tugas"),
-    ("/mcp", "MCP servers", "server MCP"),
     ("/plugins", "list plugins", "daftar plugin"),
+    ("/undo", "undo the last file write", "batalkan tulisan file terakhir"),
+    ("/context", "show the context size", "lihat ukuran konteks"),
+    ("/history", "show the current conversation", "lihat percakapan aktif"),
     ("/plugin", "run a plugin", "jalankan plugin"),
     ("/agent", "messages to agents", "pesan ke agen"),
     ("/goal", "set the session goal", "atur goal sesi"),
+    (
+        "/goal gate",
+        "manage goal quality gates",
+        "atur quality gate goal",
+    ),
+    (
+        "/goal gate add",
+        "add a quality gate command",
+        "tambah perintah quality gate",
+    ),
+    (
+        "/goal gate list",
+        "list quality gate commands",
+        "daftar perintah quality gate",
+    ),
+    (
+        "/goal gate remove",
+        "remove a quality gate command",
+        "hapus perintah quality gate",
+    ),
+    (
+        "/goal gate clear",
+        "remove all quality gates",
+        "hapus semua quality gate",
+    ),
+    (
+        "/goal resume",
+        "resume the current goal after a pause",
+        "lanjutkan goal setelah jeda",
+    ),
+    (
+        "/subgoal",
+        "add goal completion criteria",
+        "tambah kriteria goal",
+    ),
+    (
+        "/subgoal remove",
+        "remove one goal criterion",
+        "hapus satu kriteria goal",
+    ),
+    (
+        "/subgoal clear",
+        "remove all goal criteria",
+        "hapus semua kriteria goal",
+    ),
     ("/compact", "summarize the history", "ringkas riwayat"),
-    ("/context", "show the context size", "lihat ukuran konteks"),
+    (
+        "/version",
+        "show version and host platform",
+        "lihat versi dan platform",
+    ),
     (
         "/undo",
         "undo the last file write",
@@ -324,9 +379,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("/debug", "session details", "rincian sesi"),
 ];
 
-/// Commands that start with the typed text. Only a single word typed after `/` opens the list.
+/// Commands whose names start with the typed text, including multi-word command prefixes.
 pub fn suggestions(input: &str) -> Vec<(&'static str, &'static str, &'static str)> {
-    if !input.starts_with('/') || input.contains(char::is_whitespace) {
+    if !input.starts_with('/') {
         return Vec::new();
     }
     COMMANDS
@@ -649,6 +704,17 @@ impl Screen {
         )
     }
 
+    /// Adds one sent line to bounded, consecutive-deduplicated history.
+    fn remember_line(&mut self, line: &str) {
+        if line.trim().is_empty() || self.history.last().is_some_and(|previous| previous == line) {
+            return;
+        }
+        self.history.push(line.to_owned());
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+    }
+
     /// Up: the previous line sent. The first Up keeps the line being typed as the draft.
     fn recall_older(&mut self) {
         if self.history.is_empty() {
@@ -967,9 +1033,7 @@ fn poll_key(screen: &mut Screen, line_tx: &mut Option<Sender<String>>) -> io::Re
             screen.selected = 0;
             screen.history_pos = None;
             screen.draft.clear();
-            if !line.trim().is_empty() {
-                screen.history.push(line.clone());
-            }
+            screen.remember_line(&line);
             if let Some(tx) = line_tx.as_ref() {
                 screen.transcript.push_user(&line);
                 // A send fails only when the session has already ended; the frame loop notices that.

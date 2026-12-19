@@ -5,6 +5,7 @@ Command behavior and options are described in the pages below. The executable is
 | Command | Documentation |
 |---|---|
 | `analyze` | [Analyze a project](analyze.md) |
+| `chat` | [Interactive chat and session goals](chat.md) |
 | `advisor` | [Advisor](advisor.md) |
 | `decisions` | [Decisions](decisions.md) |
 | `delegate` | [Delegate to a configured model provider](delegate.md) |

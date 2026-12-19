@@ -22,6 +22,15 @@ pub const MAX_HITS: usize = 20;
 /// Turns and optional goal restored from a saved chat.
 pub type SessionState = (Vec<(String, String)>, Option<String>);
 
+/// One deterministic command checked before a goal can be marked complete.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GoalGate {
+    /// Program name, executed directly without a shell.
+    pub command: String,
+    /// Separate arguments passed to the program.
+    pub args: Vec<String>,
+}
+
 /// Folder under the repository where chat sessions are saved.
 #[must_use]
 pub fn dir(repo: &Path) -> PathBuf {
@@ -54,11 +63,26 @@ pub fn save_with_goal(
     turns: &[(String, String)],
     goal: Option<&str>,
 ) -> io::Result<PathBuf> {
+    save_with_state(dir, name, turns, goal, &[])
+}
+
+/// Writes a session's turns, optional goal, and quality gates.
+pub fn save_with_state(
+    dir: &Path,
+    name: &str,
+    turns: &[(String, String)],
+    goal: Option<&str>,
+    gates: &[GoalGate],
+) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let path = dir.join(name);
     let mut file = fs::File::create(&path)?;
-    if let Some(goal) = goal.filter(|goal| !goal.trim().is_empty()) {
-        writeln!(file, "{}", json!({ "kind": "goal", "goal": goal }))?;
+    if goal.is_some_and(|goal| !goal.trim().is_empty()) || !gates.is_empty() {
+        writeln!(
+            file,
+            "{}",
+            json!({ "kind": "goal", "goal": goal.filter(|goal| !goal.trim().is_empty()), "gates": gates })
+        )?;
     }
     for (role, text) in turns {
         let line = json!({ "role": role, "text": text });
@@ -67,15 +91,25 @@ pub fn save_with_goal(
     Ok(path)
 }
 
-/// Reads turns and the optional goal of a saved file, oldest first. Unknown lines are skipped.
+/// Reads turns and the optional goal of a saved file, oldest first.
 ///
 /// # Errors
 ///
 /// The I/O error from opening or reading the file.
 pub fn load_with_goal(path: &Path) -> io::Result<SessionState> {
+    let (turns, goal, _) = load_with_state(path)?;
+    Ok((turns, goal))
+}
+
+/// Turns, optional goal, and gates restored from a saved chat.
+pub type ExtendedSessionState = (Vec<(String, String)>, Option<String>, Vec<GoalGate>);
+
+/// Reads turns, goal, and gates from a saved file, oldest first.
+pub fn load_with_state(path: &Path) -> io::Result<ExtendedSessionState> {
     let reader = BufReader::new(fs::File::open(path)?);
     let mut turns = Vec::new();
     let mut goal = None;
+    let mut gates = Vec::new();
     for line in reader.lines() {
         let line = line?;
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
@@ -83,6 +117,16 @@ pub fn load_with_goal(path: &Path) -> io::Result<SessionState> {
         };
         if value.get("kind").and_then(Value::as_str) == Some("goal") {
             goal = value.get("goal").and_then(Value::as_str).map(str::to_owned);
+            gates = value
+                .get("gates")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| serde_json::from_value(item.clone()).ok())
+                        .collect()
+                })
+                .unwrap_or_default();
             continue;
         }
         let role = value.get("role").and_then(Value::as_str);
@@ -91,7 +135,7 @@ pub fn load_with_goal(path: &Path) -> io::Result<SessionState> {
             turns.push((role.to_owned(), text.to_owned()));
         }
     }
-    Ok((turns, goal))
+    Ok((turns, goal, gates))
 }
 
 /// Reads the turns of a saved file, oldest first. Lines that are not turns are skipped.

@@ -1,8 +1,8 @@
 //! Tools for `plaesy chat --tools`.
 //!
-//! The model asks for a tool by writing one fenced block whose info string is `tool`, holding a
-//! JSON object with a `tool` name and its arguments. The host runs it, sends the result back as
-//! the next message, and repeats until the model answers without a block. The text protocol works
+//! The model asks for tools by writing one or more fenced blocks whose info string is `tool`, each
+//! holding a JSON object with a `tool` name and its arguments. The host runs each block in order,
+//! sends each result back as a message, and repeats until the model answers without a block. The text protocol works
 //! with every provider, including the CLI ones that take one prompt.
 //!
 //! `read_file` and `list_dir` are always available. `write_file` and `run_command` run only with
@@ -30,6 +30,9 @@ pub const MAX_ROUNDS: usize = 6;
 /// Bytes of tool output sent back to the model. Longer output is cut at a character boundary.
 pub const MAX_OUTPUT_BYTES: usize = 8_000;
 
+/// Maximum gate output bytes retained from the end of its output.
+const MAX_GATE_OUTPUT_BYTES: usize = 3_000;
+
 /// Longest a `run_command` call may run before it is killed.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -55,8 +58,9 @@ pub fn protocol(tools: &Tools) -> String {
     let allow_writes = tools.allow_writes;
     let mut text = String::from(
         "Kamu boleh memakai alat di repositori ini. Untuk memanggil alat, tulis satu blok \
-         berikut dan berhenti:\n```tool\n{\"tool\":\"read_file\",\"path\":\"relatif/ke/root\"}\n```\n\
-         atau {\"tool\":\"list_dir\",\"path\":\".\"}, atau {\"tool\":\"list_tasks\"} untuk daftar task. Path harus relatif terhadap root repositori, \
+         berikut dan berhenti. Kamu boleh menulis beberapa blok untuk panggilan yang independen; \\
+         host akan menjalankannya berurutan sesuai urutan blok:\n```tool\n{\"tool\":\"read_file\",\"path\":\"relatif/ke/root\"}\n```\n\\
+         atau {\"tool\":\"list_dir\",\"path\":\".\"}, atau {\"tool\":\"list_tasks\"} untuk daftar task. Path harus relatif terhadap root repositori, \\
          tanpa `..`.",
     );
     text.push_str(" Juga bisa: {\"tool\":\"list_tasks\"}; {\"tool\":\"list_schedules\"} untuk jadwal memori; dengan --allow-writes juga {\"tool\":\"create_task\",\"priority\":\"medium\",\"category\":\"chore\",\"title\":\"...\"} dan {\"tool\":\"schedule_once\"}, {\"tool\":\"generate_image\",\"prompt\":\"...\",\"out\":\"relatif/file.png\"} untuk membuat gambar. Untuk melihat jadwal: {\"tool\":\"list_schedules\"}.");
@@ -78,21 +82,35 @@ pub fn protocol(tools: &Tools) -> String {
         text.push_str(" Juga bisa: {\"tool\":\"web_fetch\",\"url\":\"https://...\"} untuk membaca sebuah URL.");
     }
     text.push_str(
-        " Hasil alat dikirim sebagai pesan berikutnya. Setelah hasilnya cukup, jawab biasa tanpa \
-         blok alat.",
+        " Hasil tiap alat dikirim sebagai pesan. Panggilan independen boleh ditulis dalam beberapa blok alat pada satu jawaban; host menjalankannya berurutan. Setelah semua hasil cukup, jawab biasa tanpa blok alat.",
     );
     text
 }
 
-/// Finds the last `tool` block in `text` and parses its JSON. `None` when there is no block or
-/// its body is not a JSON object.
+/// Finds every `tool` block in `text` and parses its JSON object, preserving source order.
+/// Returns `None` if there are no blocks or any block is malformed, so callers never execute a
+/// partial batch.
+#[must_use]
+pub fn find_calls(text: &str) -> Option<Vec<Value>> {
+    let mut calls = Vec::new();
+    let mut remaining = text;
+    while let Some(start) = remaining.find(OPEN) {
+        let body = &remaining[start + OPEN.len()..];
+        let end = body.find(CLOSE)?;
+        let value: Value = serde_json::from_str(body[..end].trim()).ok()?;
+        if !value.is_object() {
+            return None;
+        }
+        calls.push(value);
+        remaining = &body[end + CLOSE.len()..];
+    }
+    (!calls.is_empty()).then_some(calls)
+}
+
+/// Finds the last `tool` block in `text`. Kept for callers that expect a single call.
 #[must_use]
 pub fn find_call(text: &str) -> Option<Value> {
-    let start = text.rfind(OPEN)? + OPEN.len();
-    let body = &text[start..];
-    let end = body.find(CLOSE)?;
-    let value: Value = serde_json::from_str(body[..end].trim()).ok()?;
-    value.is_object().then_some(value)
+    find_calls(text)?.pop()
 }
 
 /// One file state saved before a write: the bytes it held, or None when the file did not exist.
@@ -349,13 +367,34 @@ fn write_file(
 
 /// Runs a program directly, with no shell, in the root. Output is the exit code and both streams.
 fn run_command(root: &Path, command: &str, args: &[String]) -> Result<String, String> {
-    if command.trim().is_empty() || command.contains(['/', '\\']) {
-        return Err("command harus nama program tanpa path".to_owned());
+    run_command_with_timeout(root, command, args, COMMAND_TIMEOUT, false)
+}
+
+/// Runs one program without a shell under a caller-supplied timeout.
+fn run_command_with_timeout(
+    root: &Path,
+    command: &str,
+    args: &[String],
+    timeout: Duration,
+    keep_output_tail: bool,
+) -> Result<String, String> {
+    if command.trim().is_empty() {
+        return Err("command tidak boleh kosong".to_owned());
+    }
+    if timeout.is_zero() {
+        return Err("timeout harus lebih dari nol".to_owned());
     }
     let root = root
         .canonicalize()
         .map_err(|e| format!("root tidak bisa dibaca: {e}"))?;
-    let mut child = Command::new(command)
+    let executable = if Path::new(command).is_absolute() {
+        PathBuf::from(command)
+    } else if command.contains(['/', '\\']) {
+        root.join(command)
+    } else {
+        PathBuf::from(command)
+    };
+    let mut child = Command::new(executable)
         .args(args)
         .current_dir(&root)
         .stdin(Stdio::null())
@@ -364,18 +403,24 @@ fn run_command(root: &Path, command: &str, args: &[String]) -> Result<String, St
         .spawn()
         .map_err(|e| format!("{command}: {e}"))?;
     // Each pipe is drained on its own thread, so a chatty program cannot block on a full pipe.
-    let out_reader = drain(child.stdout.take());
-    let err_reader = drain(child.stderr.take());
+    // Ordinary tool output keeps its existing head limit; quality gates retain a bounded tail.
+    let output_limit = if keep_output_tail {
+        MAX_GATE_OUTPUT_BYTES
+    } else {
+        MAX_OUTPUT_BYTES
+    };
+    let out_reader = drain(child.stdout.take(), output_limit, keep_output_tail);
+    let err_reader = drain(child.stderr.take(), output_limit, keep_output_tail);
     let started = std::time::Instant::now();
     let status = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
-            None if started.elapsed() >= COMMAND_TIMEOUT => {
+            None if started.elapsed() >= timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
                     "{command} dihentikan setelah {} detik",
-                    COMMAND_TIMEOUT.as_secs()
+                    timeout.as_secs()
                 ));
             }
             None => thread::sleep(Duration::from_millis(50)),
@@ -386,15 +431,62 @@ fn run_command(root: &Path, command: &str, args: &[String]) -> Result<String, St
     Ok(format!("exit={:?}\n{out}{err}", status.code()))
 }
 
-/// Reads a pipe to its end on a thread; the receiver gets the text once the pipe closes.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
+/// Runs a deterministic goal gate as an executable plus argument vector, without shell expansion.
+/// Gate succeeds only on exit code 0; output is limited to a bounded tail. Configured scripts may
+/// still invoke interpreters through their own shebang or executable behavior. Callers must treat
+/// errors as a failed gate.
+pub fn run_quality_gate(
+    root: &Path,
+    command: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Result<String, String> {
+    let output = run_command_with_timeout(root, command, args, timeout, true)?;
+    let succeeded = output.lines().next() == Some("exit=Some(0)");
+    if succeeded {
+        Ok(truncate(&output))
+    } else {
+        Err(truncate(&output))
+    }
+}
+
+/// Reads a pipe to its end on a thread, retaining either its bounded head or tail.
+fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: usize,
+    keep_tail: bool,
+) -> mpsc::Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let mut buf = String::new();
+        let mut output = Vec::with_capacity(limit.min(8192));
+        let mut chunk = [0; 8192];
+        let mut truncated = false;
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_string(&mut buf);
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => {
+                        if keep_tail {
+                            output.extend_from_slice(&chunk[..count]);
+                            if output.len() > limit {
+                                let excess = output.len() - limit;
+                                output.drain(..excess);
+                                truncated = true;
+                            }
+                        } else {
+                            let remaining = limit.saturating_sub(output.len());
+                            output.extend_from_slice(&chunk[..count.min(remaining)]);
+                            truncated |= count > remaining;
+                        }
+                    }
+                }
+            }
         }
-        let _ = sender.send(buf);
+        let mut text = String::from_utf8_lossy(&output).into_owned();
+        if truncated {
+            text.insert_str(0, "[output truncated]\n");
+        }
+        let _ = sender.send(text);
     });
     receiver
 }
@@ -425,16 +517,108 @@ pub fn run_turn(
     undo: &mut Vec<Checkpoint>,
     on_note: &mut dyn FnMut(&str),
 ) -> Result<Response, DelegateError> {
+    run_turn_with_hooks(provider, messages, req, tools, undo, on_note, &[], &[])
+}
+
+/// Runs a tool turn with shared lifecycle hooks. `pre_tool_call` may block a tool before it can
+/// execute; `post_tool_call` observes the outcome after every attempted call.
+#[allow(clippy::too_many_arguments)]
+pub fn run_turn_with_hooks(
+    provider: &dyn Provider,
+    messages: &[Message],
+    req: &Request,
+    tools: &Tools,
+    undo: &mut Vec<Checkpoint>,
+    on_note: &mut dyn FnMut(&str),
+    hooks: &[super::chat_hooks::HookSpec],
+    approved: &[String],
+) -> Result<Response, DelegateError> {
     let mut conversation = messages.to_vec();
     for _ in 0..MAX_ROUNDS {
+        let llm_data: std::collections::BTreeMap<String, String> = [
+            ("provider".to_owned(), provider.name().to_owned()),
+            ("message_count".to_owned(), conversation.len().to_string()),
+            (
+                "prompt_chars".to_owned(),
+                conversation
+                    .iter()
+                    .map(|message| message.content.len())
+                    .sum::<usize>()
+                    .to_string(),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let before_llm = super::chat_hooks::fire(hooks, approved, "pre_llm_call", &llm_data);
+        for warning in before_llm.warnings {
+            on_note(&warning);
+        }
+        if let Some(error) = before_llm.blocked {
+            return Err(DelegateError::terminal(format!(
+                "model call blocked: {error}"
+            )));
+        }
         let response = delegate::run_messages(provider, &conversation, req)?;
-        let Some(call) = find_call(&response.text) else {
-            return Ok(response);
+        let mut after_llm_data = llm_data;
+        after_llm_data.insert("output_chars".to_owned(), response.text.len().to_string());
+        let after_llm = super::chat_hooks::fire(hooks, approved, "post_llm_call", &after_llm_data);
+        for warning in after_llm.warnings {
+            on_note(&warning);
+        }
+        let Some(calls) = find_calls(&response.text) else {
+            let transform_data = [
+                ("response_text".to_owned(), response.text.clone()),
+                ("session_id".to_owned(), String::new()),
+                ("model".to_owned(), provider.model().to_owned()),
+                ("platform".to_owned(), "cli".to_owned()),
+            ]
+            .into_iter()
+            .collect();
+            let (text, warnings) = super::chat_hooks::transform_text(
+                hooks,
+                approved,
+                "transform_llm_output",
+                &transform_data,
+                &response.text,
+            );
+            for warning in warnings {
+                on_note(&warning);
+            }
+            return Ok(Response { text, ..response });
         };
-        on_note(&describe(&call));
-        let result = execute_with(tools, &call, undo);
         conversation.push(Message::assistant(response.text.clone()));
-        conversation.push(Message::user(format!("Hasil alat:\n{result}")));
+        for call in calls {
+            on_note(&describe(&call));
+            let data: std::collections::BTreeMap<String, String> = [
+                (
+                    "tool".to_owned(),
+                    call.get("tool")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                ),
+                ("call".to_owned(), call.to_string()),
+            ]
+            .into_iter()
+            .collect();
+            let before = super::chat_hooks::fire(hooks, approved, "pre_tool_call", &data);
+            let result = if let Some(error) = before.blocked {
+                format!("error: tool call blocked: {error}")
+            } else {
+                let result = execute_with(tools, &call, undo);
+                let mut after_data = data;
+                after_data.insert("result".to_owned(), result.clone());
+                let after = super::chat_hooks::fire(hooks, approved, "post_tool_call", &after_data);
+                for warning in after.warnings {
+                    on_note(&warning);
+                }
+                result
+            };
+            for warning in before.warnings {
+                on_note(&warning);
+            }
+            conversation.push(Message::user(format!("Hasil alat:\n{result}")));
+        }
     }
     Err(DelegateError::terminal(format!(
         "batas {MAX_ROUNDS} panggilan alat tercapai dalam satu giliran"

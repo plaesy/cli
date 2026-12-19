@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -13,12 +14,17 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-/// Events a hook may name. `message.before_send` is the only one that may block.
+/// Events a hook may name. Only pre-action events may block an action.
 pub const EVENTS: &[&str] = &[
     "session.start",
     "session.end",
     "message.before_send",
     "message.after_reply",
+    "pre_tool_call",
+    "post_tool_call",
+    "pre_llm_call",
+    "post_llm_call",
+    "transform_llm_output",
     "decision.saved",
     "task.changed",
 ];
@@ -89,9 +95,14 @@ pub fn parse_hooks(value: &serde_json::Value, scope: Scope) -> Result<Vec<HookSp
                 Some("block") => OnFailure::Block,
                 Some(other) => return Err(format!("unknown on_failure {other:?}")),
             };
-            if on_failure == OnFailure::Block && raw.event != "message.before_send" {
+            if on_failure == OnFailure::Block
+                && !matches!(
+                    raw.event.as_str(),
+                    "message.before_send" | "pre_tool_call" | "pre_llm_call"
+                )
+            {
                 return Err(format!(
-                    "on_failure \"block\" is only allowed for message.before_send, not {}",
+                    "on_failure \"block\" is only allowed for message.before_send, pre_tool_call or pre_llm_call, not {}",
                     raw.event
                 ));
             }
@@ -214,6 +225,148 @@ pub struct Outcome {
 
 /// Runs every hook of `event` that is trusted, in configuration order. An untrusted repository
 /// hook is reported with its fingerprint so the owner can approve it.
+pub fn transform_text(
+    hooks: &[HookSpec],
+    approved: &[String],
+    event: &str,
+    data: &BTreeMap<String, String>,
+    original: &str,
+) -> (String, Vec<String>) {
+    let mut warnings = Vec::new();
+    for spec in hooks.iter().filter(|spec| spec.event == event) {
+        if !is_trusted(spec, approved) {
+            warnings.push(format!(
+                "hook {event} from the repository is not approved; add {} to approved-hooks.json to run it",
+                fingerprint(spec)
+            ));
+            continue;
+        }
+        match run_capture(spec, data) {
+            Ok(Some(replacement)) if !replacement.is_empty() => {
+                return (replacement, warnings);
+            }
+            Ok(_) => {}
+            Err(err) => warnings.push(err),
+        }
+    }
+    (original.to_owned(), warnings)
+}
+
+/// Stops the hook process and its descendants where the platform supports process groups.
+fn kill_hook_process_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let process_group = child.id() as libc::pid_t;
+        // SAFETY: a negative PID targets the process group created for this hook.
+        unsafe {
+            libc::kill(-process_group, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+}
+
+/// Runs a text-transform hook and captures its stdout as a candidate replacement.
+fn run_capture(spec: &HookSpec, data: &BTreeMap<String, String>) -> Result<Option<String>, String> {
+    let mut command = Command::new(&spec.command);
+    command
+        .args(expand_args(&spec.args, data))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("hook {} ({}): {error}", spec.event, spec.command))?;
+    // Write the event payload off-thread: a child that does not read stdin must not
+    // bypass the hook timeout by blocking the chat thread on a full pipe.
+    let (stdin_tx, stdin_rx) = std::sync::mpsc::channel();
+    if let Some(mut stdin) = child.stdin.take() {
+        let payload = serde_json::to_vec(data).unwrap_or_default();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+            let _ = stdin.flush();
+            let _ = stdin_tx.send(());
+        });
+    } else {
+        let _ = stdin_tx.send(());
+    }
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("hook {} has no stdout", spec.event))?;
+    let output_reader = thread::spawn(move || {
+        let mut output = Vec::new();
+        let mut chunk = [0_u8; 8192];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    let remaining = 1_000_001_usize.saturating_sub(output.len());
+                    output.extend_from_slice(&chunk[..count.min(remaining)]);
+                    if output.len() > 1_000_000 {
+                        break;
+                    }
+                }
+            }
+        }
+        output
+    });
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return Err(format!("hook {} exited with {}", spec.event, status));
+                }
+                let remaining = spec.timeout.saturating_sub(started.elapsed());
+                if stdin_rx.recv_timeout(remaining).is_err() {
+                    return Err(format!(
+                        "hook {} timed out after {:?}",
+                        spec.event, spec.timeout
+                    ));
+                }
+                let (output_tx, output_rx) = std::sync::mpsc::channel();
+                thread::spawn(move || {
+                    let _ = output_tx.send(output_reader.join());
+                });
+                let remaining = spec.timeout.saturating_sub(started.elapsed());
+                let output = match output_rx.recv_timeout(remaining) {
+                    Ok(Ok(output)) => output,
+                    Ok(Err(_)) => return Err(format!("hook {} output reader failed", spec.event)),
+                    Err(_) => {
+                        kill_hook_process_tree(&mut child);
+                        let _ = child.wait();
+                        return Err(format!(
+                            "hook {} timed out after {:?}",
+                            spec.event, spec.timeout
+                        ));
+                    }
+                };
+                if output.len() > 1_000_000 {
+                    return Err(format!("hook {} output exceeds 1MB", spec.event));
+                }
+                return Ok(Some(String::from_utf8_lossy(&output).trim_end().to_owned()));
+            }
+            Err(error) => return Err(format!("hook {} wait failed: {error}", spec.event)),
+            Ok(None) if started.elapsed() >= spec.timeout => {
+                kill_hook_process_tree(&mut child);
+                let _ = child.wait();
+                // The writer thread may remain blocked if a descendant inherited stdin.
+                drop(stdin_rx);
+                return Err(format!(
+                    "hook {} timed out after {:?}",
+                    spec.event, spec.timeout
+                ));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
 pub fn fire(
     hooks: &[HookSpec],
     approved: &[String],

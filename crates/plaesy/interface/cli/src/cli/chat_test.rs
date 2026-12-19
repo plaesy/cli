@@ -43,6 +43,69 @@ fn fake(name: &str, reply: &str) -> (Box<dyn Provider>, Arc<Mutex<Vec<String>>>)
     (Box::new(provider), seen)
 }
 
+/// Streaming provider that emits chunks differing from its final response text.
+struct StreamingFake {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+struct FailingStreamingFake {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl Provider for StreamingFake {
+    fn name(&self) -> &str {
+        "streaming-fake"
+    }
+
+    fn complete(&self, _req: &Request) -> Result<ProviderReply, DelegateError> {
+        Ok(ProviderReply {
+            text: "complete fallback".to_owned(),
+            input_tokens: None,
+            output_tokens: None,
+        })
+    }
+
+    fn complete_messages_streaming(
+        &self,
+        _messages: &[Message],
+        _req: &Request,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ProviderReply, DelegateError> {
+        self.seen
+            .lock()
+            .expect("seen lock")
+            .push("stream".to_owned());
+        on_text("original ");
+        on_text("reply");
+        Ok(ProviderReply {
+            text: "original reply".to_owned(),
+            input_tokens: None,
+            output_tokens: None,
+        })
+    }
+}
+
+impl Provider for FailingStreamingFake {
+    fn name(&self) -> &str {
+        "failing-streaming-fake"
+    }
+
+    fn complete(&self, _req: &Request) -> Result<ProviderReply, DelegateError> {
+        unreachable!("streaming path expected")
+    }
+
+    fn complete_messages_streaming(
+        &self,
+        _messages: &[Message],
+        _req: &Request,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ProviderReply, DelegateError> {
+        self.seen.lock().expect("seen").push("stream".to_owned());
+        on_text("partial ");
+        Err(DelegateError::terminal("stream failed".to_owned()))
+    }
+}
+
 /// Provider sequence used to simulate a reply, a goal judge, and an automatic continuation.
 struct SequenceFake {
     replies: Mutex<Vec<String>>,
@@ -77,6 +140,49 @@ impl Provider for SequenceFake {
 
 fn run_session(first: Box<dyn Provider>, open: &ProviderOpener<'_>, script: &str) -> String {
     run_with_recorder(first, open, &|_| Ok("saved".to_owned()), script)
+}
+
+fn run_session_with_tools(
+    first: Box<dyn Provider>,
+    script: &str,
+    tools: chat_tools::Tools,
+) -> String {
+    let mut out = Vec::new();
+    converse(
+        first,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        ChatSettings {
+            timeout: Duration::from_secs(5),
+            max_tokens: 0,
+            lang: Lang::En,
+            repo: tools.root.clone(),
+            interactive: false,
+            hooks: Vec::new(),
+            approved: Vec::new(),
+            mcp_servers: Vec::new(),
+            roles: Vec::new(),
+            role: "default".to_owned(),
+            skills_dir: PathBuf::from("."),
+            tools: Some(tools),
+            chats_dir: None,
+            resume: None,
+            learn: false,
+            plugins: Vec::new(),
+            agent_name: "chat".to_owned(),
+            peers: Vec::new(),
+            advisor: None,
+            council: Vec::new(),
+            lsp_servers: Vec::new(),
+            turn_marks: false,
+            providers: Vec::new(),
+        },
+        Cursor::new(script.to_owned()),
+        &mut out,
+    )
+    .expect("converse");
+    String::from_utf8(out).expect("utf8 output")
 }
 
 fn run_with_recorder(
@@ -219,6 +325,7 @@ fn run_with_store(
 
 #[test]
 fn parse_input_recognises_queue_commands() {
+    assert_eq!(parse_input("/history"), Input::History);
     assert_eq!(parse_input("/pending"), Input::Pending);
     assert_eq!(
         parse_input("/ask Q? | a | b"),
@@ -229,6 +336,16 @@ fn parse_input_recognises_queue_commands() {
         parse_input("/pending now"),
         Input::Message("/pending now".to_owned())
     );
+}
+
+#[test]
+fn history_command_prints_current_transcript_without_provider_call() {
+    let (provider, seen) = fake("a", "assistant reply");
+    let out = run_session(provider, &no_open, "hello\n/history\n/exit\n");
+
+    assert!(out.contains("[user] hello"), "{out}");
+    assert!(out.contains("[assistant] assistant reply"), "{out}");
+    assert_eq!(seen.lock().expect("seen").len(), 1);
 }
 
 #[test]
@@ -794,19 +911,61 @@ fn at_mentions_address_another_agent_and_bare_at_is_text() {
 }
 
 #[test]
+fn queued_user_message_preempts_goal_continuation() {
+    let mut queue = std::collections::VecDeque::from([
+        format!("{}continue automatically", GOAL_CONTINUATION_PREFIX),
+        "user message".to_owned(),
+    ]);
+
+    let (line, automatic) = take_next_goal_or_user(&mut queue, true);
+
+    assert_eq!(line, "user message");
+    assert!(!automatic);
+    assert_eq!(queue.len(), 1);
+    assert!(queue[0].starts_with(GOAL_CONTINUATION_PREFIX));
+}
+
+#[test]
 fn bare_at_opens_the_peer_menu() {
     assert_eq!(parse_input("@"), Input::MentionMenu);
     assert_eq!(parse_input("@ "), Input::MentionMenu);
 }
 
 #[test]
+fn goal_gate_commands_parse_before_the_general_goal_command() {
+    assert_eq!(parse_input("/goal gate"), Input::GoalGate(String::new()));
+    assert_eq!(
+        parse_input("/goal gate add cargo test -p plaesy"),
+        Input::GoalGate("add cargo test -p plaesy".to_owned())
+    );
+    assert_eq!(
+        parse_input("/goal something else"),
+        Input::Goal("something else".to_owned())
+    );
+}
+
+#[test]
 fn goal_and_compact_parse_as_their_own_commands() {
     assert_eq!(parse_input("/goal"), Input::Goal(String::new()));
+    assert_eq!(parse_input("/goal resume"), Input::GoalResume);
+    assert_eq!(
+        parse_input("/goal resume work"),
+        Input::Goal("resume work".to_owned())
+    );
     assert_eq!(
         parse_input("/goal tes unit per fitur"),
         Input::Goal("tes unit per fitur".to_owned())
     );
     assert_eq!(parse_input("/goal clear"), Input::Goal("clear".to_owned()));
+    assert_eq!(parse_input("/subgoal"), Input::Subgoal(String::new()));
+    assert_eq!(
+        parse_input("/subgoal jalankan semua tes"),
+        Input::Subgoal("jalankan semua tes".to_owned())
+    );
+    assert_eq!(
+        parse_input("/subgoal clear"),
+        Input::Subgoal("clear".to_owned())
+    );
     assert_eq!(parse_input("/compact"), Input::Compact);
 }
 
@@ -831,6 +990,444 @@ fn goal_is_shown_in_every_prompt_until_cleared() {
     assert!(prompts[0].contains("Goal sesi ini: tes unit"));
     assert!(prompts[1].contains("strict goal-completion judge"));
     assert!(!prompts[2].contains("Goal sesi ini"));
+}
+
+#[test]
+fn subgoal_adds_a_completion_criterion_to_the_active_goal() {
+    let (provider, seen) = fake("a", "ok");
+    let out = run_session(
+        provider,
+        &no_open,
+        "/goal ship feature\n/subgoal all focused tests pass\ncontinue\n/exit\n",
+    );
+
+    assert!(
+        out.contains("goal criterion added: all focused tests pass"),
+        "{out}"
+    );
+    let prompts = seen.lock().expect("seen");
+    assert!(prompts.iter().any(|prompt| {
+        prompt.contains("Goal sesi ini: ship feature\n- all focused tests pass")
+    }));
+    assert!(
+        prompts
+            .iter()
+            .any(|prompt| { prompt.contains("Goal:\nship feature\n- all focused tests pass") })
+    );
+}
+
+#[test]
+fn subgoal_list_and_remove_update_only_selected_criterion() {
+    let (provider, _seen) = fake("a", "ok");
+    let out = run_session(
+        provider,
+        &no_open,
+        "/goal ship feature\n/subgoal tests pass\n/subgoal docs updated\n/subgoal\n/subgoal remove 1\n/subgoal\n/exit\n",
+    );
+
+    assert!(out.contains("1: tests pass"), "{out}");
+    assert!(out.contains("2: docs updated"), "{out}");
+    assert!(out.contains("goal criterion removed: tests pass"), "{out}");
+    let removed_section = out
+        .split("goal criterion removed: tests pass")
+        .nth(1)
+        .expect("remove confirmation");
+    assert!(!removed_section.contains("tests pass"), "{out}");
+    assert!(removed_section.contains("1: docs updated"), "{out}");
+}
+
+#[test]
+fn subgoal_clear_removes_criteria_but_keeps_the_goal_objective() {
+    let (provider, seen) = fake("a", "ok");
+    let out = run_session(
+        provider,
+        &no_open,
+        "/goal ship feature\n/subgoal all focused tests pass\n/subgoal clear\ncontinue\n/exit\n",
+    );
+
+    assert!(out.contains("goal criteria cleared"), "{out}");
+    let prompts = seen.lock().expect("seen");
+    assert!(prompts.iter().any(|prompt| {
+        prompt.contains("Goal sesi ini: ship feature") && !prompt.contains("all focused tests pass")
+    }));
+}
+
+#[test]
+fn subgoal_without_an_active_goal_is_rejected_without_calling_provider() {
+    let (provider, seen) = fake("a", "ok");
+    let out = run_session(provider, &no_open, "/subgoal criterion\n/exit\n");
+
+    assert!(
+        out.contains("set an active goal first with /goal <objective>"),
+        "{out}"
+    );
+    assert!(seen.lock().expect("seen").is_empty());
+}
+
+#[test]
+fn slash_resume_restores_quality_gates_before_next_goal_judgment() {
+    let dir = tempfile::tempdir().expect("chat dir");
+    let chats = dir.path().join(".plaesy").join("chats");
+    let gates = vec![chat_history::GoalGate {
+        command: "definitely-missing-gate-executable".to_owned(),
+        args: vec!["--must-not-run".to_owned()],
+    }];
+    chat_history::save_with_state(
+        &chats,
+        "saved-goal.jsonl",
+        &[("user".to_owned(), "ship feature".to_owned())],
+        Some("ship feature"),
+        &gates,
+    )
+    .expect("save session");
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec!["new reply".to_owned(), "COMPLETE".to_owned()]),
+        seen: Arc::clone(&seen),
+    };
+    let mut out = Vec::new();
+    converse(
+        Box::new(provider),
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        ChatSettings {
+            timeout: Duration::from_secs(5),
+            max_tokens: 0,
+            lang: Lang::En,
+            repo: dir.path().to_path_buf(),
+            interactive: false,
+            hooks: Vec::new(),
+            approved: Vec::new(),
+            mcp_servers: Vec::new(),
+            roles: Vec::new(),
+            role: "default".to_owned(),
+            skills_dir: PathBuf::from("."),
+            tools: Some(chat_tools::Tools {
+                root: dir.path().to_path_buf(),
+                allow_writes: true,
+                require_approval: false,
+                web: false,
+            }),
+            chats_dir: Some(chats),
+            resume: None,
+            learn: false,
+            plugins: Vec::new(),
+            agent_name: "chat".to_owned(),
+            peers: Vec::new(),
+            advisor: None,
+            council: Vec::new(),
+            lsp_servers: Vec::new(),
+            turn_marks: false,
+            providers: Vec::new(),
+        },
+        Cursor::new("/resume saved-goal.jsonl\nhello\n/exit\n".to_owned()),
+        &mut out,
+    )
+    .expect("converse");
+    let out = String::from_utf8(out).expect("UTF-8 output");
+
+    assert!(
+        out.contains("dilanjutkan dari saved-goal.jsonl: 1 giliran"),
+        "{out}"
+    );
+    assert!(
+        out.contains("goal quality gate failed; judge skipped"),
+        "{out}"
+    );
+    assert!(out.contains("definitely-missing-gate-executable"), "{out}");
+    assert!(
+        !seen
+            .lock()
+            .expect("seen")
+            .iter()
+            .any(|prompt| { prompt.contains("strict goal-completion judge") })
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn goal_gate_cannot_be_added_before_goal_is_active() {
+    let dir = tempfile::tempdir().expect("repo");
+    let (provider, seen) = fake("a", "COMPLETE");
+    let out = run_session_with_tools(
+        provider,
+        "/goal gate add /bin/true\n/goal ship feature\n/exit\n",
+        chat_tools::Tools {
+            root: dir.path().to_path_buf(),
+            allow_writes: true,
+            require_approval: false,
+            web: false,
+        },
+    );
+
+    assert!(out.contains("cannot add a goal gate without an active goal"), "{out}");
+    assert!(!out.contains("goal gate added"), "{out}");
+    assert!(
+        seen.lock()
+            .expect("seen")
+            .iter()
+            .any(|prompt| prompt.contains("strict goal-completion judge")),
+        "rejected gate must not block later goal: {out}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn successful_quality_gate_allows_goal_judgment() {
+    let dir = tempfile::tempdir().expect("repo");
+    let (provider, seen) = fake("a", "COMPLETE");
+    let out = run_session_with_tools(
+        provider,
+        "/goal gate add /bin/true\n/goal ship feature\n/exit\n",
+        chat_tools::Tools {
+            root: dir.path().to_path_buf(),
+            allow_writes: true,
+            require_approval: false,
+            web: false,
+        },
+    );
+
+    assert!(out.contains("goal complete: ship feature"), "{out}");
+    assert!(
+        seen.lock()
+            .expect("seen")
+            .iter()
+            .any(|prompt| { prompt.contains("strict goal-completion judge") })
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failing_quality_gate_can_resume_after_continuation_limit() {
+    let dir = tempfile::tempdir().expect("repo");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "first attempt".to_owned();
+            2 * (MAX_GOAL_CONTINUATIONS + 1)
+        ]),
+        seen: Arc::clone(&seen),
+    };
+    let out = run_session_with_tools(
+        Box::new(provider),
+        "/goal gate add /bin/false\n/goal ship feature\n/goal resume\n",
+        chat_tools::Tools {
+            root: dir.path().to_path_buf(),
+            allow_writes: true,
+            require_approval: false,
+            web: false,
+        },
+    );
+
+    assert!(
+        out.contains("goal paused: continuation limit reached; use /goal resume to continue"),
+        "{out}"
+    );
+    assert!(out.contains("goal resumed: ship feature"), "{out}");
+    assert_eq!(
+        out.matches("goal quality gate failed; judge skipped")
+            .count(),
+        MAX_GOAL_CONTINUATIONS + 2,
+        "resume resets continuation budget and pauses again at limit: {out}"
+    );
+
+    let prompts = seen.lock().expect("seen");
+    assert!(
+        !prompts
+            .iter()
+            .any(|prompt| prompt.contains("strict goal-completion judge"))
+    );
+    assert!(
+        prompts.iter().any(|prompt| {
+            prompt.contains("Resume working toward the session goal: ship feature")
+        })
+    );
+    assert!(prompts.iter().any(|prompt| prompt.contains("exit=Some(1)")));
+}
+
+#[test]
+fn configured_goal_gates_fail_closed_before_goal_judging_without_write_tools() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "first attempt".to_owned(),
+            "CONTINUE".to_owned(),
+            "second attempt".to_owned(),
+        ]),
+        seen: Arc::clone(&seen),
+    };
+    let out = run_session(
+        Box::new(provider),
+        &no_open,
+        "/goal ship feature\n/goal gate add cargo test -p plaesy\ncontinue\n/exit\n",
+    );
+    assert!(out.contains("goal gate added: 1"), "{out}");
+    assert!(out.contains("goal quality gate failed; judge skipped"), "{out}");
+    assert!(out.contains("quality gates require --tools --allow-writes"), "{out}");
+    assert_eq!(
+        seen.lock()
+            .expect("seen")
+            .iter()
+            .filter(|prompt| prompt.contains("strict goal-completion judge"))
+            .count(),
+        1,
+        "only first turn, before gate was configured, should reach judge: {out}"
+    );
+}
+
+#[test]
+fn configured_goal_gates_reject_without_tools_before_goal_is_active() {
+    let (provider, seen) = fake("a", "COMPLETE");
+    let out = run_session(
+        provider,
+        &no_open,
+        "/goal gate add cargo test -p plaesy\n/goal ship feature\n/exit\n",
+    );
+    assert!(out.contains("cannot add a goal gate without an active goal"), "{out}");
+    assert!(!out.contains("goal gate added"), "{out}");
+    assert!(
+        seen.lock()
+            .expect("seen")
+            .iter()
+            .any(|prompt| prompt.contains("strict goal-completion judge")),
+        "{out}"
+    );
+}
+
+#[test]
+fn setting_a_new_goal_replaces_the_old_goal_and_starts_work() {
+    let (provider, seen) = fake("a", "ok");
+    let out = run_session(
+        provider,
+        &no_open,
+        "/goal old objective\n/goal new objective\n/exit\n",
+    );
+
+    assert!(out.contains("goal: old objective"), "{out}");
+    assert!(out.contains("goal: new objective"), "{out}");
+    let prompts = seen.lock().expect("seen").clone();
+    assert_eq!(prompts.len(), 4);
+    assert!(prompts[0].contains("Goal sesi ini: old objective"));
+    assert!(prompts[2].contains("Goal sesi ini: new objective"));
+    assert!(!prompts[2].contains("Goal sesi ini: old objective"));
+}
+
+#[test]
+fn micro_compaction_replaces_oldest_exchange_and_preserves_recent_user_turn() {
+    let mut transcript = Transcript::from_pairs(vec![
+        ("user".to_owned(), "first user prompt".to_owned()),
+        (
+            "assistant".to_owned(),
+            "large tool-heavy history".to_owned(),
+        ),
+        ("user".to_owned(), "second user prompt".to_owned()),
+        ("assistant".to_owned(), "recent answer".to_owned()),
+    ]);
+
+    assert!(transcript.micro_compact_oldest_exchange("key facts preserved"));
+    assert_eq!(
+        transcript.pairs(),
+        vec![
+            ("user".to_owned(), "first user prompt".to_owned()),
+            (
+                "assistant".to_owned(),
+                "Micro-summary: key facts preserved".to_owned()
+            ),
+            ("user".to_owned(), "second user prompt".to_owned()),
+            ("assistant".to_owned(), "recent answer".to_owned()),
+        ]
+    );
+    assert!(!transcript.micro_compact_oldest_exchange("again"));
+}
+
+#[test]
+fn chat_loop_micro_compacts_after_assistant_word_threshold() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "detail ".repeat(MICRO_COMPACT_WORD_THRESHOLD),
+            "second answer".to_owned(),
+            "compressed facts".to_owned(),
+            "third answer".to_owned(),
+        ]),
+        seen: Arc::clone(&seen),
+    };
+
+    let out = run_session(
+        Box::new(provider),
+        &no_open,
+        "first question\nsecond question\nthird question\n/exit\n",
+    );
+
+    let prompts = seen.lock().expect("seen").clone();
+    assert_eq!(prompts.len(), 4, "{prompts:?}");
+    assert!(prompts[1].contains(&"detail ".repeat(MICRO_COMPACT_WORD_THRESHOLD)));
+    assert!(prompts[1].contains("User: second question"));
+    // The summary request contains only the oldest completed exchange.
+    assert!(prompts[2].contains("detail ".repeat(MICRO_COMPACT_WORD_THRESHOLD).trim()));
+    assert!(!prompts[2].contains("second answer"));
+    assert!(prompts[3].contains("second answer"));
+    assert!(!prompts[3].contains("Ringkas exchange assistant tertua"));
+    assert!(prompts[3].contains("Micro-summary: compressed facts"));
+    assert!(prompts[3].contains("User: third question"));
+    assert!(
+        out.contains("Micro-compacted oldest assistant exchange."),
+        "{out}"
+    );
+}
+
+#[test]
+fn chat_loop_keeps_transcript_when_micro_compaction_summary_is_empty() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "detail ".repeat(MICRO_COMPACT_WORD_THRESHOLD),
+            "second answer".to_owned(),
+            String::new(),
+            "third answer".to_owned(),
+        ]),
+        seen: Arc::clone(&seen),
+    };
+
+    let out = run_session(
+        Box::new(provider),
+        &no_open,
+        "first question\nsecond question\nthird question\n/exit\n",
+    );
+
+    let prompts = seen.lock().expect("seen").clone();
+    assert_eq!(prompts.len(), 5, "{} prompts", prompts.len());
+    assert!(prompts[1].contains(&"detail ".repeat(MICRO_COMPACT_WORD_THRESHOLD)));
+    assert!(prompts[1].contains("User: second question"));
+    assert!(prompts[2].contains("Ringkas exchange assistant tertua"));
+    assert!(prompts[3].contains("User: third question"));
+    assert!(prompts[3].contains("second answer"));
+    // Empty summary leaves original assistant content available for retry.
+    assert!(prompts[4].contains("Assistant: detail"));
+    assert!(!prompts[4].contains("Micro-summary:"));
+    assert!(out.contains("Micro-compacted oldest assistant exchange."));
+}
+
+#[test]
+fn micro_compaction_preserves_current_user_turn_and_compacts_previous_exchange() {
+    let mut transcript = Transcript::from_pairs(vec![
+        ("user".to_owned(), "first prompt".to_owned()),
+        ("assistant".to_owned(), "first answer".to_owned()),
+        ("user".to_owned(), "current prompt".to_owned()),
+    ]);
+
+    assert!(transcript.micro_compact_oldest_exchange("summary"));
+    assert_eq!(
+        transcript.pairs(),
+        vec![
+            ("user".to_owned(), "first prompt".to_owned()),
+            ("assistant".to_owned(), "Micro-summary: summary".to_owned()),
+            ("user".to_owned(), "current prompt".to_owned()),
+        ]
+    );
+    assert!(!transcript.micro_compact_oldest_exchange("again"));
 }
 
 #[test]
@@ -865,6 +1462,88 @@ fn an_incomplete_goal_continues_and_stops_when_the_judge_completes() {
     assert!(out.contains("continuing automatically (1/3)"), "{out}");
     assert!(out.contains("goal complete: selesaikan pekerjaan"), "{out}");
     assert_eq!(seen.lock().expect("seen lock").len(), 4);
+}
+
+#[test]
+fn clearing_goal_removes_queued_automatic_continuation() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec!["first attempt".to_owned(), "CONTINUE".to_owned()]),
+        seen: Arc::clone(&seen),
+    };
+    let out = run_session(
+        Box::new(provider),
+        &no_open,
+        "/goal finish task\n/goal clear\n/exit\n",
+    );
+
+    assert!(
+        out.contains("goal incomplete; continuing automatically (1/3)"),
+        "{out}"
+    );
+    assert!(out.contains("goal cleared"), "{out}");
+    assert_eq!(
+        seen.lock().expect("seen lock").len(),
+        2,
+        "clearing goal must discard the queued continuation before another model turn"
+    );
+}
+
+#[test]
+fn goal_cleared_then_replaced_starts_work_for_new_objective() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "first objective response".to_owned(),
+            "second objective response".to_owned(),
+        ]),
+        seen: Arc::clone(&seen),
+    };
+    let out = run_session(
+        Box::new(provider),
+        &no_open,
+        "/goal first objective\n/goal clear\n/goal second objective\n/exit\n",
+    );
+
+    assert!(out.contains("first objective response"), "{out}");
+    assert!(out.contains("second objective response"), "{out}");
+    let prompts = seen.lock().expect("seen lock");
+    assert_eq!(prompts.len(), 4, "each goal turn is followed by a judge");
+    assert!(prompts[0].contains("first objective"), "{:?}", prompts[0]);
+    assert!(prompts[2].contains("Goal sesi ini: second objective"), "{:?}", prompts[2]);
+    assert!(prompts[2].contains("User: first objective"), "{:?}", prompts[2]);
+    assert!(prompts[2].contains("User: second objective"), "{:?}", prompts[2]);
+}
+
+#[test]
+fn goal_judge_failure_fails_open_and_continuation_budget_stops_loop() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = SequenceFake {
+        replies: Mutex::new(vec![
+            "first attempt".to_owned(),
+            "unclear".to_owned(),
+            "second attempt".to_owned(),
+            "unclear".to_owned(),
+            "third attempt".to_owned(),
+            "unclear".to_owned(),
+            "fourth attempt".to_owned(),
+            "unclear".to_owned(),
+        ]),
+        seen: Arc::clone(&seen),
+    };
+    let out = run_session(Box::new(provider), &no_open, "/goal finish task\n");
+
+    assert!(
+        out.contains("goal judge failed; continuing without judgment (1/3)"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "goal judge failed and continuation limit reached; waiting for your next instruction"
+        ),
+        "{out}"
+    );
+    assert_eq!(seen.lock().expect("seen lock").len(), 8);
 }
 
 #[test]
@@ -1087,6 +1766,17 @@ fn debug_reports_the_session_without_transcript_text() {
     assert!(out.contains("advisor: reviewer"), "{out}");
     assert!(out.contains("council members: 1"), "{out}");
     assert!(out.contains("turns: 2"), "{out}");
+}
+
+#[test]
+fn version_reports_package_version_and_host_platform() {
+    assert_eq!(parse_input("/version"), Input::Version);
+    let (provider, _) = fake("alpha", "unused");
+    let out = run_session(provider, &no_open, "/version\n/exit\n");
+
+    assert!(out.contains(env!("CARGO_PKG_VERSION")), "{out}");
+    assert!(out.contains(std::env::consts::OS), "{out}");
+    assert!(out.contains(std::env::consts::ARCH), "{out}");
 }
 
 #[test]
@@ -1360,6 +2050,285 @@ fn a_goal_chain_closes_its_user_line_with_one_turn_mark() {
     let marks = out.iter().filter(|byte| **byte == TURN_MARK).count();
     assert_eq!(marks, 1, "output: {}", String::from_utf8_lossy(&out));
     assert_eq!(seen.lock().expect("seen lock").len(), 4);
+}
+
+#[test]
+fn streaming_chat_without_transform_displays_chunks_as_they_arrive() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider: Box<dyn Provider> = Box::new(StreamingFake {
+        seen: Arc::clone(&seen),
+    });
+    let mut settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        repo: PathBuf::from("."),
+        interactive: false,
+        hooks: Vec::new(),
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: String::new(),
+        skills_dir: PathBuf::from("."),
+        tools: None,
+        chats_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    settings.hooks.clear();
+    let mut output = Vec::new();
+
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("hello\n/exit\n".to_owned()),
+        &mut output,
+    )
+    .expect("converse");
+
+    let output = String::from_utf8(output).expect("UTF-8 output");
+    assert!(output.contains("original reply"), "{output}");
+    assert_eq!(
+        seen.lock().expect("seen").as_slice(),
+        &["stream".to_owned()]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn streaming_chat_runs_and_can_be_blocked_by_pre_llm_hook() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider: Box<dyn Provider> = Box::new(StreamingFake {
+        seen: Arc::clone(&seen),
+    });
+    let settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        repo: PathBuf::from("."),
+        interactive: false,
+        hooks: vec![HookSpec {
+            event: "pre_llm_call".to_owned(),
+            command: "sh".to_owned(),
+            args: vec!["-c".to_owned(), "exit 1".to_owned()],
+            timeout: Duration::from_secs(2),
+            on_failure: OnFailure::Block,
+            scope: Scope::User,
+        }],
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: String::new(),
+        skills_dir: PathBuf::from("."),
+        tools: None,
+        chats_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    let mut out = Vec::new();
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("hello\\n/exit\\n".to_owned()),
+        &mut out,
+    )
+    .expect("converse");
+
+    let output = String::from_utf8(out).expect("UTF-8 output");
+    assert!(output.contains("model call blocked"), "{output}");
+    assert!(seen.lock().expect("seen").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn streaming_chat_runs_post_hook_after_provider_failure() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider: Box<dyn Provider> = Box::new(FailingStreamingFake {
+        seen: Arc::clone(&seen),
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("post.log");
+    let settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        repo: PathBuf::from("."),
+        interactive: false,
+        hooks: vec![HookSpec {
+            event: "post_llm_call".to_owned(),
+            command: "sh".to_owned(),
+            args: vec![
+                "-c".to_owned(),
+                format!(
+                    "printf '%s:%s' '{{provider}}' '{{message_count}}' > '{}'",
+                    log.display()
+                ),
+            ],
+            timeout: Duration::from_secs(2),
+            on_failure: OnFailure::Warn,
+            scope: Scope::User,
+        }],
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: String::new(),
+        skills_dir: PathBuf::from("."),
+        tools: None,
+        chats_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    let mut output = Vec::new();
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("hello\n/exit\n".to_owned()),
+        &mut output,
+    )
+    .expect("converse");
+
+    let output = String::from_utf8(output).expect("UTF-8 output");
+    assert!(output.contains("stream failed"), "{output}");
+    assert_eq!(seen.lock().expect("seen").as_slice(), &["stream"]);
+    assert_eq!(
+        std::fs::read_to_string(log).expect("post hook log"),
+        "failing-streaming-fake:1"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn streaming_chat_applies_transform_hook_before_displaying_reply() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider: Box<dyn Provider> = Box::new(StreamingFake {
+        seen: Arc::clone(&seen),
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("hooks.log");
+    let settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        repo: PathBuf::from("."),
+        interactive: false,
+        hooks: vec![
+            HookSpec {
+                event: "pre_llm_call".to_owned(),
+                command: "sh".to_owned(),
+                args: vec![
+                    "-c".to_owned(),
+                    format!(
+                        "printf 'pre:%s:%s\\n' '{{provider}}' '{{message_count}}' >> '{}'",
+                        log.display()
+                    ),
+                ],
+                timeout: Duration::from_secs(2),
+                on_failure: OnFailure::Warn,
+                scope: Scope::User,
+            },
+            HookSpec {
+                event: "post_llm_call".to_owned(),
+                command: "sh".to_owned(),
+                args: vec![
+                    "-c".to_owned(),
+                    format!(
+                        "printf 'post:%s\\n' '{{output_chars}}' >> '{}'",
+                        log.display()
+                    ),
+                ],
+                timeout: Duration::from_secs(2),
+                on_failure: OnFailure::Warn,
+                scope: Scope::User,
+            },
+            HookSpec {
+                event: "transform_llm_output".to_owned(),
+                command: "sh".to_owned(),
+                args: vec!["-c".to_owned(), "printf 'transformed reply'".to_owned()],
+                timeout: Duration::from_secs(2),
+                on_failure: OnFailure::Warn,
+                scope: Scope::User,
+            },
+        ],
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: String::new(),
+        skills_dir: PathBuf::from("."),
+        tools: None,
+        chats_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    let mut out = Vec::new();
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("hello\n/exit\n".to_owned()),
+        &mut out,
+    )
+    .expect("converse");
+    let output = String::from_utf8(out).expect("utf8 output");
+    assert!(output.contains("transformed reply"), "{output}");
+    assert!(!output.contains("original reply"), "{output}");
+    assert!(
+        seen.lock()
+            .expect("seen")
+            .iter()
+            .any(|prompt| prompt == "stream")
+    );
+    let events = std::fs::read_to_string(log).expect("hook event log");
+    assert!(events.starts_with("pre:") && events.contains("\npost:"), "{events}");
+    assert!(events.find("pre:") < events.find("post:"), "{events}");
 }
 
 #[test]

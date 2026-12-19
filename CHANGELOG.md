@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com). Versions follow SemVer o
 
 ### Added
 
+- `plaesy chat` adds `/version`, which reports the package version and host OS/architecture. This build does not embed a revision string; see `docs/commands/chat.md`.
+- `plaesy chat` supports `/subgoal <criteria>` to add completion criteria to an active session goal and `/subgoal clear` to remove criteria without removing the main objective. Goal assessment resets when criteria change. See `docs/commands/chat.md`.
 - The web chat screen works in a browser after sign-in. It connects to `GET /bff/ws` with the session cookie, and the server adds the bearer, so the browser never holds a token. The Task tab loads `GET /bff/api/v1/tasks` through the same proxy, which allows only that `GET`. Without sign-in on the server, the screen keeps the direct `/v1/ws` and `/v1/tasks` path, and without a session it shows a sign-in link.
 
 - `plaesy workflow run --spec <json>` runs an investigate, build, and compare workflow. Each stage is a bounded process that needs an approval (`exec:<program>`) and `PLAESY_EXTERNAL_EFFECTS=1`. Stage progress is logged, so a restart does not repeat a finished stage, and a non-idempotent stage interrupted by a restart is not run again. The verdict is `pass`, `fail`, or `unknown`; missing evidence is never `pass` (`docs/commands/workflow.md`).

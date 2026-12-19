@@ -7,10 +7,11 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use super::CliResult;
 use super::chat_agents;
 use super::chat_history;
 use super::chat_hooks;
@@ -27,10 +28,9 @@ use super::chat_text::{self, Lang, Usage};
 use super::chat_todo;
 use super::chat_tools;
 use super::chat_tui;
-use super::CliResult;
 use crate::config::delegate::DelegateConfig;
 use crate::delegate::providers::Getenv;
-use crate::delegate::{self, flatten, Message, Provider, Request};
+use crate::delegate::{self, Message, Provider, Request, flatten};
 use plaesy_common::trace;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -308,6 +308,64 @@ impl Transcript {
         self.turns.clear();
     }
 
+    /// Replaces assistant/tool content in the oldest completed exchange; user turns stay verbatim.
+    pub fn micro_compact_oldest_exchange(&mut self, summary: &str) -> bool {
+        let (start, end) = match self.oldest_exchange_range() {
+            Some(range) => range,
+            None => return false,
+        };
+        if !self.turns[start..end]
+            .iter()
+            .any(|(role, text)| *role == Role::Assistant && !text.starts_with("Micro-summary:"))
+        {
+            return false;
+        }
+        let compacted = std::iter::once((Role::Assistant, format!("Micro-summary: {summary}")))
+            .chain(
+                self.turns[start..end]
+                    .iter()
+                    .filter(|(role, text)| {
+                        *role == Role::Assistant && text.starts_with("Micro-summary:")
+                    })
+                    .map(|(role, text)| (*role, text.clone())),
+            )
+            .collect::<Vec<_>>();
+        self.turns.splice(start..end, compacted);
+        true
+    }
+
+    /// Range of oldest completed assistant exchange, excluding its user turn and next user turn.
+    fn oldest_exchange_range(&self) -> Option<(usize, usize)> {
+        let user = self
+            .turns
+            .iter()
+            .position(|(role, _)| *role == Role::User)?;
+        let start = user + 1;
+        let end = self.turns[start..]
+            .iter()
+            .position(|(role, _)| *role == Role::User)
+            .map(|offset| start + offset)?;
+        (start < end).then_some((start, end))
+    }
+
+    fn messages_in_range(&self, start: usize, end: usize) -> Vec<Message> {
+        self.turns[start..end]
+            .iter()
+            .map(|(role, text)| match role {
+                Role::User => Message::user(text.clone()),
+                Role::Assistant => Message::assistant(text.clone()),
+            })
+            .collect()
+    }
+
+    fn uncompacted_assistant_words(&self) -> usize {
+        self.turns
+            .iter()
+            .filter(|(role, text)| *role == Role::Assistant && !text.starts_with("Micro-summary:"))
+            .map(|(_, text)| text.split_whitespace().count())
+            .sum()
+    }
+
     /// Estimated tokens of every turn kept, for the context meter.
     pub fn estimated_tokens(&self) -> usize {
         self.turns
@@ -409,16 +467,36 @@ impl Transcript {
 /// Turns kept verbatim after a compaction.
 const KEEP_TAIL: usize = 4;
 
+/// Assistant words accumulated before one older exchange is micro-compacted.
+const MICRO_COMPACT_WORD_THRESHOLD: usize = 4_000;
+
 /// Maximum number of provider continuations for one user turn. The goal stays active after the
 /// limit so the user can inspect the state and continue manually, but a malformed or over-ambitious
 /// goal can never create an unbounded billable loop.
 const MAX_GOAL_CONTINUATIONS: usize = 3;
+const GOAL_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 const GOAL_CONTINUATION_PREFIX: &str = "\u{001e}";
 
 /// Ask the provider whether the current goal is complete. Only an exact, first-line `COMPLETE` or
 /// `CONTINUE` is actionable; everything else is treated as an inconclusive judge result and stops
 /// automation. This fail-safe behavior prevents a normal assistant answer or a provider error from
 /// accidentally becoming an autonomous loop.
+fn run_goal_gates(settings: &ChatSettings, gates: &[chat_history::GoalGate]) -> Result<(), String> {
+    if gates.is_empty() {
+        return Ok(());
+    }
+    let tools = settings
+        .tools
+        .as_ref()
+        .filter(|tools| tools.allow_writes)
+        .ok_or_else(|| "quality gates require --tools --allow-writes".to_owned())?;
+    for (index, gate) in gates.iter().enumerate() {
+        chat_tools::run_quality_gate(&tools.root, &gate.command, &gate.args, GOAL_GATE_TIMEOUT)
+            .map_err(|output| format!("gate {} ({}): {output}", index + 1, gate.command))?;
+    }
+    Ok(())
+}
+
 fn assess_goal(
     provider: &dyn Provider,
     transcript: &Transcript,
@@ -494,6 +572,38 @@ fn compact_transcript(
     }
 }
 
+/// Summarizes the oldest exchange while leaving the recent tail untouched.
+fn micro_compact_transcript(
+    out: &mut impl Write,
+    provider: &dyn Provider,
+    transcript: &mut Transcript,
+    settings: &ChatSettings,
+) -> io::Result<()> {
+    let Some((start, end)) = transcript.oldest_exchange_range() else {
+        return Ok(());
+    };
+    let request = Request {
+        prompt: String::new(),
+        max_output_tokens: settings.max_tokens,
+        timeout: settings.timeout,
+        dir: String::new(),
+    };
+    let mut messages = vec![Message::system(
+        "Ringkas exchange assistant tertua menjadi catatan ringkas yang mempertahankan fakta, keputusan, dan tindakan penting. Kembalikan hanya catatan ringkasan.".to_owned(),
+    )];
+    messages.extend(transcript.messages_in_range(start, end));
+    match delegate::run_messages(provider, &messages, &request) {
+        Ok(response) if !response.text.trim().is_empty() => {
+            if transcript.micro_compact_oldest_exchange(response.text.trim()) {
+                writeln!(out, "Micro-compacted oldest assistant exchange.")?;
+            }
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+        Err(err) => writeln!(out, "{}", chat_text::error(settings.lang, &err.to_string())),
+    }
+}
+
 /// Opens a provider by its configured name.
 pub type ProviderOpener<'a> = dyn Fn(&str) -> Result<Box<dyn Provider>, String> + 'a;
 
@@ -541,6 +651,7 @@ pub struct ChatSettings {
     pub lsp_servers: Vec<chat_lsp::Server>,
     /// Every provider registered in settings, in configuration order (`/providers`).
     pub providers: Vec<ProviderEntry>,
+    /// Enable rolling micro-compaction; disabled by default because rewriting history breaks prompt-cache prefixes.
     /// Write a turn-end mark (a 0x1E byte) after each line is handled. The full-screen view uses it
     /// to show that a reply is still coming. The plain prompt leaves it off.
     pub turn_marks: bool,
@@ -595,10 +706,18 @@ pub enum Input {
     Pick(String),
     /// `/goal` shows the session goal; `/goal <text>` sets it; `/goal clear` removes it
     Goal(String),
+    /// `/goal resume` resumes the active goal after a continuation pause
+    GoalResume,
+    /// `/subgoal <criteria>` adds a completion criterion to the active goal
+    Subgoal(String),
+    /// `/goal gate add|list|remove|clear ...` configures deterministic goal checks
+    GoalGate(String),
     /// `/compact` replaces the transcript with one summary written by the provider
     Compact,
     /// `/context` shows the estimated context used, as tokens and a percent of the window
     Context,
+    /// `/history` prints turns in the current conversation.
+    History,
     Undo,
     /// `/model`: the provider and model in use
     /// `/model [name]`: the model in use, or `/model <name>` to switch it for this provider
@@ -619,6 +738,8 @@ pub enum Input {
     Providers,
     /// `/debug`: what this session is running with, without secrets or transcript text
     Debug,
+    /// `/version`: build version and host platform
+    Version,
     /// `/lsp <definition|references|hover> <file>:<line>:<col>`, read-only
     Lsp(String),
     /// `/advisor <question>`: the advisor provider reviews the conversation and the question
@@ -641,6 +762,7 @@ pub fn parse_input(line: &str) -> Input {
         "/plugins" => return Input::Plugins,
         "/compact" => return Input::Compact,
         "/context" => return Input::Context,
+        "/history" => return Input::History,
         "/undo" => return Input::Undo,
         "/model" => return Input::Model(String::new()),
         "/subagent" => return Input::Subagent(String::new()),
@@ -650,8 +772,12 @@ pub fn parse_input(line: &str) -> Input {
         "/find" => return Input::Find(String::new()),
         "/providers" => return Input::Providers,
         "/debug" => return Input::Debug,
+        "/version" => return Input::Version,
         "/todo" => return Input::Todo(String::new()),
+        "/goal resume" => return Input::GoalResume,
         "/goal" => return Input::Goal(String::new()),
+        "/goal gate" => return Input::GoalGate(String::new()),
+        "/subgoal" => return Input::Subgoal(String::new()),
         _ => {}
     }
     if let Some(rest) = text.strip_prefix("/resume ") {
@@ -675,8 +801,14 @@ pub fn parse_input(line: &str) -> Input {
     if let Some(rest) = text.strip_prefix("/todo ") {
         return Input::Todo(rest.trim().to_owned());
     }
+    if let Some(rest) = text.strip_prefix("/goal gate ") {
+        return Input::GoalGate(rest.trim().to_owned());
+    }
     if let Some(rest) = text.strip_prefix("/goal ") {
         return Input::Goal(rest.trim().to_owned());
+    }
+    if let Some(rest) = text.strip_prefix("/subgoal ") {
+        return Input::Subgoal(rest.trim().to_owned());
     }
     if let Some(rest) = text.strip_prefix("/lsp ") {
         return Input::Lsp(rest.trim().to_owned());
@@ -867,6 +999,22 @@ pub fn take_next(queue: &mut VecDeque<String>) -> String {
     }
 }
 
+/// Prefer queued user input over automatic goal work; return whether selected line is automatic.
+fn take_next_goal_or_user(
+    queue: &mut VecDeque<String>,
+    automatic_goal_turn: bool,
+) -> (String, bool) {
+    if automatic_goal_turn {
+        if let Some(index) = queue
+            .iter()
+            .position(|line| !line.starts_with(GOAL_CONTINUATION_PREFIX))
+        {
+            return (queue.remove(index).unwrap_or_default(), false);
+        }
+    }
+    (take_next(queue), automatic_goal_turn)
+}
+
 /// Brackets the token counts of one reply in a `--tui` stream: `USAGE_MARK input output USAGE_MARK`.
 /// A count the provider does not report is written as `-`.
 pub const USAGE_MARK: u8 = 0x1f;
@@ -961,18 +1109,21 @@ pub fn converse(
     let mut transcript = Transcript::default();
     // The session goal is persisted with the transcript so a resumed run can continue it.
     let mut goal: Option<String> = None;
+    let mut goal_gates: Vec<chat_history::GoalGate> = Vec::new();
     let mut goal_complete = false;
+    let mut goal_paused = false;
     let mut session_name = settings
         .resume
         .as_ref()
         .and_then(|path| path.file_name())
         .map(|name| name.to_string_lossy().into_owned());
     if let Some(path) = &settings.resume {
-        match chat_history::load_with_goal(path) {
-            Ok((turns, saved_goal)) => {
+        match chat_history::load_with_state(path) {
+            Ok((turns, saved_goal, saved_gates)) => {
                 writeln!(out, "resumed {} turns from {}", turns.len(), path.display())?;
                 transcript = Transcript::from_pairs(turns);
                 goal = saved_goal;
+                goal_gates = saved_gates;
             }
             Err(err) => writeln!(out, "{}", chat_text::error(lang, &err.to_string()))?,
         }
@@ -1039,24 +1190,18 @@ pub fn converse(
             queue.push_back(line?);
         }
         let waiting = queue.len() - 1;
-        let mut automatic_goal_turn = queue
+        let automatic_goal_turn = queue
             .front()
             .is_some_and(|line| line.starts_with(GOAL_CONTINUATION_PREFIX))
             && !queue.iter().any(|line| line.trim_start().starts_with('!'));
-        let mut line = if automatic_goal_turn {
-            // A user message already queued at resume time wins over the synthetic continuation.
-            if let Some(index) = queue
-                .iter()
-                .position(|line| !line.starts_with(GOAL_CONTINUATION_PREFIX))
-            {
-                automatic_goal_turn = false;
-                queue.remove(index).unwrap_or_default()
-            } else {
-                take_next(&mut queue)
-            }
-        } else {
-            take_next(&mut queue)
-        };
+        // A queued user message wins over the synthetic continuation.
+        let (mut line, automatic_goal_turn) =
+            take_next_goal_or_user(&mut queue, automatic_goal_turn);
+        if goal_paused && !line.starts_with('/') {
+            // Explicit user input resumes a paused goal; slash commands remain control-plane only.
+            goal_paused = false;
+            goal_continuations = 0;
+        }
         if automatic_goal_turn {
             if let Some(stripped) = line.strip_prefix(GOAL_CONTINUATION_PREFIX) {
                 line = stripped.to_owned();
@@ -1313,6 +1458,20 @@ pub fn converse(
                     Err(err) => writeln!(out, "{}", chat_text::error(lang, &err))?,
                 }
             }
+            Input::GoalResume => {
+                if let Some(current_goal) = goal.as_deref() {
+                    goal_complete = false;
+                    goal_paused = false;
+                    goal_continuations = 0;
+                    queue.retain(|item| !item.starts_with(GOAL_CONTINUATION_PREFIX));
+                    queue.push_front(format!(
+                        "{GOAL_CONTINUATION_PREFIX}Resume working toward the session goal: {current_goal}. Inspect current state, take the next concrete action, and report evidence."
+                    ));
+                    writeln!(out, "goal resumed: {current_goal}")?;
+                } else {
+                    writeln!(out, "no active goal to resume")?;
+                }
+            }
             Input::Goal(rest) => {
                 if rest.is_empty() {
                     let text = match &goal {
@@ -1322,9 +1481,143 @@ pub fn converse(
                     writeln!(out, "{text}")?;
                 } else if rest == "clear" {
                     goal = None;
+                    queue.retain(|item| !item.starts_with(GOAL_CONTINUATION_PREFIX));
+                    goal_gates.clear();
                     goal_complete = false;
+                    goal_paused = false;
                     goal_continuations = 0;
                     writeln!(out, "{}", chat_text::goal_cleared(lang))?;
+                } else {
+                    goal = Some(rest.clone());
+                    goal_gates.clear();
+                    goal_complete = false;
+                    goal_continuations = 0;
+                    writeln!(out, "{}", chat_text::goal_set(lang, &rest))?;
+                    queue.push_back(rest);
+                }
+            }
+            Input::GoalGate(action) => {
+                let mut parts = action.split_whitespace();
+                match parts.next() {
+                    Some("add") if goal.is_none() => {
+                        writeln!(out, "cannot add a goal gate without an active goal")?;
+                    }
+                    Some("add") => {
+                        let Some(command) = parts.next() else {
+                            writeln!(out, "usage: /goal gate add <command> [args...]")?;
+                            continue;
+                        };
+                        goal_gates.push(chat_history::GoalGate {
+                            command: command.to_owned(),
+                            args: parts.map(str::to_owned).collect(),
+                        });
+                        goal_complete = false;
+                        goal_continuations = 0;
+                        writeln!(out, "goal gate added: {}", goal_gates.len())?;
+                    }
+                    Some("list") => {
+                        if goal_gates.is_empty() {
+                            writeln!(out, "no goal gates configured")?;
+                        }
+                        for (index, gate) in goal_gates.iter().enumerate() {
+                            writeln!(
+                                out,
+                                "{}: {} {}",
+                                index + 1,
+                                gate.command,
+                                gate.args.join(" ")
+                            )?;
+                        }
+                    }
+                    Some("remove") => {
+                        let index = parts.next().and_then(|value| value.parse::<usize>().ok());
+                        match index.filter(|value| *value > 0) {
+                            Some(index) if index <= goal_gates.len() => {
+                                goal_gates.remove(index - 1);
+                                goal_complete = false;
+                                goal_continuations = 0;
+                                writeln!(out, "goal gate removed: {index}")?;
+                            }
+                            _ => writeln!(out, "usage: /goal gate remove <number>")?,
+                        }
+                    }
+                    Some("clear") => {
+                        if !goal_gates.is_empty() {
+                            goal_gates.clear();
+                            goal_complete = false;
+                            goal_continuations = 0;
+                        }
+                        writeln!(out, "goal gates cleared")?;
+                    }
+                    _ => writeln!(out, "usage: /goal gate <add|list|remove|clear> ...")?,
+                }
+            }
+            Input::Subgoal(criteria) => {
+                if let Some(current) = goal.as_mut() {
+                    let (objective, existing) = current.split_once("\n- ").map_or(
+                        (current.as_str(), Vec::new()),
+                        |(objective, rest)| {
+                            (
+                                objective,
+                                rest.split("\n- ").map(str::to_owned).collect::<Vec<_>>(),
+                            )
+                        },
+                    );
+                    match criteria.split_whitespace().collect::<Vec<_>>().as_slice() {
+                        [] => {
+                            if existing.is_empty() {
+                                writeln!(out, "no subgoal criteria configured")?;
+                            }
+                            for (index, item) in existing.iter().enumerate() {
+                                writeln!(out, "{}: {item}", index + 1)?;
+                            }
+                        }
+                        ["clear"] => {
+                            if existing.is_empty() {
+                                writeln!(out, "no subgoal criteria to clear")?;
+                            } else {
+                                *current = objective.to_owned();
+                                goal_complete = false;
+                                goal_continuations = 0;
+                                writeln!(out, "goal criteria cleared")?;
+                            }
+                        }
+                        ["remove", index] => {
+                            match index
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|index| *index > 0 && *index <= existing.len())
+                            {
+                                Some(index) => {
+                                    let removed = existing[index - 1].clone();
+                                    let remaining = existing.into_iter().enumerate().filter_map(
+                                        |(position, item)| (position + 1 != index).then_some(item),
+                                    );
+                                    *current = std::iter::once(objective.to_owned())
+                                        .chain(remaining.map(|item| format!("- {item}")))
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
+                                    goal_complete = false;
+                                    goal_continuations = 0;
+                                    writeln!(out, "goal criterion removed: {removed}")?;
+                                }
+                                None => writeln!(out, "usage: /subgoal remove <number>")?,
+                            }
+                        }
+                        _ if criteria.is_empty() => {
+                            writeln!(out, "usage: /subgoal <criteria|remove <number>|clear>")?
+                        }
+                        _ => {
+                            let item = criteria.trim().to_owned();
+                            current.push_str("\n- ");
+                            current.push_str(&item);
+                            goal_complete = false;
+                            goal_continuations = 0;
+                            writeln!(out, "goal criterion added: {item}")?;
+                        }
+                    }
+                } else {
+                    writeln!(out, "set an active goal first with /goal <objective>")?;
                 }
             }
             Input::Compact => {
@@ -1391,7 +1684,7 @@ pub fn converse(
                             };
                             let mut undo = Vec::new();
                             let mut notes = String::new();
-                            let result = chat_tools::run_turn(
+                            let result = chat_tools::run_turn_with_hooks(
                                 provider.as_ref(),
                                 &messages,
                                 &request,
@@ -1401,6 +1694,8 @@ pub fn converse(
                                     notes.push_str(note);
                                     notes.push('\n');
                                 },
+                                &settings.hooks,
+                                &settings.approved,
                             );
                             let _ = out.write_all(notes.as_bytes());
                             match result {
@@ -1445,11 +1740,13 @@ pub fn converse(
                     }
                 } else {
                     match chat_history::check_name(&arg) {
-                        Ok(()) => match chat_history::load_with_goal(&dir.join(&arg)) {
-                            Ok((turns, saved_goal)) => {
+                        Ok(()) => match chat_history::load_with_state(&dir.join(&arg)) {
+                            Ok((turns, saved_goal, saved_gates)) => {
                                 let count = turns.len();
                                 transcript = Transcript::from_pairs(turns);
                                 goal = saved_goal;
+                                goal_gates = saved_gates;
+                                goal_complete = false;
                                 goal_continuations = 0;
                                 session_name = Some(arg.clone());
                                 writeln!(out, "dilanjutkan dari {arg}: {count} giliran")?;
@@ -1560,6 +1857,15 @@ pub fn converse(
                 };
                 writeln!(out, "{line}")?;
             }
+            Input::Version => {
+                writeln!(
+                    out,
+                    "Plaesy {} ({}-{})",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                )?;
+            }
             Input::Context => {
                 let used = transcript.estimated_tokens();
                 writeln!(
@@ -1567,6 +1873,14 @@ pub fn converse(
                     "{}",
                     chat_text::context_usage(lang, used, CONTEXT_WINDOW_TOKENS)
                 )?;
+            }
+            Input::History => {
+                for message in transcript.history() {
+                    writeln!(out, "[{}] {}", message.role, message.content)?;
+                }
+                if transcript.is_empty() {
+                    writeln!(out, "belum ada percakapan")?;
+                }
             }
             Input::Providers => {
                 if settings.providers.is_empty() {
@@ -1831,7 +2145,7 @@ pub fn converse(
                     Some(tools) => {
                         messages.insert(0, Message::system(chat_tools::protocol(tools)));
                         let mut notes = String::new();
-                        let result = chat_tools::run_turn(
+                        let result = chat_tools::run_turn_with_hooks(
                             provider.as_ref(),
                             &messages,
                             &request,
@@ -1841,6 +2155,8 @@ pub fn converse(
                                 notes.push_str(note);
                                 notes.push('\n');
                             },
+                            &settings.hooks,
+                            &settings.approved,
                         );
                         let _ = out.write_all(notes.as_bytes());
                         if let Ok(response) = &result {
@@ -1850,16 +2166,97 @@ pub fn converse(
                         }
                         result
                     }
-                    None => delegate::run_messages_streaming(
-                        provider.as_ref(),
-                        &messages,
-                        &request,
-                        &mut |chunk| {
-                            printed |= !chunk.is_empty();
-                            let _ = out.write_all(chunk.as_bytes());
-                            let _ = out.flush();
-                        },
-                    ),
+                    None => {
+                        // Final-output transforms need the assembled reply, so buffer streaming
+                        // whenever a transform hook is configured.
+                        let has_transform = settings
+                            .hooks
+                            .iter()
+                            .any(|hook| hook.event == "transform_llm_output");
+                        let llm_data: BTreeMap<String, String> = [
+                            ("provider".to_owned(), provider.name().to_owned()),
+                            ("message_count".to_owned(), messages.len().to_string()),
+                            (
+                                "prompt_chars".to_owned(),
+                                messages
+                                    .iter()
+                                    .map(|message| message.content.len())
+                                    .sum::<usize>()
+                                    .to_string(),
+                            ),
+                        ]
+                        .into_iter()
+                        .collect();
+                        let before_llm = chat_hooks::fire(
+                            &settings.hooks,
+                            &settings.approved,
+                            "pre_llm_call",
+                            &llm_data,
+                        );
+                        for warning in before_llm.warnings {
+                            writeln!(out, "{}", chat_text::warning(lang, &warning))?;
+                        }
+                        let response = if let Some(error) = before_llm.blocked {
+                            Err(crate::delegate::DelegateError::terminal(format!(
+                                "model call blocked: {error}"
+                            )))
+                        } else {
+                            let response = delegate::run_messages_streaming(
+                                provider.as_ref(),
+                                &messages,
+                                &request,
+                                &mut |chunk| {
+                                    if !has_transform {
+                                        printed |= !chunk.is_empty();
+                                        let _ = out.write_all(chunk.as_bytes());
+                                        let _ = out.flush();
+                                    }
+                                },
+                            );
+                            let mut after_data = llm_data;
+                            if let Ok(response) = &response {
+                                after_data.insert(
+                                    "output_chars".to_owned(),
+                                    response.text.len().to_string(),
+                                );
+                            }
+                            let after_llm = chat_hooks::fire(
+                                &settings.hooks,
+                                &settings.approved,
+                                "post_llm_call",
+                                &after_data,
+                            );
+                            for warning in after_llm.warnings {
+                                writeln!(out, "{}", chat_text::warning(lang, &warning))?;
+                            }
+                            response
+                        };
+                        match response {
+                            Ok(mut response) if has_transform => {
+                                let mut data = BTreeMap::new();
+                                data.insert("response_text".to_owned(), response.text.clone());
+                                data.insert("model".to_owned(), provider.model().to_owned());
+                                data.insert("platform".to_owned(), provider.name().to_owned());
+                                data.insert("session_id".to_owned(), String::new());
+                                let (transformed, warnings) = chat_hooks::transform_text(
+                                    &settings.hooks,
+                                    &settings.approved,
+                                    "transform_llm_output",
+                                    &data,
+                                    &response.text,
+                                );
+                                for warning in warnings {
+                                    writeln!(out, "{}", chat_text::warning(lang, &warning))?;
+                                }
+                                response.text = transformed;
+                                printed = !response.text.is_empty();
+                                let _ = out.write_all(response.text.as_bytes());
+                                let _ = out.flush();
+                                Ok(response)
+                            }
+                            result => result,
+                        }
+                    }
                 };
                 match result {
                     Ok(response) => {
@@ -1889,38 +2286,90 @@ pub fn converse(
                         )?;
                         transcript.push(Role::User, text);
                         transcript.push(Role::Assistant, response.text);
+                        if transcript.uncompacted_assistant_words() >= MICRO_COMPACT_WORD_THRESHOLD
+                        {
+                            micro_compact_transcript(
+                                out,
+                                provider.as_ref(),
+                                &mut transcript,
+                                &settings,
+                            )?;
+                        }
                         if !goal_complete {
                             if let Some(current_goal) = goal.as_deref() {
-                                match assess_goal(
-                                    provider.as_ref(),
-                                    &transcript,
-                                    current_goal,
-                                    &settings,
-                                ) {
-                                    Ok(true) => {
-                                        writeln!(out, "goal complete: {current_goal}")?;
-                                        goal_complete = true;
-                                        goal_continuations = 0;
-                                    }
-                                    Ok(false) if goal_continuations < MAX_GOAL_CONTINUATIONS => {
+                                let gate_result = run_goal_gates(&settings, &goal_gates);
+                                if let Err(err) = gate_result {
+                                    writeln!(
+                                        out,
+                                        "goal quality gate failed; judge skipped: {err}"
+                                    )?;
+                                    if goal_continuations < MAX_GOAL_CONTINUATIONS {
                                         goal_continuations += 1;
+                                        queue.push_back(format!(
+                                            "{GOAL_CONTINUATION_PREFIX}A configured goal quality gate failed. Review the gate failure below, fix the underlying issue, and continue toward the session goal.\n\n{err}"
+                                        ));
+                                    } else {
+                                        goal_paused = true;
                                         writeln!(
                                             out,
-                                            "goal incomplete; continuing automatically ({}/{})",
-                                            goal_continuations, MAX_GOAL_CONTINUATIONS
+                                            "goal paused: continuation limit reached; use /goal resume to continue"
                                         )?;
-                                        queue.push_back(format!(
+                                    }
+                                } else if goal_paused {
+                                    // Paused goal runs only after explicit resume/user input reset its budget.
+                                } else {
+                                    match assess_goal(
+                                        provider.as_ref(),
+                                        &transcript,
+                                        current_goal,
+                                        &settings,
+                                    ) {
+                                        Ok(true) => {
+                                            writeln!(out, "goal complete: {current_goal}")?;
+                                            goal_complete = true;
+                                            goal_continuations = 0;
+                                        }
+                                        Ok(false)
+                                            if goal_continuations < MAX_GOAL_CONTINUATIONS =>
+                                        {
+                                            goal_continuations += 1;
+                                            writeln!(
+                                                out,
+                                                "goal incomplete; continuing automatically ({}/{})",
+                                                goal_continuations, MAX_GOAL_CONTINUATIONS
+                                            )?;
+                                            queue.push_back(format!(
                                             "{GOAL_CONTINUATION_PREFIX}Continue working toward the session goal. Inspect the current state, take the next concrete action, and report evidence."
                                         ));
-                                    }
-                                    Ok(false) => {
-                                        writeln!(
-                                            out,
-                                            "goal continuation limit reached; waiting for your next instruction"
-                                        )?;
-                                    }
-                                    Err(err) => {
-                                        writeln!(out, "goal automation stopped: {err}")?;
+                                        }
+                                        Ok(false) => {
+                                            goal_paused = true;
+                                            writeln!(
+                                                out,
+                                                "goal paused: continuation limit reached; use /goal resume to continue"
+                                            )?;
+                                        }
+                                        Err(err) => {
+                                            // A judge failure is inconclusive, not evidence that the
+                                            // goal is complete. Fail open and let the continuation
+                                            // budget bound automatic work.
+                                            if goal_continuations < MAX_GOAL_CONTINUATIONS {
+                                                goal_continuations += 1;
+                                                writeln!(
+                                                    out,
+                                                    "goal judge failed; continuing without judgment ({}/{}) : {err}",
+                                                    goal_continuations, MAX_GOAL_CONTINUATIONS
+                                                )?;
+                                                queue.push_back(format!(
+                                                    "{GOAL_CONTINUATION_PREFIX}The goal judge was unavailable or returned an invalid result. Continue working toward the session goal, take the next concrete action, and report evidence."
+                                                ));
+                                            } else {
+                                                writeln!(
+                                                    out,
+                                                    "goal judge failed and continuation limit reached; waiting for your next instruction: {err}"
+                                                )?;
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1947,11 +2396,12 @@ pub fn converse(
     if let Some(dir) = &settings.chats_dir {
         if !transcript.is_empty() {
             let name = session_name.unwrap_or_else(chat_history::new_name);
-            match chat_history::save_with_goal(
+            match chat_history::save_with_state(
                 dir,
                 &name,
                 &transcript.pairs(),
                 (!goal_complete).then_some(goal.as_deref()).flatten(),
+                &goal_gates,
             ) {
                 Ok(path) => writeln!(out, "saved chat: {}", path.display())?,
                 Err(err) => writeln!(out, "{}", chat_text::error(lang, &err.to_string()))?,

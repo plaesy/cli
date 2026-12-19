@@ -23,14 +23,56 @@ fn a_saved_goal_round_trips_without_changing_turn_loading() {
         temp.path(),
         "chat-goal.jsonl",
         &turns(),
-        Some("Selesaikan pekerjaan sampai tervalidasi"),
+        Some(
+            "Selesaikan pekerjaan sampai tervalidasi\n- semua tes lulus\n- dokumentasi diperbarui",
+        ),
     )
     .expect("save");
     assert_eq!(load(&path).expect("load"), turns());
+    let (loaded_turns, loaded_goal) = load_with_goal(&path).expect("load with goal");
+    assert_eq!(loaded_turns, turns());
     assert_eq!(
-        load_with_goal(&path).expect("load with goal").1.as_deref(),
-        Some("Selesaikan pekerjaan sampai tervalidasi")
+        loaded_goal.as_deref(),
+        Some(
+            "Selesaikan pekerjaan sampai tervalidasi\n- semua tes lulus\n- dokumentasi diperbarui"
+        )
     );
+}
+
+#[test]
+fn goal_gates_round_trip_with_session_state_and_legacy_loader() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let gates = vec![GoalGate {
+        command: "cargo".to_owned(),
+        args: vec!["test".to_owned(), "-p".to_owned(), "plaesy".to_owned()],
+    }];
+    let path = save_with_state(
+        temp.path(),
+        "chat-gates.jsonl",
+        &turns(),
+        Some("validasi perubahan"),
+        &gates,
+    )
+    .expect("save");
+
+    let (loaded_turns, loaded_goal, loaded_gates) = load_with_state(&path).expect("load state");
+    assert_eq!(loaded_turns, turns());
+    assert_eq!(loaded_goal.as_deref(), Some("validasi perubahan"));
+    assert_eq!(loaded_gates, gates);
+    assert_eq!(
+        load_with_goal(&path).expect("legacy load"),
+        (turns(), Some("validasi perubahan".to_owned()))
+    );
+}
+
+#[test]
+fn a_session_without_a_goal_round_trips_as_none() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let path = save(temp.path(), "chat-no-goal.jsonl", &turns()).expect("save");
+
+    let (loaded_turns, loaded_goal) = load_with_goal(&path).expect("load with goal");
+    assert_eq!(loaded_turns, turns());
+    assert_eq!(loaded_goal, None);
 }
 
 #[test]

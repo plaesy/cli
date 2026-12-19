@@ -72,6 +72,356 @@ fn repo() -> tempfile::TempDir {
 }
 
 #[test]
+fn model_lifecycle_hooks_run_for_each_tool_round_without_exposing_prompt() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let marker = temp.path().join("model.log");
+    let hooks = ["pre_llm_call", "post_llm_call"]
+        .into_iter()
+        .map(|event| HookSpec {
+            event: event.to_owned(),
+            command: "sh".to_owned(),
+            args: vec![
+                "-c".to_owned(),
+                format!(
+                    "printf '%s:%s:%s\\n' '{event}' \"$1\" \"$2\" >> '{}'",
+                    marker.display()
+                ),
+                "hook".to_owned(),
+                "{provider}".to_owned(),
+                "{message_count}".to_owned(),
+            ],
+            timeout: std::time::Duration::from_secs(2),
+            on_failure: OnFailure::Warn,
+            scope: Scope::User,
+        })
+        .collect::<Vec<_>>();
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"README.md\"}\n```",
+        "done",
+    ]);
+    let mut undo = Vec::new();
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("sensitive prompt")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |_| {},
+        &hooks,
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    let calls = fs::read_to_string(marker).expect("model hook log");
+    assert_eq!(
+        calls,
+        "pre_llm_call:scripted:1\npost_llm_call:scripted:1\npre_llm_call:scripted:3\npost_llm_call:scripted:3\n"
+    );
+    assert!(!calls.contains("sensitive prompt"));
+}
+
+#[cfg(unix)]
+#[test]
+fn transform_llm_output_uses_first_nonempty_hook_and_replaces_final_response() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let hook = |script: &str| HookSpec {
+        event: "transform_llm_output".to_owned(),
+        command: "sh".to_owned(),
+        args: vec![
+            "-c".to_owned(),
+            script.to_owned(),
+            "hook".to_owned(),
+            "{response_text}".to_owned(),
+        ],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&["original answer"]);
+    let mut undo = Vec::new();
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("prompt")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |_| {},
+        &[hook("printf ''"), hook("printf 'rewrite:%s' \"$1\"")],
+        &[],
+    )
+    .expect("transformed turn");
+    assert_eq!(response.text, "rewrite:original answer");
+    assert_eq!(provider.prompts.lock().expect("lock").len(), 1);
+}
+
+#[test]
+fn failed_post_llm_hook_warns_without_changing_provider_response() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let hook = HookSpec {
+        event: "post_llm_call".to_owned(),
+        command: "false".to_owned(),
+        args: Vec::new(),
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&["provider result"]);
+    let mut undo = Vec::new();
+    let mut notes = Vec::new();
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("prompt")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |note| notes.push(note.to_owned()),
+        &[hook],
+        &[],
+    )
+    .expect("post-hook failure must not fail completed model call");
+    assert_eq!(response.text, "provider result");
+    assert!(notes.iter().any(|note| note.contains("post_llm_call")));
+    assert_eq!(provider.prompts.lock().expect("lock").len(), 1);
+}
+
+#[test]
+fn failed_pre_llm_hook_blocks_provider_call() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let hook = HookSpec {
+        event: "pre_llm_call".to_owned(),
+        command: "false".to_owned(),
+        args: Vec::new(),
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Block,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&["unexpected"]);
+    let mut undo = Vec::new();
+    let error = run_turn_with_hooks(
+        &provider,
+        &[Message::user("prompt")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |_| {},
+        &[hook],
+        &[],
+    )
+    .expect_err("hook must block model request");
+    assert!(error.to_string().contains("model call blocked"));
+    assert!(provider.prompts.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn lifecycle_hooks_run_before_and_after_tool_calls() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let marker = temp.path().join("hook.log");
+    let hooks = ["pre_tool_call", "post_tool_call"]
+        .into_iter()
+        .map(|event| HookSpec {
+            event: event.to_owned(),
+            command: "sh".to_owned(),
+            args: vec![
+                "-c".to_owned(),
+                format!(
+                    "printf '%s:%s\\n' '{event}' \"$1\" >> '{}'",
+                    marker.display()
+                ),
+                "hook".to_owned(),
+                "{tool}".to_owned(),
+            ],
+            timeout: std::time::Duration::from_secs(2),
+            on_failure: OnFailure::Warn,
+            scope: Scope::User,
+        })
+        .collect::<Vec<_>>();
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"README.md\"}\n```\n```tool\n{\"tool\":\"list_dir\",\"path\":\".\"}\n```",
+        "done",
+    ]);
+    let mut undo = Vec::new();
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("read")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |_| {},
+        &hooks,
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    let calls = fs::read_to_string(marker).expect("hook log");
+    assert_eq!(
+        calls,
+        "pre_tool_call:read_file\npost_tool_call:read_file\npre_tool_call:list_dir\npost_tool_call:list_dir\n"
+    );
+}
+
+#[test]
+fn failed_pre_tool_hook_blocks_call_and_skips_post_hook() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let hooks = ["pre_tool_call", "post_tool_call"]
+        .into_iter()
+        .map(|event| HookSpec {
+            event: event.to_owned(),
+            command: "false".to_owned(),
+            args: Vec::new(),
+            timeout: std::time::Duration::from_secs(2),
+            on_failure: if event == "pre_tool_call" {
+                OnFailure::Block
+            } else {
+                OnFailure::Warn
+            },
+            scope: Scope::User,
+        })
+        .collect::<Vec<_>>();
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"write_file\",\"path\":\"new.txt\",\"content\":\"bad\"}\n```",
+        "blocked",
+    ]);
+    let mut undo = Vec::new();
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("write")],
+        &request(),
+        &tools(temp.path(), true),
+        &mut undo,
+        &mut |_| {},
+        &hooks,
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "blocked");
+    assert!(!temp.path().join("new.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn quality_gate_requires_successful_exit_code() {
+    let temp = repo();
+    let script = temp.path().join("gate-ok");
+    fs::write(&script, "#!/bin/sh\nprintf gate-ok\n").expect("write script");
+    let mut permissions = fs::metadata(&script)
+        .expect("script metadata")
+        .permissions();
+    use std::os::unix::fs::PermissionsExt;
+    permissions.set_mode(0o700);
+    fs::set_permissions(&script, permissions).expect("make executable");
+    let output = run_quality_gate(
+        temp.path(),
+        "./gate-ok",
+        &[],
+        std::time::Duration::from_secs(2),
+    )
+    .expect("successful gate");
+    assert!(output.contains("gate-ok"));
+
+    let script = temp.path().join("gate-fail");
+    fs::write(&script, "#!/bin/sh\nexit 4\n").expect("write failing script");
+    let mut permissions = fs::metadata(&script)
+        .expect("script metadata")
+        .permissions();
+    permissions.set_mode(0o700);
+    fs::set_permissions(&script, permissions).expect("make executable");
+    let error = run_quality_gate(
+        temp.path(),
+        "./gate-fail",
+        &[],
+        std::time::Duration::from_secs(2),
+    )
+    .expect_err("non-zero exit must fail gate");
+    assert!(error.contains("exit=Some(4)"));
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_quality_gate_executes_again_after_inputs_change() {
+    let temp = repo();
+    let input = temp.path().join("result.txt");
+    fs::write(&input, "before").expect("write initial gate input");
+    let args = vec!["-q".to_owned(), "after".to_owned(), "result.txt".to_owned()];
+
+    let first = run_quality_gate(
+        temp.path(),
+        "/bin/grep",
+        &args,
+        std::time::Duration::from_secs(2),
+    )
+    .expect_err("initial content must fail gate");
+    assert!(first.contains("exit=Some(1)"));
+
+    fs::write(&input, "after").expect("repair gate input");
+    let second = run_quality_gate(
+        temp.path(),
+        "/bin/grep",
+        &args,
+        std::time::Duration::from_secs(2),
+    )
+    .expect("gate must run again against updated inputs");
+    assert!(second.contains("exit=Some(0)"));
+}
+
+#[cfg(unix)]
+#[test]
+fn quality_gate_bounds_output_and_preserves_tail_diagnostics() {
+    let temp = repo();
+    let error = run_quality_gate(
+        temp.path(),
+        "/bin/sh",
+        &[
+            "-c".to_owned(),
+            "yes x | head -c 20000; echo final-diagnostic >&2; exit 1".to_owned(),
+        ],
+        std::time::Duration::from_secs(2),
+    )
+    .expect_err("failing gate");
+
+    assert!(error.len() < 7_000, "gate output should be bounded");
+    assert!(error.contains("[output truncated]"));
+    assert!(
+        error.contains("final-diagnostic"),
+        "stderr tail must survive truncation"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn quality_gate_supports_long_timeouts_and_enforces_them() {
+    let temp = repo();
+    let output = run_quality_gate(
+        temp.path(),
+        "true",
+        &[],
+        std::time::Duration::from_secs(5 * 60),
+    )
+    .expect("five-minute gate timeout must be accepted");
+    assert!(output.starts_with("exit=Some(0)"));
+
+    let error = run_quality_gate(
+        temp.path(),
+        "sleep",
+        &["1".to_owned()],
+        std::time::Duration::from_millis(100),
+    )
+    .expect_err("short timeout must fail gate");
+    assert!(error.contains("dihentikan setelah 0 detik"));
+}
+
+#[test]
 fn a_tool_block_is_found_and_its_json_parsed() {
     let text = "Saya cek dulu.\n```tool\n{\"tool\":\"read_file\",\"path\":\"README.md\"}\n```\n";
     let call = find_call(text).expect("call");
@@ -84,6 +434,18 @@ fn text_without_a_block_or_with_bad_json_is_not_a_call() {
     assert!(find_call("tidak ada alat").is_none());
     assert!(find_call("```tool\nbukan json\n```").is_none());
     assert!(find_call("```tool\n[1,2]\n```").is_none());
+}
+
+#[test]
+fn find_calls_preserves_order_and_rejects_partial_batches() {
+    let text = "```tool\n{\"tool\":\"read_file\",\"path\":\"a\"}\n```\n```tool\n{\"tool\":\"list_dir\",\"path\":\"b\"}\n```";
+    let calls = find_calls(text).expect("valid calls");
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0]["tool"], "read_file");
+    assert_eq!(calls[1]["tool"], "list_dir");
+
+    let malformed = format!("{text}\n```tool\nnot json\n```");
+    assert!(find_calls(&malformed).is_none());
 }
 
 #[test]
@@ -147,11 +509,13 @@ fn unknown_tools_and_missing_files_come_back_as_text() {
         execute(&tools(temp.path(), false), &json!({"tool":"hapus_semua"})),
         "error: alat tidak dikenal: hapus_semua"
     );
-    assert!(execute(
-        &tools(temp.path(), false),
-        &json!({"tool":"read_file","path":"tidak_ada.txt"})
-    )
-    .starts_with("error:"));
+    assert!(
+        execute(
+            &tools(temp.path(), false),
+            &json!({"tool":"read_file","path":"tidak_ada.txt"})
+        )
+        .starts_with("error:")
+    );
 }
 
 #[test]
@@ -191,6 +555,35 @@ fn a_turn_runs_the_call_and_sends_its_result_back() {
     let prompts = provider.prompts.lock().expect("lock");
     assert_eq!(prompts.len(), 2);
     assert!(prompts[1].contains("Hasil alat:\nhalo"), "{}", prompts[1]);
+}
+
+#[test]
+fn a_turn_runs_multiple_tool_calls_in_source_order() {
+    let temp = repo();
+    fs::write(temp.path().join("a.txt"), "isi-a").expect("write a");
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"a.txt\"}\n```\n```tool\n{\"tool\":\"list_dir\",\"path\":\".\"}\n```",
+        "selesai",
+    ]);
+    let mut notes = Vec::new();
+    let response = run_turn(
+        &provider,
+        &[Message::user("baca dan daftar")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut Vec::new(),
+        &mut |note| notes.push(note.to_owned()),
+    )
+    .expect("turn");
+
+    assert_eq!(response.text, "selesai");
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].contains("read_file a.txt"), "{:?}", notes);
+    assert!(notes[1].contains("list_dir ."), "{:?}", notes);
+    let prompts = provider.prompts.lock().expect("lock");
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[1].contains("Hasil alat:\nisi-a"));
+    assert!(prompts[1].matches("Hasil alat:").count() >= 2);
 }
 
 #[test]
@@ -311,6 +704,17 @@ fn run_command_runs_a_program_in_the_root_and_reports_the_exit_code() {
 }
 
 #[test]
+fn run_command_bounds_stdout_and_stderr_memory() {
+    let temp = repo();
+    let args = vec![
+        "-c".to_owned(),
+        "yes x | head -c 20000; yes y | head -c 20000 >&2".to_owned(),
+    ];
+    let output = run_command(temp.path(), "sh", &args).expect("command");
+    assert!(output.len() <= 2 * (MAX_OUTPUT_BYTES + "\n[dipotong]".len()) + 32);
+}
+
+#[test]
 fn run_command_refuses_a_path_as_the_program() {
     let temp = repo();
     let allowed = tools(temp.path(), true);
@@ -337,9 +741,11 @@ fn undo_restores_the_previous_bytes_or_removes_a_new_file() {
         &mut undo,
     );
     assert_eq!(undo.len(), 2);
-    assert!(undo_last(&mut undo)
-        .expect("undo")
-        .starts_with("dibatalkan"));
+    assert!(
+        undo_last(&mut undo)
+            .expect("undo")
+            .starts_with("dibatalkan")
+    );
     assert!(!temp.path().join("baru.txt").exists());
     undo_last(&mut undo).expect("undo");
     assert_eq!(
