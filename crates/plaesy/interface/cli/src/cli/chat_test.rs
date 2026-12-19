@@ -1009,11 +1009,9 @@ fn subgoal_adds_a_completion_criterion_to_the_active_goal() {
     assert!(prompts.iter().any(|prompt| {
         prompt.contains("Goal sesi ini: ship feature\n- all focused tests pass")
     }));
-    assert!(
-        prompts
-            .iter()
-            .any(|prompt| { prompt.contains("Goal:\nship feature\n- all focused tests pass") })
-    );
+    assert!(prompts
+        .iter()
+        .any(|prompt| { prompt.contains("Goal:\nship feature\n- all focused tests pass") }));
 }
 
 #[test]
@@ -1137,13 +1135,11 @@ fn slash_resume_restores_quality_gates_before_next_goal_judgment() {
         "{out}"
     );
     assert!(out.contains("definitely-missing-gate-executable"), "{out}");
-    assert!(
-        !seen
-            .lock()
-            .expect("seen")
-            .iter()
-            .any(|prompt| { prompt.contains("strict goal-completion judge") })
-    );
+    assert!(!seen
+        .lock()
+        .expect("seen")
+        .iter()
+        .any(|prompt| { prompt.contains("strict goal-completion judge") }));
 }
 
 #[cfg(unix)]
@@ -1162,7 +1158,10 @@ fn goal_gate_cannot_be_added_before_goal_is_active() {
         },
     );
 
-    assert!(out.contains("cannot add a goal gate without an active goal"), "{out}");
+    assert!(
+        out.contains("cannot add a goal gate without an active goal"),
+        "{out}"
+    );
     assert!(!out.contains("goal gate added"), "{out}");
     assert!(
         seen.lock()
@@ -1190,12 +1189,11 @@ fn successful_quality_gate_allows_goal_judgment() {
     );
 
     assert!(out.contains("goal complete: ship feature"), "{out}");
-    assert!(
-        seen.lock()
-            .expect("seen")
-            .iter()
-            .any(|prompt| { prompt.contains("strict goal-completion judge") })
-    );
+    assert!(seen
+        .lock()
+        .expect("seen")
+        .iter()
+        .any(|prompt| { prompt.contains("strict goal-completion judge") }));
 }
 
 #[cfg(unix)]
@@ -1234,16 +1232,12 @@ fn failing_quality_gate_can_resume_after_continuation_limit() {
     );
 
     let prompts = seen.lock().expect("seen");
-    assert!(
-        !prompts
-            .iter()
-            .any(|prompt| prompt.contains("strict goal-completion judge"))
-    );
-    assert!(
-        prompts.iter().any(|prompt| {
-            prompt.contains("Resume working toward the session goal: ship feature")
-        })
-    );
+    assert!(!prompts
+        .iter()
+        .any(|prompt| prompt.contains("strict goal-completion judge")));
+    assert!(prompts
+        .iter()
+        .any(|prompt| { prompt.contains("Resume working toward the session goal: ship feature") }));
     assert!(prompts.iter().any(|prompt| prompt.contains("exit=Some(1)")));
 }
 
@@ -1264,8 +1258,14 @@ fn configured_goal_gates_fail_closed_before_goal_judging_without_write_tools() {
         "/goal ship feature\n/goal gate add cargo test -p plaesy\ncontinue\n/exit\n",
     );
     assert!(out.contains("goal gate added: 1"), "{out}");
-    assert!(out.contains("goal quality gate failed; judge skipped"), "{out}");
-    assert!(out.contains("quality gates require --tools --allow-writes"), "{out}");
+    assert!(
+        out.contains("goal quality gate failed; judge skipped"),
+        "{out}"
+    );
+    assert!(
+        out.contains("quality gates require --tools --allow-writes"),
+        "{out}"
+    );
     assert_eq!(
         seen.lock()
             .expect("seen")
@@ -1285,7 +1285,10 @@ fn configured_goal_gates_reject_without_tools_before_goal_is_active() {
         &no_open,
         "/goal gate add cargo test -p plaesy\n/goal ship feature\n/exit\n",
     );
-    assert!(out.contains("cannot add a goal gate without an active goal"), "{out}");
+    assert!(
+        out.contains("cannot add a goal gate without an active goal"),
+        "{out}"
+    );
     assert!(!out.contains("goal gate added"), "{out}");
     assert!(
         seen.lock()
@@ -1510,9 +1513,21 @@ fn goal_cleared_then_replaced_starts_work_for_new_objective() {
     let prompts = seen.lock().expect("seen lock");
     assert_eq!(prompts.len(), 4, "each goal turn is followed by a judge");
     assert!(prompts[0].contains("first objective"), "{:?}", prompts[0]);
-    assert!(prompts[2].contains("Goal sesi ini: second objective"), "{:?}", prompts[2]);
-    assert!(prompts[2].contains("User: first objective"), "{:?}", prompts[2]);
-    assert!(prompts[2].contains("User: second objective"), "{:?}", prompts[2]);
+    assert!(
+        prompts[2].contains("Goal sesi ini: second objective"),
+        "{:?}",
+        prompts[2]
+    );
+    assert!(
+        prompts[2].contains("User: first objective"),
+        "{:?}",
+        prompts[2]
+    );
+    assert!(
+        prompts[2].contains("User: second objective"),
+        "{:?}",
+        prompts[2]
+    );
 }
 
 #[test]
@@ -2320,14 +2335,16 @@ fn streaming_chat_applies_transform_hook_before_displaying_reply() {
     let output = String::from_utf8(out).expect("utf8 output");
     assert!(output.contains("transformed reply"), "{output}");
     assert!(!output.contains("original reply"), "{output}");
-    assert!(
-        seen.lock()
-            .expect("seen")
-            .iter()
-            .any(|prompt| prompt == "stream")
-    );
+    assert!(seen
+        .lock()
+        .expect("seen")
+        .iter()
+        .any(|prompt| prompt == "stream"));
     let events = std::fs::read_to_string(log).expect("hook event log");
-    assert!(events.starts_with("pre:") && events.contains("\npost:"), "{events}");
+    assert!(
+        events.starts_with("pre:") && events.contains("\npost:"),
+        "{events}"
+    );
     assert!(events.find("pre:") < events.find("post:"), "{events}");
 }
 

@@ -11,12 +11,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::Frame;
 
 use super::chat::{BLOCK_FENCE, CONTEXT_WINDOW_TOKENS, STATE_MARK, TURN_MARK, USAGE_MARK};
 use super::chat_text::Lang;
@@ -280,9 +280,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("/pick", "answer a question", "jawab pertanyaan"),
     ("/tasks", "task menu", "menu tugas"),
     ("/plugins", "list plugins", "daftar plugin"),
-    ("/undo", "undo the last file write", "batalkan tulisan file terakhir"),
+    (
+        "/undo",
+        "undo the last file write",
+        "batalkan tulisan file terakhir",
+    ),
     ("/context", "show the context size", "lihat ukuran konteks"),
-    ("/history", "show the current conversation", "lihat percakapan aktif"),
+    (
+        "/history",
+        "show the current conversation",
+        "lihat percakapan aktif",
+    ),
     ("/plugin", "run a plugin", "jalankan plugin"),
     ("/agent", "messages to agents", "pesan ke agen"),
     ("/goal", "set the session goal", "atur goal sesi"),
