@@ -55,9 +55,7 @@ with `plaesy memory token add laptop`, and the token is printed once. Rotate wit
 cut off one client with `plaesy memory token revoke laptop`. The server stores only salted SHA-256
 hashes, in `~/.config/plaesy/mcp-tokens.toml` (or `PLAESY_MCP_TOKENS_FILE`), which must not be inside
 the synced vault. The file is re-read when it changes, so no restart is needed. `PLAESY_MCP_TOKEN`
-still works as the single token labelled `default`. See
-[the multi-token design](../platform/mcp-multi-token.md) for the failure rules.
-Authentication is checked before the MCP route. The SDK validates the request host and rejects
+still works as the single token labelled `default`. Authentication is checked before the MCP route. The SDK validates the request host and rejects
 non-loopback browser origins. For remote access, use a reverse proxy or secure tunnel that runs on
 the same machine and forwards requests to `127.0.0.1:9123/mcp`. Ensure the upstream `Host` header
 is `localhost:9123` and that the `Authorization` header is forwarded. Terminate TLS at the proxy,

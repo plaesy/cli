@@ -101,7 +101,7 @@ current state; a memory note is a pointer and summary to check against them.
    `completed`, `archived`). Put progress such as the current task, blockers,
    and next step in the note body or the project source, not in `status`.
 
-See [memory commands](../commands/memory.md) for the create and conflict-checked
+See [memory commands](../../commands/memory.md) for the create and conflict-checked
 update syntax, and [session summaries](reference.md#memory_remember_session)
 for the MCP input. Routine work with no durable outcome needs no new note.
 

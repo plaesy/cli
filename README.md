@@ -12,7 +12,7 @@
 
 - [Plaesy CLI documentation index](docs/README.md)
 - [Command reference](docs/commands/README.md)
-- [Memory subsystem guide](docs/memory/overview.md)
+- [Memory subsystem guide](docs/features/memory/overview.md)
 - [Proposed platform design](docs/platform/README.md) — target design, not implemented functionality.
 
 ## Install

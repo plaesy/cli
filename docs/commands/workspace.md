@@ -8,4 +8,12 @@ Group registered Plaesy projects into named workspaces.
 - `remove` removes a project by ID or path.
 - `list` lists groups or one group's projects; missing roots are marked `missing`.
 
-Run `plaesy workspace <command> --help` for exact arguments. `delete` removes group membership only, not project data.
+```sh
+plaesy workspace create <NAME>
+plaesy workspace add <NAME> [PATH]
+plaesy workspace remove <NAME> <ID_OR_PATH>
+plaesy workspace list [NAME]
+plaesy workspace delete <NAME>
+```
+
+Omitting `PATH` for `add` uses the current project root; `list` without a name lists groups. `delete` removes group membership only, not project data. Run `plaesy workspace <command> --help` for exact arguments.

@@ -11,7 +11,7 @@ Task lifecycle commands require the Plaesy executable; init does not install it.
 plaesy tasks [subcommand]
 ```
 
-Task lifecycle management for `.plaesy/tasks/{backlog,todo,doing,done,blocked}/`.
+Task lifecycle management for `.plaesy/tasks/{backlog,todo,doing,review,done,blocked,archive}/`.
 Every task lives in a folder with `task.md`; its frontmatter identifies the spec/topic. Tasks created by `tasks create` start with editable Goal, Scope, Non-goals, Deliverables, Dependencies, and Acceptance criteria sections. Fill them in for the task; the template does not invent task-specific requirements. The topic specification and plan live separately under `.plaesy/spec/<topic>/` and `.plaesy/plan/<topic>/`.
 `--spec <name>` filters tasks by spec. `tasks check` resolves referenced paths and only considers existing targets inside the canonical project root; relative links within the project (including `../` paths that stay inside) remain valid. Paths outside the project or escaping through symlinks are reported as missing.
 
@@ -32,6 +32,7 @@ Every task lives in a folder with `task.md`; its frontmatter identifies the spec
 | `time log` | `<task-id> <duration> [--date YYYY-MM-DD] [--note TEXT]` | Append a time entry to one issue. Duration is `90m`, `2h`, or `1h30m`; the date defaults to today |
 | `time show` | `<task-id>` | Print the estimate, total logged time, remaining or overrun effort, and each entry |
 | `next` | — | Move the next backlog task into `todo` and report it |
+| `repair` | — | Set each task's frontmatter status from the status folder that holds it |
 | `start` | `<task>` | Move task to `doing` |
 | `complete` | `<task>` | Move a task from `review` to `done`. A reviewer runs this after checking the evidence. Refuses any other status. |
 | `block` | `<task>` | Move task to `blocked` |
@@ -78,7 +79,7 @@ The `tasks` commands, `dashboard`, `export`, `remote`, and `advisor triage` foll
 
 `validate --run` prints the running Plaesy version and binary path. It warns when the `plaesy` executable found on `PATH` resolves to a different file; the warning does not change validation results.
 
-Valid statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`. `review` means the checks passed and a reviewer decides. `blocked` is only for a task waiting on something outside the work.
+Valid statuses: `backlog`, `todo`, `doing`, `review`, `done`, `blocked`, `archive`. `review` means checks passed and a reviewer decides. `blocked` is for a task waiting on something outside the work. `archive` retains a task without deleting it; use `tasks move` to archive or restore it.
 
 ## `contracts.json` expectations
 

@@ -47,6 +47,7 @@ pub mod images;
 pub mod import_cmd;
 pub mod init;
 pub mod install;
+pub mod logs;
 pub mod loop_cmd;
 pub mod mcp;
 pub mod mcp_service;
@@ -224,6 +225,10 @@ pub enum Command {
     Export(export::Args),
     /// Validate a constitution, memory, Markdown, local links, or an OOXML document
     Validate(validate::Args),
+    /// Read local diagnostic events from .plaesy/trace.jsonl
+    ///
+    /// Events generated before this change require `PLAESY_TRACE=1` (or a path) to be enabled.
+    Logs(logs::Args),
     /// Local, opt-in telemetry summary (stored in .plaesy/telemetry.jsonl, never sent)
     Telemetry(telemetry::Args),
     /// Voice commands: parse transcribed text into a task command without running it
@@ -304,8 +309,8 @@ impl Command {
             Self::Server(_) => "server",
             Self::Web(_) => "web",
             Self::Notify(_) => "notify",
-            // Reading the telemetry summary is not itself recorded.
-            Self::Telemetry(_) => return None,
+            // Reading diagnostic or telemetry logs is not itself recorded.
+            Self::Logs(_) | Self::Telemetry(_) => return None,
         })
     }
 }
@@ -357,7 +362,17 @@ pub fn run(cli: Cli) -> CliResult {
     crate::common::log::set_color_enabled(style.color);
     output::set_glyphs(style.glyphs);
     let started = std::time::Instant::now();
+    if let Some(name) = name {
+        crate::trace::event("cli.command.start", serde_json::json!({ "command": name }));
+    }
     let result = dispatch(cli.command);
+    if let Some(name) = name {
+        let mut fields = serde_json::json!({ "command": name, "ok": result.is_ok() });
+        if let Err(error) = &result {
+            fields["error"] = serde_json::Value::String(error.to_string());
+        }
+        crate::trace::event("cli.command.finish", fields);
+    }
     if let Some(name) = name {
         record_telemetry(name, result.is_ok(), started.elapsed());
     }
@@ -435,6 +450,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Automation(args) => automation::run(&args),
         Command::Export(args) => export::run(&args),
         Command::Validate(args) => validate::run(&args),
+        Command::Logs(args) => logs::run(&args),
         Command::Telemetry(args) => telemetry::run(&args),
         Command::Voice(args) => voice::run(&args),
         Command::Harness(args) => harness::run(&args),

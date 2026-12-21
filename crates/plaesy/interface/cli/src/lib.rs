@@ -21,6 +21,7 @@ pub(crate) use plaesy_common::mcpserver;
 pub(crate) use plaesy_common::projects;
 pub(crate) use plaesy_common::sessions;
 pub(crate) use plaesy_common::telemetry;
+pub(crate) use plaesy_common::trace;
 pub(crate) use plaesy_common::trimmer;
 pub(crate) use plaesy_common::version;
 pub(crate) use plaesy_common::voice;

@@ -30,6 +30,8 @@ plaesy portfolio import web paket.csv        # atau paket.json
 plaesy portfolio export web --format csv     # atau --format json, --out berkas
 ```
 
+`project-add` memerlukan ID proyek unik dan `--name`. `package-add` memerlukan ID paket unik di seluruh portfolio, `--project`, dan `--title`; `--start` dan `--due` memakai `YYYY-MM-DD`, sedangkan `--depends-on` boleh diulang. `time-log` memerlukan `--minutes` (1–1440) dan `--author`; `--date` default ke hari ini dan `--id` default ke ID entri otomatis. Format ekspor default adalah CSV; `--out` menulis ke berkas, jika tidak hasil dikirim ke stdout.
+
 ## Siklus status
 
 ```text

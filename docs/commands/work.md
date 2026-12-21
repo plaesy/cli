@@ -1,6 +1,6 @@
 # plaesy work
 
-`plaesy work` links a Plaesy task to one item in an external work-management system (ClickUp, Jira Cloud, or OpenProject), reads that system's items, and pushes a task's status to it. Plaesy stays the source of truth. The design is in [ADR 0014](../../.plaesy/decisions/0014-work-management-adapter.md).
+`plaesy work` links a Plaesy task to one item in an external work-management system (ClickUp, Jira Cloud, or OpenProject), reads that system's items, and pushes a task's status to it. Plaesy stays the source of truth.
 
 Nothing is sent by default. The integration runs only when the config sets `enabled = true`. With `enabled = false` (the default) every command stops before any network request.
 

@@ -39,7 +39,7 @@ mcp_servers:
 
 Use the installed binary's absolute path if `plaesy` is not on the client's `PATH`.
 `plaesy mcp` serves project files; shared vault tools use `plaesy memory serve --mcp`
-as described in [the memory MCP guide](../memory/mcp.md).
+as described in [the memory MCP guide](../features/memory/mcp.md).
 
 ## Protocol
 
