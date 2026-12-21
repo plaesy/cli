@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 
 use super::chat_hooks::Scope;
 
+const MAX_PLUGIN_OUTPUT_BYTES: usize = 8_000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginCommand {
     pub name: String,
@@ -175,7 +177,22 @@ pub fn command_path(plugin: &Plugin, command: &PluginCommand) -> Result<PathBuf,
     if !valid_relative(&command.command) {
         return Err(format!("command path {:?} is not allowed", command.command));
     }
-    Ok(plugin.dir.join(&command.command))
+    let root = plugin
+        .dir
+        .canonicalize()
+        .map_err(|err| format!("plugin directory {}: {err}", plugin.dir.display()))?;
+    let path = plugin
+        .dir
+        .join(&command.command)
+        .canonicalize()
+        .map_err(|err| format!("plugin command {:?}: {err}", command.command))?;
+    if !path.starts_with(&root) {
+        return Err(format!(
+            "command path {:?} leaves plugin folder",
+            command.command
+        ));
+    }
+    Ok(path)
 }
 
 /// Runs an executable with arguments as separate words, captures stdout, and kills the process when
@@ -199,17 +216,42 @@ pub fn run_capture(
         .take()
         .ok_or_else(|| "plugin: no stdout".to_owned())?;
     let reader = thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        text
+        let mut bytes = Vec::with_capacity(MAX_PLUGIN_OUTPUT_BYTES + 1);
+        let mut chunk = [0_u8; 4096];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    let remaining = (MAX_PLUGIN_OUTPUT_BYTES + 1).saturating_sub(bytes.len());
+                    bytes.extend_from_slice(&chunk[..count.min(remaining)]);
+                }
+            }
+        }
+        bytes
     });
     let started = Instant::now();
     loop {
         match child.try_wait().map_err(|err| err.to_string())? {
             Some(status) => {
-                let text = reader.join().unwrap_or_default();
+                let bytes = reader.join().unwrap_or_default();
                 if status.success() {
-                    return Ok(text.trim().to_owned());
+                    let truncated = bytes.len() > MAX_PLUGIN_OUTPUT_BYTES;
+                    let text = match String::from_utf8(bytes) {
+                        Ok(text) => text,
+                        Err(err) if err.utf8_error().error_len().is_none() => {
+                            let valid_up_to = err.utf8_error().valid_up_to();
+                            let bytes = err.into_bytes();
+                            String::from_utf8(bytes[..valid_up_to].to_vec())
+                                .map_err(|err| format!("plugin stdout is not UTF-8: {err}"))?
+                        }
+                        Err(err) => return Err(format!("plugin stdout is not UTF-8: {err}")),
+                    };
+                    let text = truncate_output(text.trim(), MAX_PLUGIN_OUTPUT_BYTES);
+                    return Ok(if truncated && !text.ends_with("[output truncated]") {
+                        format!("{}\n[output truncated]", text.trim_end())
+                    } else {
+                        text
+                    });
                 }
                 return Err(format!("plugin exited with {status}"));
             }
@@ -222,6 +264,17 @@ pub fn run_capture(
             None => thread::sleep(Duration::from_millis(20)),
         }
     }
+}
+
+fn truncate_output(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[output truncated]", &text[..end])
 }
 
 /// `/plugins`: each plugin with its commands, or why it is not usable.

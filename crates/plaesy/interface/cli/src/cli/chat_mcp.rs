@@ -2,7 +2,8 @@
 //! and speak newline-delimited JSON-RPC over stdio. Each `/mcp` command starts a server, talks to
 //! it, and stops it, so a server that hangs or crashes cannot take the chat session down.
 //!
-//! Only tools named in `allow_tools` are listed or callable. A repository server runs only after
+//! Only tools matching `allow_tools` are listed or callable; `!pattern` exclusions override matches.
+//! A repository server runs only after
 //! its fingerprint is listed in `approved-hooks.json` (same file as hooks), because it runs a
 //! command from the repository.
 
@@ -20,6 +21,38 @@ use sha2::{Digest, Sha256};
 use super::chat_hooks::Scope;
 
 pub const PROTOCOL_VERSION: &str = "2024-11-05";
+const MAX_MESSAGE_BYTES: usize = 1_000_000;
+const MAX_TOOL_OUTPUT_BYTES: usize = 8_000;
+const TOOL_OUTPUT_TRUNCATION_MARKER: &str = "\n[output truncated]";
+
+fn read_message_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> Result<usize, String> {
+    line.clear();
+    loop {
+        let available = reader
+            .fill_buf()
+            .map_err(|err| format!("mcp read: {err}"))?;
+        if available.is_empty() {
+            return if line.is_empty() {
+                Ok(0)
+            } else {
+                Err("mcp message ended before newline".to_owned())
+            };
+        }
+        let count = available
+            .iter()
+            .position(|byte| *byte == 10)
+            .map_or(available.len(), |index| index + 1);
+        if line.len() + count > MAX_MESSAGE_BYTES {
+            return Err(format!("mcp message exceeds {MAX_MESSAGE_BYTES} bytes"));
+        }
+        let has_newline = available[count - 1] == 10;
+        line.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if has_newline {
+            return Ok(line.len());
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
@@ -109,12 +142,48 @@ pub fn is_trusted(server: &McpServer, approved: &[String]) -> bool {
     server.scope == Scope::User || approved.iter().any(|fp| *fp == fingerprint(server))
 }
 
-/// Only tools named in the server's `allow_tools` survive. Everything else is invisible.
+/// Only tools matching `allow_tools` survive; a matching `!pattern` always denies.
 pub fn allowed(server: &McpServer, tools: Vec<Tool>) -> Vec<Tool> {
     tools
         .into_iter()
-        .filter(|tool| server.allow_tools.contains(&tool.name))
+        .filter(|tool| is_tool_allowed(server, &tool.name))
         .collect()
+}
+
+fn is_tool_allowed(server: &McpServer, name: &str) -> bool {
+    let explicitly_allowed = server.allow_tools.iter().any(|pattern| {
+        !pattern.starts_with('!') && glob_matches(pattern.as_bytes(), name.as_bytes())
+    });
+    let explicitly_denied = server.allow_tools.iter().any(|pattern| {
+        pattern
+            .strip_prefix('!')
+            .is_some_and(|pattern| glob_matches(pattern.as_bytes(), name.as_bytes()))
+    });
+    explicitly_allowed && !explicitly_denied
+}
+
+fn glob_matches(pattern: &[u8], value: &[u8]) -> bool {
+    let (mut pattern_index, mut value_index) = (0, 0);
+    let (mut star, mut retry) = (None, 0);
+    while value_index < value.len() {
+        if pattern.get(pattern_index) == Some(&b'?')
+            || pattern.get(pattern_index) == Some(&value[value_index])
+        {
+            pattern_index += 1;
+            value_index += 1;
+        } else if pattern.get(pattern_index) == Some(&b'*') {
+            star = Some(pattern_index);
+            pattern_index += 1;
+            retry = value_index;
+        } else if let Some(star_index) = star {
+            retry += 1;
+            value_index = retry;
+            pattern_index = star_index + 1;
+        } else {
+            return false;
+        }
+    }
+    pattern[pattern_index..].iter().all(|byte| *byte == b'*')
 }
 
 /// The JSON-RPC conversation over any reader and writer, so tests can use in-memory pipes.
@@ -148,29 +217,49 @@ impl<R: BufRead, W: Write> Client<R, W> {
         self.next_id += 1;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
         loop {
-            let mut line = String::new();
-            let read = self
-                .reader
-                .read_line(&mut line)
-                .map_err(|err| format!("mcp read: {err}"))?;
+            let mut line = Vec::new();
+            let read = read_message_line(&mut self.reader, &mut line)?;
             if read == 0 {
                 return Err(format!("mcp server closed the connection during {method}"));
             }
-            let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
-                continue;
-            };
+            let message = serde_json::from_slice::<Value>(&line)
+                .map_err(|err| format!("mcp invalid JSON during {method}: {err}"))?;
+            if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+                return Err(format!("mcp invalid JSON-RPC version during {method}"));
+            }
             if message.get("id") != Some(&json!(id)) {
                 continue;
             }
-            if let Some(error) = message.get("error") {
-                return Err(format!("{method}: {error}"));
+            match (message.get("result"), message.get("error")) {
+                (Some(_), None) => return Ok(message["result"].clone()),
+                (None, Some(error)) => {
+                    if error.get("code").and_then(Value::as_i64).is_none()
+                        || error.get("message").and_then(Value::as_str).is_none()
+                    {
+                        return Err(format!("mcp invalid error object during {method}"));
+                    }
+                    let message = error["message"].as_str().unwrap_or_default();
+                    let mut end = message.len().min(MAX_TOOL_OUTPUT_BYTES);
+                    while !message.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    let mut detail = message[..end].to_owned();
+                    if end < message.len() {
+                        detail.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
+                    }
+                    return Err(format!("{method}: {} ({})", detail, error["code"]));
+                }
+                _ => {
+                    return Err(format!(
+                        "mcp invalid response during {method}: expected result or error"
+                    ));
+                }
             }
-            return Ok(message.get("result").cloned().unwrap_or(Value::Null));
         }
     }
 
     pub fn initialize(&mut self) -> Result<(), String> {
-        self.request(
+        let response = self.request(
             "initialize",
             json!({
                 "protocolVersion": PROTOCOL_VERSION,
@@ -178,6 +267,15 @@ impl<R: BufRead, W: Write> Client<R, W> {
                 "clientInfo": {"name": "plaesy", "version": env!("CARGO_PKG_VERSION")}
             }),
         )?;
+        let negotiated = response
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "mcp initialize: missing protocolVersion".to_owned())?;
+        if negotiated != PROTOCOL_VERSION {
+            return Err(format!(
+                "mcp initialize: unsupported protocolVersion {negotiated:?}"
+            ));
+        }
         self.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
     }
 
@@ -204,23 +302,52 @@ impl<R: BufRead, W: Write> Client<R, W> {
 
     pub fn call_tool(&mut self, name: &str, arguments: Value) -> Result<String, String> {
         let result = self.request("tools/call", json!({"name": name, "arguments": arguments}))?;
-        let text: Vec<&str> = result
+        let text = result
             .get("content")
             .and_then(Value::as_array)
-            .map(|parts| {
-                parts
-                    .iter()
-                    .filter_map(|part| part.get("text").and_then(Value::as_str))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let joined = text.join("\n");
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part.get("text").and_then(Value::as_str));
+        let joined = collect_tool_output(text);
         if result.get("isError").and_then(Value::as_bool) == Some(true) {
             Err(joined)
         } else {
             Ok(joined)
         }
     }
+}
+
+fn collect_tool_output<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut output = String::new();
+    let mut truncated = false;
+    for (index, part) in parts.into_iter().enumerate() {
+        let separator = if index == 0 { "" } else { "\n" };
+        for piece in [separator, part] {
+            let remaining = MAX_TOOL_OUTPUT_BYTES.saturating_sub(output.len());
+            if piece.len() > remaining {
+                let mut end = remaining;
+                while !piece.is_char_boundary(end) {
+                    end -= 1;
+                }
+                output.push_str(&piece[..end]);
+                truncated = true;
+                break;
+            }
+            output.push_str(piece);
+        }
+        if truncated {
+            break;
+        }
+    }
+    if truncated {
+        let mut end = MAX_TOOL_OUTPUT_BYTES.saturating_sub(TOOL_OUTPUT_TRUNCATION_MARKER.len());
+        while !output.is_char_boundary(end) {
+            end -= 1;
+        }
+        output.truncate(end);
+        output.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
+    }
+    output
 }
 
 /// Starts the server, runs `work` on it, and stops the server. The server is killed when it does
@@ -320,7 +447,7 @@ pub fn call(
     if !is_trusted(server, approved) {
         return Err(format!("mcp server {server_name} is not approved"));
     }
-    if !server.allow_tools.iter().any(|name| name == tool) {
+    if !is_tool_allowed(server, tool) {
         return Err(format!(
             "tool {tool} is not allowed for mcp server {server_name}"
         ));

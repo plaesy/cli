@@ -185,6 +185,27 @@ pub fn context_usage(lang: Lang, used: usize, window: usize) -> String {
     }
 }
 
+pub fn soul_context_warning(lang: Lang, findings: &[&str]) -> Option<String> {
+    if findings.is_empty() {
+        return None;
+    }
+    let label = pick(
+        lang,
+        "SOUL.md loaded; review possible prompt-injection patterns",
+        "SOUL.md dimuat; tinjau pola yang mungkin merupakan prompt injection",
+    );
+    Some(format!("{label}: {}", findings.join(", ")))
+}
+
+pub fn project_context_status(lang: Lang, bytes: usize, loaded: bool) -> String {
+    match (lang, loaded) {
+        (Lang::En, true) => format!("repository instructions loaded ({bytes} bytes)"),
+        (Lang::En, false) => "no repository instructions loaded".to_owned(),
+        (Lang::Id, true) => format!("instruksi repositori dimuat ({bytes} byte)"),
+        (Lang::Id, false) => "tidak ada instruksi repositori yang dimuat".to_owned(),
+    }
+}
+
 pub fn no_pending(lang: Lang) -> &'static str {
     pick(lang, "no pending questions", "tidak ada pertanyaan terbuka")
 }
@@ -449,4 +470,33 @@ pub fn provider_line(
     };
     let marker = if active { "* " } else { "  " };
     format!("{marker}{name}: {status}")
+}
+
+#[cfg(test)]
+mod project_context_status_tests {
+    use super::*;
+
+    #[test]
+    fn reports_possible_identity_injection_patterns_in_both_languages() {
+        let findings = ["ignore previous instructions"];
+        assert!(soul_context_warning(Lang::En, &findings)
+            .unwrap()
+            .contains("SOUL.md loaded"));
+        assert!(soul_context_warning(Lang::Id, &findings)
+            .unwrap()
+            .contains("SOUL.md dimuat"));
+        assert!(soul_context_warning(Lang::En, &[]).is_none());
+    }
+
+    #[test]
+    fn reports_project_instruction_status_in_both_languages() {
+        assert_eq!(
+            project_context_status(Lang::En, 42, true),
+            "repository instructions loaded (42 bytes)"
+        );
+        assert_eq!(
+            project_context_status(Lang::Id, 0, false),
+            "tidak ada instruksi repositori yang dimuat"
+        );
+    }
 }

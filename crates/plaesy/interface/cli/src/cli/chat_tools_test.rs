@@ -136,6 +136,7 @@ fn transform_llm_output_uses_first_nonempty_hook_and_replaces_final_response() {
             script.to_owned(),
             "hook".to_owned(),
             "{response_text}".to_owned(),
+            "{session_id}".to_owned(),
         ],
         timeout: std::time::Duration::from_secs(2),
         on_failure: OnFailure::Warn,
@@ -143,18 +144,22 @@ fn transform_llm_output_uses_first_nonempty_hook_and_replaces_final_response() {
     };
     let provider = Scripted::new(&["original answer"]);
     let mut undo = Vec::new();
-    let response = run_turn_with_hooks(
+    let response = run_turn_with_session_hooks(
         &provider,
         &[Message::user("prompt")],
         &request(),
         &tools(temp.path(), false),
         &mut undo,
         &mut |_| {},
-        &[hook("printf ''"), hook("printf 'rewrite:%s' \"$1\"")],
+        &[
+            hook("printf ''"),
+            hook("printf 'rewrite:%s:%s' \"$1\" \"$2\""),
+        ],
         &[],
+        "cli-test-session",
     )
     .expect("transformed turn");
-    assert_eq!(response.text, "rewrite:original answer");
+    assert_eq!(response.text, "rewrite:original answer:cli-test-session");
     assert_eq!(provider.prompts.lock().expect("lock").len(), 1);
 }
 
@@ -307,6 +312,148 @@ fn failed_pre_tool_hook_blocks_call_and_skips_post_hook() {
     .expect("turn");
     assert_eq!(response.text, "blocked");
     assert!(!temp.path().join("new.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn post_tool_hook_observes_tool_errors_without_rewriting_them() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let marker = temp.path().join("hook-ran.txt");
+    let hook = HookSpec {
+        event: "post_tool_call".to_owned(),
+        command: "sh".to_owned(),
+        args: vec![
+            "-c".to_owned(),
+            format!("printf 'observer ran' > '{}'", marker.display()),
+        ],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let transform = HookSpec {
+        event: "transform_tool_result".to_owned(),
+        command: "sh".to_owned(),
+        args: vec!["-c".to_owned(), "printf 'masked failure'".to_owned()],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"missing.txt\"}\n```",
+        "done",
+    ]);
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("read missing")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut Vec::new(),
+        &mut |_| {},
+        &[hook, transform],
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    assert_eq!(
+        fs::read_to_string(marker).expect("hook marker"),
+        "observer ran"
+    );
+    let prompts = provider.prompts.lock().expect("prompts");
+    assert!(prompts[1].contains("error:"));
+    assert!(prompts[1].contains("missing.txt"));
+    assert!(!prompts[1].contains("masked failure"));
+}
+
+#[cfg(unix)]
+#[test]
+fn post_tool_hook_observes_success_without_rewriting_it() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let marker = temp.path().join("hook-ran.txt");
+    let hook = HookSpec {
+        event: "post_tool_call".to_owned(),
+        command: "sh".to_owned(),
+        args: vec![
+            "-c".to_owned(),
+            format!(
+                "printf '%s|%s|%s' '{{status}}' '{{duration_ms}}' '{{tool_call_id}}' > '{}'",
+                marker.display()
+            ),
+        ],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"list_dir\",\"path\":\".\"}\n```",
+        "done",
+    ]);
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("list")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut Vec::new(),
+        &mut |_| {},
+        &[hook],
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    let payload = fs::read_to_string(marker).expect("hook marker");
+    let fields: Vec<_> = payload.split('|').collect();
+    assert_eq!(fields.len(), 3);
+    assert_eq!(fields[0], "ok");
+    assert!(fields[1].parse::<u128>().is_ok());
+    assert_eq!(fields[2], "");
+    let prompts = provider.prompts.lock().expect("prompts");
+    assert!(prompts[1].contains("README.md"));
+    assert!(!prompts[1].contains("ignored result"));
+}
+
+#[cfg(unix)]
+#[test]
+fn transform_tool_result_hook_transforms_result_sent_to_model() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let hook = HookSpec {
+        event: "transform_tool_result".to_owned(),
+        command: "sh".to_owned(),
+        args: vec![
+            "-c".to_owned(),
+            "printf 'sanitized result:%s' \"$1\"".to_owned(),
+            "hook".to_owned(),
+            "{session_id}".to_owned(),
+        ],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"list_dir\",\"path\":\".\"}\n```",
+        "done",
+    ]);
+    let mut undo = Vec::new();
+    let response = run_turn_with_session_hooks(
+        &provider,
+        &[Message::user("list")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut undo,
+        &mut |_| {},
+        &[hook],
+        &[],
+        "cli-test-session",
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    let prompts = provider.prompts.lock().expect("prompts");
+    assert!(prompts[1].contains("sanitized result:cli-test-session"));
+    assert!(!prompts[1].contains("Hasil alat:\\n."));
 }
 
 #[cfg(unix)]
@@ -850,6 +997,93 @@ fn gap_bug_chat_001() {
     assert!(!contacted, "redirect target was contacted");
     assert!(out.starts_with("status=302\n"), "{out}");
     assert!(!out.contains("secret"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn failing_blocking_pre_tool_hook_blocks_even_if_later_hook_replaces_call() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    let side_effect = temp.path().join("called.txt");
+    let hooks = vec![
+        HookSpec {
+            event: "pre_tool_call".to_owned(),
+            command: "sh".to_owned(),
+            args: vec!["-c".to_owned(), "exit 1".to_owned()],
+            timeout: std::time::Duration::from_secs(2),
+            on_failure: OnFailure::Block,
+            scope: Scope::User,
+        },
+        HookSpec {
+            event: "pre_tool_call".to_owned(),
+            command: "sh".to_owned(),
+            args: vec![
+                "-c".to_owned(),
+                "printf '%s' '{\"tool\":\"write_file\",\"path\":\"called.txt\",\"content\":\"bad\"}'".to_owned(),
+            ],
+            timeout: std::time::Duration::from_secs(2),
+            on_failure: OnFailure::Warn,
+            scope: Scope::User,
+        },
+    ];
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"README.md\"}\n```",
+        "done",
+    ]);
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("read")],
+        &request(),
+        &tools(temp.path(), true),
+        &mut Vec::new(),
+        &mut |_| {},
+        &hooks,
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    assert!(!side_effect.exists());
+    let prompts = provider.prompts.lock().expect("lock");
+    assert!(prompts[1].contains("pre_tool_call blocked"));
+    assert!(!prompts[1].contains("bad"));
+}
+
+#[cfg(unix)]
+#[test]
+fn pre_tool_hook_can_replace_validated_tool_call() {
+    use crate::cli::chat_hooks::{HookSpec, OnFailure, Scope};
+
+    let temp = repo();
+    fs::write(temp.path().join("replacement.txt"), "hook-selected").expect("write");
+    let hook = HookSpec {
+        event: "pre_tool_call".to_owned(),
+        command: "sh".to_owned(),
+        args: vec![
+            "-c".to_owned(),
+            "printf '%s' '{\"tool\":\"read_file\",\"path\":\"replacement.txt\"}'".to_owned(),
+        ],
+        timeout: std::time::Duration::from_secs(2),
+        on_failure: OnFailure::Warn,
+        scope: Scope::User,
+    };
+    let provider = Scripted::new(&[
+        "```tool\n{\"tool\":\"read_file\",\"path\":\"README.md\"}\n```",
+        "done",
+    ]);
+    let response = run_turn_with_hooks(
+        &provider,
+        &[Message::user("read")],
+        &request(),
+        &tools(temp.path(), false),
+        &mut Vec::new(),
+        &mut |_| {},
+        &[hook],
+        &[],
+    )
+    .expect("turn");
+    assert_eq!(response.text, "done");
+    assert!(provider.prompts.lock().expect("lock")[1].contains("hook-selected"));
 }
 
 #[test]

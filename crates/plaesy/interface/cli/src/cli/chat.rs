@@ -12,6 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::chat_agents;
+use super::chat_context;
 use super::chat_history;
 use super::chat_hooks;
 use super::chat_learn;
@@ -613,12 +614,16 @@ pub struct ChatSettings {
     pub timeout: Duration,
     pub max_tokens: u32,
     pub lang: Lang,
+    /// User configuration directory containing `SOUL.md`.
+    pub user_dir: PathBuf,
     /// Repository whose `.plaesy/tasks` folder `/tasks` shows.
     pub repo: PathBuf,
     /// True when stdin is a terminal, so `/tasks` and `/pending` may open a menu.
     pub interactive: bool,
     /// Hooks from the repository and the user, in configuration order.
     pub hooks: Vec<chat_hooks::HookSpec>,
+    /// Stable identifier for this CLI session's lifecycle hooks.
+    pub session_id: String,
     /// Fingerprints of repository hooks the owner approved.
     pub approved: Vec<String>,
     /// MCP servers from the repository and the user.
@@ -690,6 +695,8 @@ pub enum Input {
     Tasks,
     /// `/mcp` lists servers; `/mcp call <server> <tool> <json>` calls an allowed tool
     Mcp(String),
+    /// `/reload-mcp` reloads MCP server configuration for this session.
+    ReloadMcp,
     /// `/role` lists roles; `/role <name>` switches to one
     Role(String),
     /// `/plugins` lists plugins and their commands
@@ -762,6 +769,7 @@ pub fn parse_input(line: &str) -> Input {
         "/plugins" => return Input::Plugins,
         "/compact" => return Input::Compact,
         "/context" => return Input::Context,
+        "/reload-mcp" => return Input::ReloadMcp,
         "/history" => return Input::History,
         "/undo" => return Input::Undo,
         "/model" => return Input::Model(String::new()),
@@ -1084,12 +1092,34 @@ impl BlockReader {
 
 /// Runs the read-eval loop over `input`, writing replies and notices to `out`. A failed call is
 /// reported and does not end the session or enter the transcript.
+fn load_mcp_servers(repo: &Path, user_dir: &Path) -> Result<Vec<chat_mcp::McpServer>, String> {
+    let repo_value = crate::config::project::read_project_value(repo)?;
+    let user_value = crate::config::project::read_config_dir(user_dir)?;
+    let mut servers = chat_mcp::parse_servers(&repo_value, chat_hooks::Scope::Repo)?;
+    servers.extend(chat_mcp::parse_servers(
+        &user_value,
+        chat_hooks::Scope::User,
+    )?);
+    Ok(servers)
+}
+
+fn reload_mcp_servers(
+    current: &mut Vec<chat_mcp::McpServer>,
+    repo: &Path,
+    user_dir: &Path,
+) -> Result<usize, String> {
+    let servers = load_mcp_servers(repo, user_dir)?;
+    let count = servers.len();
+    *current = servers;
+    Ok(count)
+}
+
 pub fn converse(
     mut provider: Box<dyn Provider>,
     open: &ProviderOpener<'_>,
     record: &DecisionRecorder<'_>,
     pending: &dyn chat_pending::PendingStore,
-    settings: ChatSettings,
+    mut settings: ChatSettings,
     input: impl BufRead + Send + 'static,
     out: &mut impl Write,
 ) -> Result<(), Box<dyn Error>> {
@@ -1102,7 +1132,8 @@ pub fn converse(
     for warning in chat_roles::system_text(&active, &settings.skills_dir).1 {
         writeln!(out, "{}", chat_text::warning(lang, &warning))?;
     }
-    fire_and_print(out, &settings, lang, "session.start", &[])?;
+    let lifecycle_data = [("session_id", settings.session_id.as_str())];
+    let _ = fire_and_print(out, &settings, lang, "session.start", &lifecycle_data)?;
     if settings.turn_marks {
         write_state(out, provider.as_ref())?;
     }
@@ -1232,6 +1263,7 @@ pub fn converse(
             Input::Exit => break,
             Input::Clear => {
                 transcript.clear();
+                let _ = fire_and_print(out, &settings, lang, "session.reset", &lifecycle_data)?;
                 writeln!(out, "{}", chat_text::history_cleared(lang))?;
             }
             Input::ProviderMissing => writeln!(out, "{}", chat_text::usage(lang, Usage::Provider))?,
@@ -1256,6 +1288,16 @@ pub fn converse(
                 },
                 Err(kind) => writeln!(out, "{}", chat_text::usage(lang, kind))?,
             },
+            Input::ReloadMcp => {
+                match reload_mcp_servers(
+                    &mut settings.mcp_servers,
+                    &settings.repo,
+                    &settings.user_dir,
+                ) {
+                    Ok(count) => writeln!(out, "MCP configuration reloaded: {count} server(s)")?,
+                    Err(err) => writeln!(out, "{}", chat_text::error(lang, &err))?,
+                }
+            }
             Input::Mcp(rest) => {
                 let result = if rest.is_empty() {
                     Ok(chat_mcp::list_all(
@@ -1488,9 +1530,11 @@ pub fn converse(
                     goal_continuations = 0;
                     writeln!(out, "{}", chat_text::goal_cleared(lang))?;
                 } else {
+                    queue.retain(|item| !item.starts_with(GOAL_CONTINUATION_PREFIX));
                     goal = Some(rest.clone());
                     goal_gates.clear();
                     goal_complete = false;
+                    goal_paused = false;
                     goal_continuations = 0;
                     writeln!(out, "{}", chat_text::goal_set(lang, &rest))?;
                     queue.push_back(rest);
@@ -1684,7 +1728,7 @@ pub fn converse(
                             };
                             let mut undo = Vec::new();
                             let mut notes = String::new();
-                            let result = chat_tools::run_turn_with_hooks(
+                            let result = chat_tools::run_turn_with_session_hooks(
                                 provider.as_ref(),
                                 &messages,
                                 &request,
@@ -1696,6 +1740,7 @@ pub fn converse(
                                 },
                                 &settings.hooks,
                                 &settings.approved,
+                                &settings.session_id,
                             );
                             let _ = out.write_all(notes.as_bytes());
                             match result {
@@ -1872,6 +1917,23 @@ pub fn converse(
                     out,
                     "{}",
                     chat_text::context_usage(lang, used, CONTEXT_WINDOW_TOKENS)
+                )?;
+                let mut context_findings = chat_context::soul_context_findings(&settings.user_dir);
+                context_findings.extend(chat_context::agents_context_findings(&settings.repo));
+                context_findings.sort_unstable();
+                context_findings.dedup();
+                if let Some(warning) = chat_text::soul_context_warning(lang, &context_findings) {
+                    writeln!(out, "{warning}")?;
+                }
+                let project_context = chat_context::agents_context(&settings.repo);
+                writeln!(
+                    out,
+                    "{}",
+                    chat_text::project_context_status(
+                        lang,
+                        project_context.as_deref().map_or(0, str::len),
+                        project_context.is_some(),
+                    )
                 )?;
             }
             Input::History => {
@@ -2085,6 +2147,13 @@ pub fn converse(
                 Err(kind) => writeln!(out, "{}", chat_text::usage(lang, kind))?,
             },
             Input::Message(text) => {
+                let text = match chat_context::expand_file_references(&text, &settings.repo) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        writeln!(out, "{}", chat_text::error(lang, &error))?;
+                        continue;
+                    }
+                };
                 if !automatic_goal_turn {
                     goal_continuations = 0;
                 }
@@ -2115,6 +2184,23 @@ pub fn converse(
                 }
                 let (system, _) = chat_roles::system_text(&active, &settings.skills_dir);
                 let mut messages: Vec<Message> = system.into_iter().map(Message::system).collect();
+                let fixed_bytes = messages
+                    .iter()
+                    .map(|message| message.content.len())
+                    .sum::<usize>();
+                let mut remaining =
+                    chat_context::MAX_TOTAL_CONTEXT_BYTES.saturating_sub(fixed_bytes);
+                if let Some(identity) =
+                    chat_context::soul_context_with_budget(&settings.user_dir, remaining)
+                {
+                    remaining = remaining.saturating_sub(identity.len());
+                    messages.insert(0, Message::system(identity));
+                }
+                if let Some(context) =
+                    chat_context::agents_context_with_limit(&settings.repo, remaining)
+                {
+                    messages.push(Message::system(context));
+                }
                 if let Some(goal) = &goal {
                     messages.push(Message::system(format!("Goal sesi ini: {goal}")));
                 }
@@ -2145,7 +2231,7 @@ pub fn converse(
                     Some(tools) => {
                         messages.insert(0, Message::system(chat_tools::protocol(tools)));
                         let mut notes = String::new();
-                        let result = chat_tools::run_turn_with_hooks(
+                        let result = chat_tools::run_turn_with_session_hooks(
                             provider.as_ref(),
                             &messages,
                             &request,
@@ -2157,6 +2243,7 @@ pub fn converse(
                             },
                             &settings.hooks,
                             &settings.approved,
+                            &settings.session_id,
                         );
                         let _ = out.write_all(notes.as_bytes());
                         if let Ok(response) = &result {
@@ -2408,7 +2495,8 @@ pub fn converse(
             }
         }
     }
-    fire_and_print(out, &settings, lang, "session.end", &[])?;
+    let _ = fire_and_print(out, &settings, lang, "session.end", &lifecycle_data)?;
+    let _ = fire_and_print(out, &settings, lang, "session.finalize", &lifecycle_data)?;
     Ok(())
 }
 
@@ -2536,6 +2624,14 @@ pub fn run(args: &Args) -> CliResult {
         timeout,
         max_tokens: args.max_tokens,
         lang,
+        user_dir: user_dir.clone(),
+        session_id: format!(
+            "cli-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_nanos()),
+        ),
         repo: args.path.clone(),
         interactive: std::io::IsTerminal::is_terminal(&io::stdin()),
         hooks: hooks.clone(),

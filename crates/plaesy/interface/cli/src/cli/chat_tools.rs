@@ -533,6 +533,23 @@ pub fn run_turn_with_hooks(
     hooks: &[super::chat_hooks::HookSpec],
     approved: &[String],
 ) -> Result<Response, DelegateError> {
+    run_turn_with_session_hooks(
+        provider, messages, req, tools, undo, on_note, hooks, approved, "",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_turn_with_session_hooks(
+    provider: &dyn Provider,
+    messages: &[Message],
+    req: &Request,
+    tools: &Tools,
+    undo: &mut Vec<Checkpoint>,
+    on_note: &mut dyn FnMut(&str),
+    hooks: &[super::chat_hooks::HookSpec],
+    approved: &[String],
+    session_id: &str,
+) -> Result<Response, DelegateError> {
     let mut conversation = messages.to_vec();
     for _ in 0..MAX_ROUNDS {
         let llm_data: std::collections::BTreeMap<String, String> = [
@@ -568,7 +585,7 @@ pub fn run_turn_with_hooks(
         let Some(calls) = find_calls(&response.text) else {
             let transform_data = [
                 ("response_text".to_owned(), response.text.clone()),
-                ("session_id".to_owned(), String::new()),
+                ("session_id".to_owned(), session_id.to_owned()),
                 ("model".to_owned(), provider.model().to_owned()),
                 ("platform".to_owned(), "cli".to_owned()),
             ]
@@ -589,6 +606,11 @@ pub fn run_turn_with_hooks(
         conversation.push(Message::assistant(response.text.clone()));
         for call in calls {
             on_note(&describe(&call));
+            let tool_call_id = call
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let data: std::collections::BTreeMap<String, String> = [
                 (
                     "tool".to_owned(),
@@ -598,25 +620,94 @@ pub fn run_turn_with_hooks(
                         .to_owned(),
                 ),
                 ("call".to_owned(), call.to_string()),
+                ("tool_call_id".to_owned(), tool_call_id.clone()),
+                ("session_id".to_owned(), session_id.to_owned()),
             ]
             .into_iter()
             .collect();
-            let before = super::chat_hooks::fire(hooks, approved, "pre_tool_call", &data);
-            let result = if let Some(error) = before.blocked {
-                format!("error: tool call blocked: {error}")
-            } else {
-                let result = execute_with(tools, &call, undo);
-                let mut after_data = data;
-                after_data.insert("result".to_owned(), result.clone());
-                let after = super::chat_hooks::fire(hooks, approved, "post_tool_call", &after_data);
-                for warning in after.warnings {
-                    on_note(&warning);
+            let call = match super::chat_hooks::transform_text_with_block(
+                hooks,
+                approved,
+                "pre_tool_call",
+                &data,
+                &call.to_string(),
+            ) {
+                Ok(transformed) => {
+                    for warning in transformed.warnings {
+                        on_note(&warning);
+                    }
+                    if transformed.changed && transformed.text.is_empty() {
+                        Err("pre_tool_call produced empty call".to_owned())
+                    } else {
+                        serde_json::from_str::<Value>(&transformed.text)
+                            .ok()
+                            .filter(Value::is_object)
+                            .ok_or_else(|| "pre_tool_call produced invalid JSON object".to_owned())
+                    }
                 }
-                result
+                Err((error, warnings)) => {
+                    for warning in warnings {
+                        on_note(&warning);
+                    }
+                    Err(format!("pre_tool_call blocked: {error}"))
+                }
             };
-            for warning in before.warnings {
-                on_note(&warning);
-            }
+            let result = match call {
+                Err(error) => format!("error: tool call blocked: {error}"),
+                Ok(call) => {
+                    let started = std::time::Instant::now();
+                    let result = execute_with(tools, &call, undo);
+                    let mut after_data = data;
+                    after_data.insert(
+                        "tool".to_owned(),
+                        call.get("tool")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    );
+                    after_data.insert("call".to_owned(), call.to_string());
+                    after_data.insert("tool_call_id".to_owned(), tool_call_id);
+                    after_data.insert(
+                        "duration_ms".to_owned(),
+                        started.elapsed().as_millis().to_string(),
+                    );
+                    after_data.insert(
+                        "status".to_owned(),
+                        if result.starts_with("error:") {
+                            "error"
+                        } else {
+                            "ok"
+                        }
+                        .to_owned(),
+                    );
+                    after_data.insert("result".to_owned(), result.clone());
+                    let (_, warnings) = super::chat_hooks::transform_text(
+                        hooks,
+                        approved,
+                        "post_tool_call",
+                        &after_data,
+                        &result,
+                    );
+                    for warning in warnings {
+                        on_note(&warning);
+                    }
+                    if result.starts_with("error:") {
+                        result
+                    } else {
+                        let (result, warnings) = super::chat_hooks::transform_text(
+                            hooks,
+                            approved,
+                            "transform_tool_result",
+                            &after_data,
+                            &result,
+                        );
+                        for warning in warnings {
+                            on_note(&warning);
+                        }
+                        result
+                    }
+                }
+            };
             conversation.push(Message::user(format!("Hasil alat:\n{result}")));
         }
     }

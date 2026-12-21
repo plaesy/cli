@@ -55,6 +55,19 @@ fn parse_accepts_a_valid_hook_and_defaults_to_warn() {
 }
 
 #[test]
+fn session_lifecycle_hooks_are_accepted_and_cannot_block() {
+    for event in ["session.reset", "session.finalize"] {
+        let hook = serde_json::json!({"hooks": [{"event": event, "command": "notify"}]});
+        assert_eq!(
+            parse_hooks(&hook, Scope::User).expect("valid")[0].event,
+            event
+        );
+        let blocking = serde_json::json!({"hooks": [{"event": event, "command": "notify", "on_failure": "block"}]});
+        assert!(parse_hooks(&blocking, Scope::User).is_err());
+    }
+}
+
+#[test]
 fn parse_rejects_unknown_events_bad_timeouts_and_misplaced_block() {
     let unknown = serde_json::json!({"hooks": [{"event": "nope", "command": "x"}]});
     assert!(parse_hooks(&unknown, Scope::User).is_err());
@@ -255,6 +268,31 @@ fn transform_hook_timeout_is_enforced_when_child_does_not_read_stdin() {
     let error = run_capture(&transform, &BTreeMap::new()).expect_err("hook must time out");
     assert!(error.contains("timed out"), "error was: {error}");
     assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn block_transform_failure_is_returned_without_replacing_original_text() {
+    let (cmd, args) = fail_cmd();
+    let block = hook(
+        "transform_tool_result",
+        cmd,
+        &args,
+        OnFailure::Block,
+        Scope::User,
+    );
+    let original = "trusted tool result";
+    let result = transform_text_with_block(
+        std::slice::from_ref(&block),
+        &[],
+        "transform_tool_result",
+        &BTreeMap::new(),
+        original,
+    );
+    let Err((warning, warnings)) = result else {
+        panic!("block hook failure must be returned");
+    };
+    assert!(warning.contains("exited"));
+    assert!(warnings.is_empty());
 }
 
 #[test]

@@ -273,6 +273,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("/providers", "list providers", "daftar provider"),
     ("/role", "switch role", "ganti role"),
     ("/mcp", "MCP servers", "server MCP"),
+    (
+        "/reload-mcp",
+        "reload MCP configuration",
+        "muat ulang konfigurasi MCP",
+    ),
     ("/decision", "save a decision", "simpan keputusan"),
     ("/decisions", "list decisions", "daftar keputusan"),
     ("/ask", "ask a question", "ajukan pertanyaan"),
@@ -324,6 +329,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "resume the current goal after a pause",
         "lanjutkan goal setelah jeda",
     ),
+    ("/goal clear", "clear the session goal", "hapus goal sesi"),
     (
         "/subgoal",
         "add goal completion criteria",

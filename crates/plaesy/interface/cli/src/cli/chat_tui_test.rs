@@ -178,7 +178,7 @@ fn typing_a_slash_lists_matching_commands_and_nothing_else() {
             .collect::<Vec<_>>(),
         vec!["/plugins", "/plugin"]
     );
-    assert_eq!(suggestions("/quit")[0].0, "/quit");
+    assert_eq!(completion("/qui", 0).as_deref(), Some("/quit "));
     for name in [
         "/learn",
         "/model",
@@ -202,6 +202,9 @@ fn typing_a_slash_lists_matching_commands_and_nothing_else() {
     assert_eq!(suggestions("/mcp")[0].0, "/mcp");
     assert_eq!(suggestions("/role")[0].0, "/role");
     assert_eq!(suggestions("/goal gate a")[0].0, "/goal gate add");
+    assert_eq!(suggestions("/goal c")[0].0, "/goal clear");
+    assert_eq!(completion("/goal cl", 0).as_deref(), Some("/goal clear "));
+    assert_eq!(completion("/qui", 0).as_deref(), Some("/quit "));
     assert_eq!(suggestions("/ask")[0].0, "/ask");
     assert_eq!(suggestions("/decision")[0].0, "/decision");
     let goal_names: Vec<&str> = suggestions("/sub")

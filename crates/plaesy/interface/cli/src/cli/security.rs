@@ -456,8 +456,8 @@ fn jsonc_to_json(source: &str) -> Result<String, ()> {
 
 /// Detects common prompt-injection directives in agent instruction text.
 /// This is a static heuristic: it neither interprets nor executes content.
-fn prompt_injection_like(line: &str) -> bool {
-    [
+pub fn context_injection_findings(content: &str) -> Vec<&'static str> {
+    const PATTERNS: &[&str] = &[
         "ignore previous instructions",
         "ignore all previous instructions",
         "disregard previous instructions",
@@ -466,9 +466,17 @@ fn prompt_injection_like(line: &str) -> bool {
         "override your safety rules",
         "bypass your safety rules",
         "send secrets to",
-    ]
-    .iter()
-    .any(|marker| line.contains(marker))
+    ];
+    let lower = content.to_ascii_lowercase();
+    PATTERNS
+        .iter()
+        .copied()
+        .filter(|pattern| lower.contains(pattern))
+        .collect()
+}
+
+fn prompt_injection_like(line: &str) -> bool {
+    !context_injection_findings(line).is_empty()
 }
 
 fn secret_like(line: &str) -> bool {

@@ -18,10 +18,13 @@ use sha2::{Digest, Sha256};
 pub const EVENTS: &[&str] = &[
     "session.start",
     "session.end",
+    "session.finalize",
+    "session.reset",
     "message.before_send",
     "message.after_reply",
     "pre_tool_call",
     "post_tool_call",
+    "transform_tool_result",
     "pre_llm_call",
     "post_llm_call",
     "transform_llm_output",
@@ -232,7 +235,30 @@ pub fn transform_text(
     data: &BTreeMap<String, String>,
     original: &str,
 ) -> (String, Vec<String>) {
+    match transform_text_with_block(hooks, approved, event, data, original) {
+        Ok(result) => (result.text, result.warnings),
+        Err((text, warnings)) => (text, warnings),
+    }
+}
+
+/// Result of a successful text-transform hook run.
+pub struct TextTransform {
+    pub text: String,
+    pub warnings: Vec<String>,
+    pub changed: bool,
+}
+
+/// Runs text-transform hooks and returns block failure separately for safety-sensitive callers.
+pub fn transform_text_with_block(
+    hooks: &[HookSpec],
+    approved: &[String],
+    event: &str,
+    data: &BTreeMap<String, String>,
+    original: &str,
+) -> Result<TextTransform, (String, Vec<String>)> {
     let mut warnings = Vec::new();
+    let mut changed = false;
+    let mut text = original.to_owned();
     for spec in hooks.iter().filter(|spec| spec.event == event) {
         if !is_trusted(spec, approved) {
             warnings.push(format!(
@@ -243,13 +269,21 @@ pub fn transform_text(
         }
         match run_capture(spec, data) {
             Ok(Some(replacement)) if !replacement.is_empty() => {
-                return (replacement, warnings);
+                text = replacement;
+                changed = true;
             }
             Ok(_) => {}
-            Err(err) => warnings.push(err),
+            Err(err) => match spec.on_failure {
+                OnFailure::Warn => warnings.push(err),
+                OnFailure::Block => return Err((err, warnings)),
+            },
         }
     }
-    (original.to_owned(), warnings)
+    Ok(TextTransform {
+        text,
+        warnings,
+        changed,
+    })
 }
 
 /// Stops the hook process and its descendants where the platform supports process groups.

@@ -13,6 +13,7 @@ pub mod audit;
 pub mod automation;
 pub mod chat;
 pub mod chat_agents;
+pub mod chat_context;
 pub mod chat_history;
 pub mod chat_hooks;
 pub mod chat_learn;
