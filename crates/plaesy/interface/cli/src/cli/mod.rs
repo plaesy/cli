@@ -84,6 +84,7 @@ pub mod triage;
 pub mod trim;
 pub mod validate;
 pub mod voice;
+pub mod web;
 pub mod work;
 pub mod workflow;
 pub mod workspace;
@@ -133,6 +134,8 @@ pub enum Command {
     Agent(agent_serve::AgentArgs),
     /// Document API over HTTP for the web client; loopback by default (`plaesy server --help`).
     Server(server::Args),
+    /// Build and serve the Plaesy web client (`start`, `build`).
+    Web(web::Args),
     /// Durable local notifications: input needed, ready to merge, merged, closed
     Notify(notify::Args),
     /// Install the plaesy CLI to a well-known bin directory
@@ -299,6 +302,7 @@ impl Command {
             Self::Presentation(_) => "presentation",
             Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
+            Self::Web(_) => "web",
             Self::Notify(_) => "notify",
             // Reading the telemetry summary is not itself recorded.
             Self::Telemetry(_) => return None,
@@ -383,6 +387,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Gateway(args) => gateway::run(&args),
         Command::Agent(args) => agent_serve::run_agent(&args),
         Command::Server(args) => server::run(&args),
+        Command::Web(args) => web::run(&args),
         Command::Notify(args) => notify::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),

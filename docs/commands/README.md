@@ -58,6 +58,7 @@ Command behavior and options are described in the pages below. The executable is
 | `trim` | [Trim context and output](trim.md) |
 | `validate` | [Validation](validate.md) |
 | `voice` | [Parse voice text into task command](voice.md) |
+| `web` | [Build and serve the web client](web.md) |
 | `work` | [External tracker links and status](work.md) |
 | `workflow` | [Evidence-backed workflow runner](workflow.md) |
 | `workspace` | [Project workspaces](workspace.md) |
