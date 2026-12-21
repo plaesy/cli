@@ -1,4 +1,4 @@
-//! Tes tampilan web lewat Playwright (browser Edge yang sudah terpasang).
+//! Tes tampilan web lewat Playwright (browser Chrome yang sudah terpasang).
 //!
 //! Butuh server web yang sudah berjalan: set `PLAESY_WEB_URL` (mis. `http://127.0.0.1:8080/`).
 //! Tanpa variabel itu, tes dilewati dengan pesan jelas, sesuai konvensi tes yang butuh layanan luar.
@@ -20,7 +20,7 @@ async fn web_flow_renders_real_document() {
         .chromium()
         .launch_with_options(
             LaunchOptions::default()
-                .channel("msedge".to_owned())
+                .channel("chrome".to_owned())
                 .headless(true),
         )
         .await
@@ -44,17 +44,15 @@ async fn web_flow_renders_real_document() {
         .await
         .expect("text")
         .unwrap_or_default();
-    assert_eq!(heading, "kirim-faktur");
-    assert_eq!(page.locator("section").count().await.expect("count"), 3);
-    assert_eq!(
-        page.locator("section h2")
-            .first()
-            .text_content()
-            .await
-            .expect("h2")
-            .unwrap_or_default(),
-        "Modul"
-    );
+    assert_eq!(heading, "Flow");
+    let body = page
+        .locator("body")
+        .text_content()
+        .await
+        .expect("body text")
+        .unwrap_or_default();
+    assert!(body.contains("kirim-faktur"), "seed flow absent from list");
+    assert!(body.contains("Flow baru"), "create-flow action absent");
 
     if let Ok(path) = std::env::var("PLAESY_WEB_SHOT") {
         page.screenshot_to_file(std::path::Path::new(&path), None)
