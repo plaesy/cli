@@ -36,7 +36,7 @@ Other memory documents include design assessments and evaluation artifacts; they
 
 See [platform design index](platform/README.md). These documents describe goals and open design decisions, not implemented CLI behavior.
 
-- [PostgreSQL runtime and production baseline](platform/decisions/postgresql-runtime-and-production-baseline.md) — approved persistence and deployment-direction baseline; production enablement still requires evidence gates.
+- PostgreSQL runtime and production baseline (ADR 0021, vault decisions folder) — approved persistence and deployment-direction baseline; production enablement still requires evidence gates.
 
 ## Security and release evidence
 

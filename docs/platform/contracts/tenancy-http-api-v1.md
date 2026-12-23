@@ -110,4 +110,4 @@ The focused contract tests in `crates/plaesy/interface/http/src/tenancy_test.rs`
 - append-only audit growth for authorization decisions using an injected in-memory storage port.
 
 The PostgreSQL runtime baseline remains authoritative for deployment and persistence selection:
-`docs/platform/decisions/postgresql-runtime-and-production-baseline.md`.
+ADR 0021 in the vault decisions folder.

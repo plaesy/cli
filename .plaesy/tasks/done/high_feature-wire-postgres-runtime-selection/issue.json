@@ -1,6 +1,0 @@
-{
-  "id": "high_feature-wire-postgres-runtime-selection",
-  "type": "feature",
-  "depends_on": [],
-  "labels": ["postgresql", "runtime", "phase-implementation"]
-}
