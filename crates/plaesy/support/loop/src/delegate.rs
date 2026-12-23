@@ -10,6 +10,7 @@ pub mod plan;
 pub mod providers;
 pub mod ratelimit;
 pub mod retry;
+pub mod tool_turn;
 pub mod usage;
 
 use std::fmt;
@@ -154,6 +155,25 @@ pub trait Provider: Send + Sync {
         let reply = self.complete_messages(messages, req)?;
         on_text(&reply.text);
         Ok(reply)
+    }
+    /// One call in a tool conversation: the model may answer with text or with tool calls. The
+    /// default refuses, so providers without tool support fail with a clear, terminal error.
+    ///
+    /// # Errors
+    ///
+    /// A [`DelegateError`] classified for the chain; terminal when the provider has no tool support.
+    fn complete_turn(
+        &self,
+        messages: &[tool_turn::TurnMessage],
+        tools: &[tool_turn::ToolSpec],
+        req: &Request,
+        thinking_budget: Option<u32>,
+    ) -> Result<tool_turn::TurnReply, DelegateError> {
+        let _ = (messages, tools, req, thinking_budget);
+        Err(DelegateError::terminal(format!(
+            "provider {:?} does not support tool calls",
+            self.name()
+        )))
     }
 }
 

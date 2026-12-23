@@ -204,7 +204,45 @@ fn install_from(src: &Path) -> Result<PathBuf, InstallerError> {
             .map_err(|e| InstallerError::io("create install directory", e))?;
     }
     copy_file(src, &dst)?;
+    install_web_bundle(src, &dst)?;
     Ok(dst)
+}
+
+/// Copies the web client bundle that ships next to the binary (`web/`) to the install directory,
+/// where `plaesy web start` looks for it. Without a bundle the install still succeeds.
+fn install_web_bundle(src: &Path, dst: &Path) -> Result<(), InstallerError> {
+    let (Some(src_dir), Some(dst_dir)) = (src.parent(), dst.parent()) else {
+        return Ok(());
+    };
+    let bundle = src_dir.join("web");
+    if !bundle.join("index.html").is_file() {
+        return Ok(());
+    }
+    let target = dst_dir.join("web");
+    if target.exists() {
+        fs::remove_dir_all(&target)
+            .map_err(|e| InstallerError::io("replace the web bundle", e))?;
+    }
+    copy_dir(&bundle, &target)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), InstallerError> {
+    fs::create_dir_all(to).map_err(|e| InstallerError::io("create the web bundle folder", e))?;
+    let entries = fs::read_dir(from).map_err(|e| InstallerError::io("read the web bundle", e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| InstallerError::io("read the web bundle", e))?;
+        let path = entry.path();
+        let destination = to.join(entry.file_name());
+        let kind = entry
+            .file_type()
+            .map_err(|e| InstallerError::io("read the web bundle", e))?;
+        if kind.is_dir() {
+            copy_dir(&path, &destination)?;
+        } else {
+            fs::copy(&path, &destination).map_err(|e| InstallerError::io("copy the web bundle", e))?;
+        }
+    }
+    Ok(())
 }
 
 /// Copies through a unique temporary file, then replaces `dst` with one rename operation.

@@ -54,3 +54,31 @@ fn confirm_defaults_to_no() {
     assert!(!confirm(io::Cursor::new("\n"), ""));
     assert!(!confirm(io::Cursor::new(""), ""));
 }
+
+#[test]
+fn install_copies_the_web_bundle_next_to_the_binary() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let src_dir = root.path().join("src");
+    let dst_dir = root.path().join("dst");
+    fs::create_dir_all(src_dir.join("web").join("assets")).expect("bundle");
+    fs::write(src_dir.join("web").join("index.html"), "shell").expect("index");
+    fs::write(src_dir.join("web").join("assets").join("app.js"), "js").expect("asset");
+    fs::create_dir_all(&dst_dir).expect("dst");
+    install_web_bundle(&src_dir.join("plaesy"), &dst_dir.join("plaesy")).expect("copy");
+    assert_eq!(
+        fs::read_to_string(dst_dir.join("web").join("index.html")).expect("index copied"),
+        "shell"
+    );
+    assert!(dst_dir.join("web").join("assets").join("app.js").is_file());
+}
+
+#[test]
+fn install_without_a_web_bundle_still_succeeds() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let src_dir = root.path().join("src");
+    let dst_dir = root.path().join("dst");
+    fs::create_dir_all(&src_dir).expect("src");
+    fs::create_dir_all(&dst_dir).expect("dst");
+    install_web_bundle(&src_dir.join("plaesy"), &dst_dir.join("plaesy")).expect("no bundle is ok");
+    assert!(!dst_dir.join("web").exists());
+}

@@ -5,6 +5,7 @@ use super::*;
 
 fn task(status: Status, name: &str) -> TaskRef {
     TaskRef {
+        topic: String::new(),
         spec: "auth".into(),
         status,
         name: name.into(),

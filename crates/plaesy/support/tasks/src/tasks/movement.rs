@@ -324,28 +324,67 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
     } else {
         reason
     };
-    let doing_dir = tasks_dir.join(Status::Doing.as_str());
-    let task_dir = doing_dir.join(task);
+    append_section_and_move(tasks_dir, task, "block", "Blocked Reason", reason, Status::Doing, Status::Blocked)
+}
+
+/// `review` → `todo` dengan catatan untuk agen. Catatan wajib diisi dan ditulis ke `task.md` di
+/// bagian `Review Feedback`, supaya agen yang mengerjakan ulang bisa membacanya.
+///
+/// # Errors
+///
+/// Catatan kosong, task bukan di `review`, atau I/O.
+pub fn request_changes_task(tasks_dir: &Path, task: &str, note: &str) -> Result<(), TasksError> {
+    let _graph_lock = acquire_issue_graph_lock(tasks_dir)?;
+    validate_task_name(task)?;
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(TasksError::io(
+            "request changes".to_owned(),
+            io::Error::new(io::ErrorKind::InvalidInput, "review note is empty"),
+        ));
+    }
+    if path_has_symlink_component(tasks_dir) {
+        return Err(TasksError::io(
+            format!("refusing symlinked tasks root {}", tasks_dir.display()),
+            io::Error::new(io::ErrorKind::InvalidInput, "tasks root has a symlink component"),
+        ));
+    }
+    append_section_and_move(tasks_dir, task, "request changes", "Review Feedback", note, Status::Review, Status::Todo)
+}
+
+/// Menambah satu bagian ke `task.md` lalu memindahkan task dari `from` ke `to`, dengan lock graf
+/// yang sudah dipegang pemanggil. Bila pindah gagal, isi `task.md` dikembalikan.
+fn append_section_and_move(
+    tasks_dir: &Path,
+    task: &str,
+    verb: &str,
+    heading: &str,
+    body: &str,
+    from: Status,
+    to: Status,
+) -> Result<(), TasksError> {
+    let from_dir = tasks_dir.join(from.as_str());
+    let task_dir = from_dir.join(task);
     if !fs::symlink_metadata(&task_dir).is_ok_and(|metadata| metadata.is_dir()) {
         // Name the status the task is in, as `move_task` does, rather than a missing folder error.
         return Err(match find_task(tasks_dir, task) {
             Some((actual, _)) => TasksError::WrongStatus {
                 task: task.to_owned(),
                 actual,
-                verb: "block".to_owned(),
-                needed: Status::Doing,
+                verb: verb.to_owned(),
+                needed: from,
             },
             None => TasksError::NotFoundIn {
-                status: Status::Doing,
+                status: from,
                 task: task.to_owned(),
             },
         });
     }
-    let doing_metadata = fs::symlink_metadata(&doing_dir)
-        .map_err(|error| TasksError::io(format!("reading {}", doing_dir.display()), error))?;
-    if !doing_metadata.is_dir() {
+    let from_metadata = fs::symlink_metadata(&from_dir)
+        .map_err(|error| TasksError::io(format!("reading {}", from_dir.display()), error))?;
+    if !from_metadata.is_dir() {
         return Err(TasksError::io(
-            format!("refusing non-directory status path {}", doing_dir.display()),
+            format!("refusing non-directory status path {}", from_dir.display()),
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "status path is not a directory",
@@ -378,12 +417,10 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
             io::Error::new(io::ErrorKind::InvalidData, error),
         )
     })?;
-    blocked.push_str(&format!("\n## Blocked Reason\n{reason}\n"));
+    blocked.push_str(&format!("\n## {heading}\n{body}\n"));
     write_file_atomically(&task_handle, TASK_FILE, blocked.as_bytes())
         .map_err(|error| TasksError::io(format!("writing {}", doc.display()), error))?;
-    if let Err(error) =
-        move_task_as_locked(tasks_dir, "block", task, Status::Doing, Status::Blocked)
-    {
+    if let Err(error) = move_task_as_locked(tasks_dir, verb, task, from, to) {
         if let Err(restore_error) = write_file_atomically(&task_handle, TASK_FILE, &original) {
             return Err(TasksError::io(
                 format!(
@@ -396,6 +433,7 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
     }
     Ok(())
 }
+
 
 /// `blocked` → `todo`.
 ///

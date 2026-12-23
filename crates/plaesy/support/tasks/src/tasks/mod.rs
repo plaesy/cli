@@ -220,6 +220,7 @@ pub fn priority_rank(name: &str) -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskRef {
     pub spec: String,
+    pub topic: String,
     pub status: Status,
     pub name: String,
     pub title: String,
@@ -443,6 +444,7 @@ pub fn list_all_tasks(tasks_dir: &Path) -> Result<Vec<TaskRef>, TasksError> {
             };
             refs.push(TaskRef {
                 spec: fm.get("spec").cloned().unwrap_or_default(),
+                topic: fm.get("topic").cloned().unwrap_or_default(),
                 status,
                 title: fm.get("title").cloned().unwrap_or_default(),
                 phase: fm.get("phase").cloned().unwrap_or_default(),

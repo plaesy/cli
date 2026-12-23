@@ -821,3 +821,52 @@ fn gap_ux_task_001_repair_sets_frontmatter_from_folder_and_validate_names_it() {
     let fm = read_task_frontmatter(&tasks, Status::Doing, &name).unwrap();
     assert_eq!(fm.get("status").map(String::as_str), Some("doing"));
 }
+
+/// Membawa task dari backlog sampai `review` lewat jalur yang sama dengan CLI.
+fn task_in_review(tasks: &Path) -> String {
+    let name = add_task(tasks, "auth", "high", "review-flow", "Review flow").unwrap();
+    move_task(tasks, &name, Status::Backlog, Status::Todo).unwrap();
+    move_task(tasks, &name, Status::Todo, Status::Doing).unwrap();
+    move_task(tasks, &name, Status::Doing, Status::Review).unwrap();
+    name
+}
+
+#[test]
+fn request_changes_appends_the_note_and_returns_the_task_to_todo() {
+    let (_dir, tasks) = project();
+    let name = task_in_review(&tasks);
+
+    request_changes_task(&tasks, &name, "  Tambah tes untuk kasus kosong  ").unwrap();
+
+    assert!(tasks.join("todo").join(&name).is_dir());
+    let body = fs::read_to_string(tasks.join("todo").join(&name).join(TASK_FILE)).unwrap();
+    assert!(body.contains("## Review Feedback\nTambah tes untuk kasus kosong\n"), "{body}");
+    assert!(!body.contains("## Blocked Reason"));
+}
+
+#[test]
+fn request_changes_refuses_an_empty_note_and_a_task_outside_review() {
+    let (_dir, tasks) = project();
+    let name = task_in_review(&tasks);
+    assert!(request_changes_task(&tasks, &name, "   ").is_err());
+    assert!(tasks.join("review").join(&name).is_dir(), "task must stay in review");
+
+    let other = add_task(&tasks, "auth", "low", "not-review", "Not review").unwrap();
+    assert!(request_changes_task(&tasks, &other, "catatan").is_err());
+    assert!(tasks.join("backlog").join(&other).is_dir());
+}
+
+#[test]
+fn block_still_records_its_reason_under_blocked_reason() {
+    let (_dir, tasks) = project();
+    let name = add_task(&tasks, "auth", "medium", "blocked-flow", "Blocked flow").unwrap();
+    move_task(&tasks, &name, Status::Backlog, Status::Todo).unwrap();
+    move_task(&tasks, &name, Status::Todo, Status::Doing).unwrap();
+
+    block_task(&tasks, &name, "tunggu API").unwrap();
+
+    assert!(tasks.join("blocked").join(&name).is_dir());
+    let body = fs::read_to_string(tasks.join("blocked").join(&name).join(TASK_FILE)).unwrap();
+    assert!(body.contains("## Blocked Reason\ntunggu API\n"), "{body}");
+}
+

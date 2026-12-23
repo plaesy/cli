@@ -525,6 +525,32 @@ impl Provider for AnthropicProvider {
         Ok(anthropic_reply(&reply))
     }
 
+    fn complete_turn(
+        &self,
+        messages: &[super::tool_turn::TurnMessage],
+        tools: &[super::tool_turn::ToolSpec],
+        req: &Request,
+        thinking_budget: Option<u32>,
+    ) -> Result<super::tool_turn::TurnReply, DelegateError> {
+        let key = (self.getenv)(&self.key_env)
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| {
+                DelegateError::terminal(format!(
+                    "provider {:?}: environment variable {} is not set",
+                    self.name, self.key_env
+                ))
+            })?;
+        let body = super::tool_turn::anthropic_turn_body(&self.model, max_tokens(req), messages, tools, thinking_budget);
+        let url = format!("{}/v1/messages", self.endpoint.trim_end_matches('/'));
+        let headers = [
+            ("content-type", "application/json".to_owned()),
+            ("anthropic-version", "2023-06-01".to_owned()),
+            ("x-api-key", key),
+        ];
+        let reply = post_json(&self.name, &url, &headers, &body, req.timeout)?;
+        Ok(super::tool_turn::anthropic_turn_reply(&reply))
+    }
+
     fn complete_messages_streaming(
         &self,
         messages: &[Message],
