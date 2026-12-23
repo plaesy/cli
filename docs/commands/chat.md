@@ -31,6 +31,11 @@ Chat loads the user's `~/.plaesy/SOUL.md` as an untrusted identity section at th
 - `/goal clear` removes the objective and its criteria.
 - `/goal gate add <command> [args...]` adds a deterministic check, `/goal gate list` displays checks, `/goal gate remove <number>` removes one, and `/goal gate clear` removes all.
 
+`/subagent <task>` runs a bounded child session in a detached worktree under
+`.plaesy/subagents/`. The child needs chat tools with `--allow-writes`; its
+worktree is not merged automatically. `/subagent list` reads the durable
+`.plaesy/subagents/runs.jsonl` ledger and prints the recorded lifecycle entries.
+
 Configured gates run directly, without a shell, before the completion judge. Every command must exit with code 0. Gates require chat tools enabled with `--allow-writes`; each command has a maximum 5-minute timeout. A failed gate skips the judge and asks the agent to address the failure, subject to the bounded goal continuation limit. Gate configuration persists with saved sessions.
 
 A subgoal requires an active goal. The command refuses to run otherwise. Adding or clearing criteria resets the completion judge state, so it reassesses the updated goal rather than reusing a previous completion result. Saved chat sessions persist goal text with their session metadata.

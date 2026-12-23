@@ -8,15 +8,15 @@ _Avoid_: file format
 
 **Block**:
 A top-level document element, either a paragraph or a table.
-_Avoid_: run
+_Avoid_: text run
 
 **Paragraph**:
 A document block with a paragraph style and an ordered sequence of text runs.
 _Avoid_: slide
 
-**Run**:
-A text segment with uniform bold, italic, and underline formatting. A run cannot contain a newline.
-_Avoid_: workflow run
+**Text run**:
+A text segment with uniform bold, italic, and underline formatting. A text run cannot contain a newline.
+_Avoid_: Run (reserved for workflow executions); workflow run
 
 **Table**:
 A rectangular block whose rows have equal cell counts. Each cell contains plain text runs.

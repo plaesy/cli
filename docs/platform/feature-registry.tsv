@@ -1,0 +1,54 @@
+id	track	capability	status	evidence	hermes_ref	notes
+T1.1	Agent loop and provider routing	Provider catalog breadth	partial	crates/plaesy/adapter/model-openai-tools/;crates/plaesy/adapter/model-anthropic-tools/	docs/platform/hermes-capability-matrix.md	Matriks: katalog provider belum luas
+T1.2	Agent loop and provider routing	Credential pools	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T1.3	Agent loop and provider routing	Outage budgets and fallback matrix	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T1.4	Agent loop and provider routing	Auxiliary providers	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T2.1	Web UI	Gateway/session viewer	partial	crates/plaesy/interface/client/src/platform/web/;crates/plaesy/interface/client/src/platform/web_chat.rs	docs/platform/hermes-capability-matrix.md	Sesi web ada, viewer gateway belum
+T2.2	Web UI	PTY attachment	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T2.3	Web UI	Profile and auth flows	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T2.4	Web UI	Schedules screen	missing		docs/platform/hermes-capability-matrix.md	Matriks; jadwal CLI ada (T6.1)
+T2.5	Web UI	Plugin management	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T2.6	Web UI	Desktop breadth	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T3.1	Terminal, files, tools, permissions	Tool catalog breadth	partial	crates/plaesy/interface/cli/src/cli/agent_tools.rs	docs/platform/hermes-capability-matrix.md	Katalog tool masih terbatas
+T3.2	Terminal, files, tools, permissions	PTY lifecycle	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T3.3	Terminal, files, tools, permissions	Tool batching	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T3.4	Terminal, files, tools, permissions	Redaction	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T3.5	Terminal, files, tools, permissions	Guardrails	partial	crates/plaesy/domain/workflow/src/policy/approvals.rs	docs/platform/hermes-capability-matrix.md	Persetujuan ada; guardrail lain belum
+T3.6	Terminal, files, tools, permissions	Durable per-session tool state	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T4.1	Memory, context, skills	Automatic context injection	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T4.2	Memory, context, skills	Context pinning and compaction	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T4.3	Memory, context, skills	Skill bundles	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T4.4	Memory, context, skills	Provider-independent context management	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T4.5	Memory, context, skills	Skill list and copy	partial	crates/plaesy/interface/cli/src/cli/skills.rs;crates/plaesy/interface/client/src/features/skills/	docs/platform/hermes-capability-matrix.md	Daftar dan salin skill ada; bundle belum
+T5.1	Delegation and subagents	Detached background and batch child runs	partial	crates/plaesy/interface/cli/src/cli/chat_subagent.rs;crates/plaesy/support/loop/src/delegate/	docs/platform/hermes-capability-matrix.md	Matriks menyebut sudah ada; belum diberi tes bukti
+T5.2	Delegation and subagents	Durable progress and live logs	partial	crates/plaesy/interface/cli/src/cli/chat_subagent.rs	docs/platform/hermes-capability-matrix.md	Matriks
+T5.3	Delegation and subagents	Resume queued or interrupted runs	partial	crates/plaesy/interface/cli/src/cli/chat_subagent.rs	docs/platform/hermes-capability-matrix.md	Matriks
+T5.4	Delegation and subagents	Steering	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T5.5	Delegation and subagents	Cancellation	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T5.6	Delegation and subagents	Transcript delivery	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T5.7	Delegation and subagents	Isolated worker supervision	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T6.1	Tasks and schedules	Task board and CLI tasks	partial	crates/plaesy/support/tasks/;crates/plaesy/interface/cli/src/cli/tasks.rs	docs/platform/hermes-capability-matrix.md	Papan task ada
+T6.2	Tasks and schedules	Scheduler with delivery queues	partial	crates/plaesy/interface/cli/src/cli/chat_schedule.rs	docs/platform/hermes-capability-matrix.md	Jadwal chat ada; antrean pengiriman belum
+T6.3	Tasks and schedules	Missed-run handling	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T6.4	Tasks and schedules	Retry	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T6.5	Tasks and schedules	Liveness and ownership	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T6.6	Tasks and schedules	Gateway integration	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T7.1	Browser and web	Bounded web_fetch and web_search	partial	crates/plaesy/support/analysis/src/reach/adapters/web.rs;crates/plaesy/interface/cli/src/cli/agent_tools.rs	docs/platform/hermes-capability-matrix.md	Opt-in, terbatas
+T7.2	Browser and web	Browser automation	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T7.3	Browser and web	CDP session	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T7.4	Browser and web	Cloud browser paths	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T7.5	Browser and web	Provider and plugin registry	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T8.1	Relay and gateway	Remote sessions	partial	crates/plaesy/adapter/relay/	docs/platform/hermes-capability-matrix.md	Matriks
+T8.2	Relay and gateway	Reconnect and replay across processes	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T8.3	Relay and gateway	Hosted rooms	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T8.4	Relay and gateway	Outbound platforms	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T8.5	Relay and gateway	Delivery ledgers	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T8.6	Relay and gateway	Multi-device semantics	missing		docs/platform/hermes-capability-matrix.md	Matriks
+T9.1	Media	Video generation	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+T9.2	Media	Inbound attachments	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+T9.3	Media	Transcription and TTS breadth	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+T10.1	Plugins, connectors, deployment	Plugin and catalog breadth	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+T10.2	Plugins, connectors, deployment	Connector governance	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+T10.3	Plugins, connectors, deployment	Verified shared deployment readiness	deferred		docs/platform/hermes-capability-matrix.md	Cakupan belum diputuskan
+M1	Feature registry	Registry and checker	done	docs/platform/feature-registry.tsv;scripts/check_feature_registry.py	docs/platform/hermes-capability-matrix.md	Mekanisme ini sendiri
+M2	Feature registry	Halaman Proyek di web: ADR, spec, plan, registry fitur	done	crates/plaesy/interface/cli/src/cli/project_artifacts.rs;crates/plaesy/interface/client/src/platform/web/project_page.rs;crates/plaesy/interface/client/src/shell/shell_test.rs;docs/platform/feature-registry.tsv	docs/platform/feature-registry.tsv	Endpoint GET /v1/projects/current/artifacts; tes modul 5 lulus; tes shell 334 lulus; diuji di browser (ADR 31, spec 25, plan 9, fitur 52)
