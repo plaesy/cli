@@ -5,15 +5,20 @@ pub mod acp;
 pub mod advisor;
 pub mod agent_auth;
 pub mod agent_http;
+pub mod agent_loop;
 pub mod agent_serve;
 pub mod agent_task;
+pub mod agent_tools;
 pub mod analyze;
 pub mod approvals;
 pub mod audit;
 pub mod automation;
 pub mod chat;
+pub mod chat_settings;
+pub mod chat_threads;
 pub mod chat_agents;
 pub mod chat_context;
+pub mod chat_checkpoint;
 pub mod chat_history;
 pub mod chat_hooks;
 pub mod chat_learn;
@@ -60,6 +65,7 @@ pub mod output;
 pub mod portfolio;
 pub mod presentation;
 pub mod principal;
+pub mod project_artifacts;
 pub mod project_authz;
 pub mod projects;
 pub mod reach;
@@ -68,8 +74,14 @@ pub mod remote;
 pub mod run;
 pub mod security;
 pub mod server;
+pub mod web;
+pub mod checkpoints;
+pub mod import_sessions;
+pub mod import_memory;
 pub mod sessions;
 pub mod skills;
+pub mod skills_store;
+pub mod task_actions;
 pub mod status;
 pub mod tasks;
 pub mod tasks_board;
@@ -85,7 +97,6 @@ pub mod triage;
 pub mod trim;
 pub mod validate;
 pub mod voice;
-pub mod web;
 pub mod work;
 pub mod workflow;
 pub mod workspace;
@@ -137,6 +148,8 @@ pub enum Command {
     Server(server::Args),
     /// Build and serve the Plaesy web client (`start`, `build`).
     Web(web::Args),
+    Checkpoints(checkpoints::Args),
+    History(import_sessions::Args),
     /// Durable local notifications: input needed, ready to merge, merged, closed
     Notify(notify::Args),
     /// Install the plaesy CLI to a well-known bin directory
@@ -159,6 +172,8 @@ pub enum Command {
     Reach(reach::Args),
     /// Send a prompt to a configured model provider or chain
     Delegate(delegate::Args),
+    /// Run durable background and batch subagents with progress and resume support
+    Subagent(chat_subagent::Args),
     /// Generate code from a flow-ir/1 document (js or go)
     Codegen(codegen_cmd::Args),
     /// Validate, render to SVG, or edit a design-ir/1 document (undoable edits)
@@ -260,6 +275,7 @@ impl Command {
             Self::Loop(_) => "loop",
             Self::Reach(_) => "reach",
             Self::Delegate(_) => "delegate",
+            Self::Subagent(_) => "subagent",
             Self::Doctor(_) => "doctor",
             Self::Triage(_) => "triage",
             Self::Trim(_) => "trim",
@@ -308,6 +324,8 @@ impl Command {
             Self::Portfolio(_) => "portfolio",
             Self::Server(_) => "server",
             Self::Web(_) => "web",
+            Self::Checkpoints(_) => "checkpoints",
+            Self::History(_) => "history",
             Self::Notify(_) => "notify",
             // Reading diagnostic or telemetry logs is not itself recorded.
             Self::Logs(_) | Self::Telemetry(_) => return None,
@@ -403,6 +421,8 @@ fn dispatch(command: Command) -> CliResult {
         Command::Agent(args) => agent_serve::run_agent(&args),
         Command::Server(args) => server::run(&args),
         Command::Web(args) => web::run(&args),
+        Command::Checkpoints(args) => checkpoints::run(&args),
+        Command::History(args) => import_sessions::run(&args),
         Command::Notify(args) => notify::run(&args),
         Command::Install => install::install(),
         Command::Uninstall => install::uninstall(),
@@ -414,6 +434,7 @@ fn dispatch(command: Command) -> CliResult {
         Command::Loop(args) => loop_cmd::run(&args),
         Command::Reach(args) => reach::run(&args),
         Command::Delegate(args) => delegate::run(&args),
+        Command::Subagent(args) => chat_subagent::run(&args),
         Command::Codegen(args) => codegen_cmd::run(&args),
         Command::Design(args) => design_cmd::run(&args),
         Command::Doc(args) => doc_cmd::run(&args),

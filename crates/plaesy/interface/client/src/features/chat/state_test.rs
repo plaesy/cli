@@ -498,3 +498,473 @@ fn request_ids_are_unique_across_the_session() {
         3
     );
 }
+
+fn tool_call(
+    thread: &str,
+    seq: u64,
+    cid: &str,
+    call_id: &str,
+    name: &str,
+    input: Value,
+) -> Incoming {
+    Incoming::Event(Event {
+        thread_id: thread.into(),
+        seq,
+        client_msg_id: cid.into(),
+        kind: StreamEvent::ToolCall {
+            call_id: call_id.into(),
+            name: name.into(),
+            input,
+        },
+    })
+}
+
+fn tool_result(
+    thread: &str,
+    seq: u64,
+    cid: &str,
+    call_id: &str,
+    ok: bool,
+    output: &str,
+) -> Incoming {
+    Incoming::Event(Event {
+        thread_id: thread.into(),
+        seq,
+        client_msg_id: cid.into(),
+        kind: StreamEvent::ToolResult {
+            call_id: call_id.into(),
+            ok,
+            output: output.into(),
+        },
+    })
+}
+
+#[test]
+fn tool_events_add_steps_and_fill_their_results() {
+    let mut state = connected();
+    state.send("t1", "m-1", "baca notas").unwrap();
+    state.on_frame(tool_call(
+        "t1",
+        1,
+        "m-1",
+        "toolu_1",
+        "read_file",
+        json!({ "path": "notas.txt" }),
+    ));
+    let message_now = message(&state, "t1", "m-1");
+    assert_eq!(message_now.status, Status::Streaming);
+    assert_eq!(message_now.steps.len(), 1);
+    assert_eq!(message_now.steps[0].name, "read_file");
+    assert_eq!(message_now.steps[0].input["path"], "notas.txt");
+    assert!(message_now.steps[0].result.is_none(), "tool masih berjalan");
+
+    state.on_frame(tool_result("t1", 2, "m-1", "toolu_1", true, "catatan"));
+    assert_eq!(
+        message(&state, "t1", "m-1").steps[0].result,
+        Some(StepResult {
+            ok: true,
+            output: "catatan".into(),
+        })
+    );
+}
+
+#[test]
+fn a_result_without_its_call_is_ignored_and_a_failed_tool_is_kept() {
+    let mut state = connected();
+    state.send("t1", "m-1", "baca notas").unwrap();
+    state.on_frame(tool_result("t1", 1, "m-1", "ghost", false, "x"));
+    assert!(message(&state, "t1", "m-1").steps.is_empty());
+
+    state.on_frame(tool_call("t1", 2, "m-1", "t2", "read_file", json!({})));
+    state.on_frame(tool_result("t1", 3, "m-1", "t2", false, "izin ditolak"));
+    assert_eq!(
+        message(&state, "t1", "m-1").steps[0].result,
+        Some(StepResult {
+            ok: false,
+            output: "izin ditolak".into(),
+        })
+    );
+}
+
+#[test]
+fn tool_steps_survive_the_final_answer() {
+    let mut state = connected();
+    state.send("t1", "m-1", "baca notas").unwrap();
+    state.on_frame(tool_call("t1", 1, "m-1", "t3", "list_dir", json!({})));
+    state.on_frame(tool_result("t1", 2, "m-1", "t3", true, "a.txt"));
+    state.on_frame(done("t1", 3, "m-1", "Ada a.txt."));
+    let message_now = message(&state, "t1", "m-1");
+    assert_eq!(message_now.status, Status::Done);
+    assert_eq!(message_now.reply, "Ada a.txt.");
+    assert_eq!(message_now.steps.len(), 1);
+}
+
+#[test]
+fn reasoning_accumulates_before_the_answer_and_keeps_its_steps_apart() {
+    let mut state = connected();
+    state.send("t1", "m-1", "pikir dulu").unwrap();
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 1,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::Reasoning {
+            text: "perlu baca ".into(),
+        },
+    }));
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 2,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::Reasoning {
+            text: "file".into(),
+        },
+    }));
+    let message_now = message(&state, "t1", "m-1");
+    assert_eq!(message_now.reasoning, "perlu baca file");
+    assert!(message_now.steps.is_empty());
+    assert_eq!(message_now.status, Status::Streaming);
+}
+
+#[test]
+fn approval_request_marks_the_step_until_its_result_arrives() {
+    let mut state = connected();
+    state.send("t1", "m-1", "tulis").unwrap();
+    state.on_frame(tool_call(
+        "t1",
+        1,
+        "m-1",
+        "w1",
+        "write_file",
+        json!({ "path": "a.txt" }),
+    ));
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 2,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::ApprovalRequest {
+            approval_id: "ap-7".into(),
+            call_id: "w1".into(),
+            name: "write_file".into(),
+            input: json!({ "path": "a.txt" }),
+            summary: "Tulis file a.txt (3 byte)".into(),
+        },
+    }));
+    assert_eq!(
+        message(&state, "t1", "m-1").steps[0]
+            .awaiting_approval
+            .as_deref(),
+        Some("ap-7")
+    );
+
+    state.on_frame(tool_result(
+        "t1",
+        3,
+        "m-1",
+        "w1",
+        true,
+        "ditulis 3 byte ke a.txt",
+    ));
+    assert!(message(&state, "t1", "m-1").steps[0]
+        .awaiting_approval
+        .is_none());
+}
+
+#[test]
+fn approve_sends_the_decision_for_its_thread() {
+    let mut state = connected();
+    state.send("t1", "m-1", "tulis").unwrap();
+    let out = state.approve("t1", "ap-7", false);
+    let line = &lines(&out)[0];
+    assert_eq!(method_of(line), "chat.approve");
+    assert_eq!(line["params"]["thread_id"], "t1");
+    assert_eq!(line["params"]["approval_id"], "ap-7");
+    assert_eq!(line["params"]["approved"], false);
+}
+
+#[test]
+fn terminal_output_lines_are_kept_on_their_step_in_order() {
+    let mut state = connected();
+    state.send("t1", "m-1", "jalankan").unwrap();
+    state.on_frame(tool_call(
+        "t1",
+        1,
+        "m-1",
+        "tm1",
+        "terminal",
+        json!({ "command": "dir" }),
+    ));
+    for (seq, line) in [(2, "baris satu"), (3, "baris dua")] {
+        state.on_frame(Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::TerminalOutput {
+                call_id: "tm1".into(),
+                line: line.into(),
+            },
+        }));
+    }
+    let step = &message(&state, "t1", "m-1").steps[0];
+    assert_eq!(step.live_output, vec!["baris satu", "baris dua"]);
+    assert!(step.result.is_none());
+}
+
+#[test]
+fn plan_and_queue_events_replace_the_list_and_stay_out_of_the_steps() {
+    use crate::adapter::ws::rpc::ChecklistItem;
+    let mut state = connected();
+    state.send("t1", "m-1", "rencanakan").unwrap();
+    let item = |text: &str, status: &str| ChecklistItem {
+        text: text.into(),
+        status: status.into(),
+    };
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 1,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::Plan {
+            items: vec![item("Baca", "in_progress")],
+        },
+    }));
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 2,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::Plan {
+            items: vec![item("Baca", "done"), item("Tulis", "pending")],
+        },
+    }));
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 3,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::ToolCall {
+            call_id: "q1".into(),
+            name: "update_queue".into(),
+            input: serde_json::json!({}),
+        },
+    }));
+    state.on_frame(Incoming::Event(Event {
+        thread_id: "t1".into(),
+        seq: 4,
+        client_msg_id: "m-1".into(),
+        kind: StreamEvent::Queue {
+            items: vec![item("Tulis", "pending")],
+        },
+    }));
+    let message_now = message(&state, "t1", "m-1");
+    assert_eq!(
+        message_now.plan,
+        vec![item("Baca", "done"), item("Tulis", "pending")]
+    );
+    assert_eq!(message_now.queue, vec![item("Tulis", "pending")]);
+    assert!(
+        message_now.steps.is_empty(),
+        "checklist tools must not appear as tool steps"
+    );
+}
+
+#[test]
+fn thread_title_is_the_first_user_message_cut_to_one_line() {
+    let mut state = connected();
+    state.create_thread("t1");
+    assert_eq!(
+        title(&state.thread("t1").expect("thread").messages),
+        "Thread baru"
+    );
+
+    let long =
+        "perbaiki bug login di halaman pembayaran yang gagal setiap kali pengguna menekan tombol
+baris kedua";
+    state.send("t1", "m-1", long).expect("kirim");
+    let shown = title(&state.thread("t1").expect("thread").messages);
+    assert!(shown.ends_with('…'), "{shown}");
+    assert!(!shown.contains('\n'), "{shown}");
+    assert_eq!(shown.chars().count(), 49, "48 characters and an ellipsis");
+}
+
+/// Mengambil id permintaan terakhir yang dikirim.
+fn last_id(out: &[Outbound]) -> u64 {
+    id_of(&lines(out)[0])
+}
+
+#[test]
+fn structured_snapshot_restores_tool_steps_after_reload() {
+    let mut state = connected();
+    state.create_thread("t1");
+    state.restore_snapshot(
+        "t1",
+        &json!({
+            "messages": [
+                {"role": "user", "text": "baca file", "created_at": 1},
+                {"role": "assistant", "text": "selesai", "created_at": 2}
+            ],
+            "events": [
+                {"jsonrpc": "2.0", "method": "chat.tool_call", "params": {
+                    "thread_id": "t1", "seq": 1, "client_msg_id": "m-1",
+                    "call_id": "tool-1", "name": "read_file", "input": {"path": "a.txt"}
+                }},
+                {"jsonrpc": "2.0", "method": "chat.tool_result", "params": {
+                    "thread_id": "t1", "seq": 2, "client_msg_id": "m-1",
+                    "call_id": "tool-1", "ok": true, "output": "isi"
+                }},
+                {"jsonrpc": "2.0", "method": "chat.done", "params": {
+                    "thread_id": "t1", "seq": 3, "client_msg_id": "m-1", "text": "selesai"
+                }}
+            ]
+        }),
+    );
+    let message = &state.thread("t1").expect("thread").messages[0];
+    assert_eq!(message.client_msg_id, "m-1");
+    assert_eq!(message.steps.len(), 1);
+    assert_eq!(
+        message.steps[0].result.as_ref().expect("result").output,
+        "isi"
+    );
+    assert_eq!(message.reply, "selesai");
+}
+
+#[test]
+fn history_loads_after_connect_and_lists_the_stored_threads() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    let out = state.request_history();
+    assert_eq!(method_of(&lines(&out)[0]), "chat.threads.list");
+    let id = last_id(&out);
+    state.on_frame(ok(
+        id,
+        json!({"threads": [
+            {"id": "t1", "title": "Halo", "updated_at": 5, "message_count": 2}
+        ]}),
+    ));
+    assert_eq!(state.history().len(), 1);
+    assert_eq!(state.history()[0].title, "Halo");
+    assert_eq!(state.history()[0].message_count, 2);
+}
+
+#[test]
+fn opening_a_stored_thread_restores_its_messages_without_resuming_it() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    let out = state.open_thread("lama");
+    assert_eq!(method_of(&lines(&out)[0]), "chat.thread.get");
+    let id = id_of(&lines(&out)[0]);
+    state.on_frame(ok(
+        id,
+        json!({
+            "id": "lama",
+            "messages": [
+                {"role": "user", "text": "pertanyaan satu", "created_at": 1},
+                {"role": "assistant", "text": "jawaban satu", "created_at": 2},
+                {"role": "user", "text": "pertanyaan dua", "created_at": 3}
+            ]
+        }),
+    ));
+    let thread = state.thread("lama").expect("restored");
+    assert_eq!(thread.messages.len(), 2);
+    assert_eq!(thread.messages[0].user_text, "pertanyaan satu");
+    assert_eq!(thread.messages[0].reply, "jawaban satu");
+    assert_eq!(thread.messages[0].status, Status::Done);
+    assert_eq!(
+        thread.messages[1].reply, "",
+        "a question without an answer stays empty"
+    );
+    assert_eq!(
+        thread.messages[1].status,
+        Status::Failed(NO_STORED_REPLY.to_owned()),
+        "a question without a stored answer is marked failed"
+    );
+
+    // Koneksi berikutnya tidak boleh mengirim session.resume untuk thread dari riwayat.
+    let reconnect = state.on_connected();
+    assert!(
+        lines(&reconnect)
+            .iter()
+            .all(|l| method_of(l) != "session.resume"),
+        "stored threads have no server buffer"
+    );
+}
+
+#[test]
+fn opening_a_thread_already_in_memory_asks_the_server_nothing() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    state.create_thread("ada");
+    assert!(state.open_thread("ada").is_empty());
+}
+
+#[test]
+fn search_sends_the_query_and_empty_query_only_clears_results() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    let out = state.search("  jakarta  ");
+    let sent = lines(&out);
+    assert_eq!(method_of(&sent[0]), "chat.search");
+    assert_eq!(sent[0]["params"]["query"], "jakarta", "query is trimmed");
+    let id = id_of(&sent[0]);
+    state.on_frame(ok(
+        id,
+        json!({"threads": [{"id": "t9", "title": "Jakarta", "updated_at": 1, "message_count": 1}]}),
+    ));
+    assert_eq!(state.search_hits().len(), 1);
+
+    assert!(state.search("   ").is_empty(), "blank query sends nothing");
+    assert!(
+        state.search_hits().is_empty(),
+        "blank query clears the hits"
+    );
+}
+
+#[test]
+fn delete_removes_the_thread_from_history_and_memory_when_the_server_confirms() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    let out = state.open_thread("hapus");
+    state.on_frame(ok(
+        id_of(&lines(&out)[0]),
+        json!({"id": "hapus", "messages": [
+            {"role": "user", "text": "x", "created_at": 1}
+        ]}),
+    ));
+    let out = state.delete_thread("hapus");
+    assert_eq!(method_of(&lines(&out)[0]), "chat.thread.delete");
+    state.on_frame(ok(id_of(&lines(&out)[0]), json!({"deleted": true})));
+    assert!(state.thread("hapus").is_none());
+}
+
+#[test]
+fn a_failed_delete_keeps_the_thread() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    let out = state.open_thread("tetap");
+    state.on_frame(ok(
+        id_of(&lines(&out)[0]),
+        json!({"id": "tetap", "messages": [
+            {"role": "user", "text": "x", "created_at": 1}
+        ]}),
+    ));
+    let out = state.delete_thread("tetap");
+    state.on_frame(ok(id_of(&lines(&out)[0]), json!({"deleted": false})));
+    assert!(state.thread("tetap").is_some());
+}
+
+#[test]
+fn a_thread_still_streaming_cannot_be_deleted() {
+    let mut state = ChatState::new();
+    state.on_connected();
+    state.create_thread("aktif");
+    state.send("aktif", "m1", "masih jalan").expect("send");
+    assert!(
+        state.delete_thread("aktif").is_empty(),
+        "busy thread is never deleted from the client"
+    );
+}
+
+#[test]
+fn history_requests_wait_for_a_connection() {
+    let mut state = ChatState::new();
+    assert!(state.request_history().is_empty());
+    assert!(state.search("apa").is_empty());
+    assert!(state.open_thread("x").is_empty());
+    assert!(state.delete_thread("x").is_empty());
+}

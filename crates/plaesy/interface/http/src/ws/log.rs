@@ -193,7 +193,12 @@ impl ThreadLog {
 pub struct Logs {
     threads: Mutex<HashMap<String, ThreadLog>>,
     limits: Limits,
+    /// Permintaan persetujuan yang menunggu keputusan: `approval_id` → (thread, pengirim).
+    approvals: Mutex<HashMap<String, (String, std::sync::mpsc::Sender<bool>)>>,
 }
+
+/// Nomor urut permintaan persetujuan. Cukup unik per proses.
+static APPROVAL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Logs {
     #[must_use]
@@ -201,7 +206,48 @@ impl Logs {
         Self {
             threads: Mutex::new(HashMap::new()),
             limits,
+            approvals: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Membuka permintaan persetujuan untuk `thread_id`. Mengembalikan id dan penerima keputusan.
+    pub fn open_approval(&self, thread_id: &str) -> (String, std::sync::mpsc::Receiver<bool>) {
+        let approval_id = format!(
+            "ap-{}",
+            APPROVAL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        let (decision, receiver) = std::sync::mpsc::channel();
+        self.approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(approval_id.clone(), (thread_id.to_owned(), decision));
+        (approval_id, receiver)
+    }
+
+    /// Menutup permintaan yang sudah selesai atau habis waktunya.
+    pub fn close_approval(&self, approval_id: &str) {
+        self.approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(approval_id);
+    }
+
+    /// Mengirim keputusan. Hanya berlaku untuk thread yang sama dengan permintaannya. `false` bila
+    /// permintaan tidak ada, sudah diputuskan, atau sudah habis waktunya.
+    pub fn decide_approval(&self, thread_id: &str, approval_id: &str, approved: bool) -> bool {
+        let mut approvals = self
+            .approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let matches = approvals
+            .get(approval_id)
+            .is_some_and(|(owner, _)| owner == thread_id);
+        if !matches {
+            return false;
+        }
+        approvals
+            .remove(approval_id)
+            .is_some_and(|(_, decision)| decision.send(approved).is_ok())
     }
 
     #[must_use]

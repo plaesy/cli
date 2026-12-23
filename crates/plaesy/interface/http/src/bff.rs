@@ -983,6 +983,8 @@ const PROXY_ALLOWLIST: &[(&str, &[&str])] = &[
     ("PUT", &["v1", "tenancy", "workspaces", "*", "members", "*"]),
     // Tab Task di layar chat web. Router API yang dipakai proxy ini harus memuat `/v1/tasks`.
     ("GET", &["v1", "tasks"]),
+    // Structured chat transcript reload after WebSocket resync.
+    ("GET", &["v1", "chat", "history", "*"]),
 ];
 
 /// Path API tujuan bila `method` dan `rest` (sisa path setelah `/bff/api/`) diizinkan. Segmen

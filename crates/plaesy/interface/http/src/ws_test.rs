@@ -796,3 +796,475 @@ fn reconnect_delay_grows_exponentially_with_jitter_and_cap() {
         Duration::from_millis(50)
     );
 }
+
+/// Sumber balasan palsu untuk tes: selalu menjawab `text` atau gagal dengan `error`.
+struct FixedReply(Result<String, String>);
+
+impl ChatReply for FixedReply {
+    fn reply(&self, _prompt: &str) -> Result<String, String> {
+        self.0.clone()
+    }
+}
+
+#[tokio::test]
+async fn chat_streams_the_model_reply_instead_of_echoing_the_prompt() {
+    let reply = Arc::new(FixedReply(Ok("jawaban dari model".to_owned())));
+    let addr = spawn_server(app(Duration::from_millis(5)).with_reply(reply)).await;
+    let mut ws = connect_ok(addr).await;
+
+    send_json(&mut ws, chat_send(1, "thread-m", "mm", "pertanyaan user")).await;
+    let seen = collect_until(&mut ws, |m| {
+        response_for(m, 1).is_some() && of_method(m, "chat.done").len() == 1
+    })
+    .await;
+
+    let response = response_for(&seen, 1).unwrap();
+    assert_eq!(response["result"]["text"], "jawaban dari model");
+    let done = of_method(&seen, "chat.done");
+    assert_eq!(done[0]["params"]["text"], "jawaban dari model");
+    assert!(!seen
+        .iter()
+        .any(|m| m.to_string().contains("pertanyaan user")));
+}
+
+#[tokio::test]
+async fn chat_reply_failure_returns_a_fixed_error_without_provider_details() {
+    let reply = Arc::new(FixedReply(Err(
+        "kunci sk-secret ditolak di https://internal.example".to_owned(),
+    )));
+    let addr = spawn_server(app(Duration::from_millis(5)).with_reply(reply)).await;
+    let mut ws = connect_ok(addr).await;
+
+    send_json(&mut ws, chat_send(2, "thread-f", "mf", "halo")).await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 2).is_some()).await;
+
+    let response = response_for(&seen, 2).unwrap();
+    assert_eq!(response["error"]["code"], ERR_MODEL_REPLY);
+    let body = response.to_string();
+    assert!(!body.contains("sk-secret"), "key leaked: {body}");
+    assert!(
+        !body.contains("internal.example"),
+        "endpoint leaked: {body}"
+    );
+    assert!(of_method(&seen, "chat.done").is_empty());
+}
+
+/// Model yang meminta persetujuan sebelum "menulis", lalu menjawab sesuai keputusan pengguna.
+struct ApprovalReply;
+
+impl ChatReply for ApprovalReply {
+    fn reply(&self, _prompt: &str) -> Result<String, String> {
+        Ok("tanpa persetujuan".to_owned())
+    }
+
+    fn reply_with_events(
+        &self,
+        _prompt: &str,
+        _options: &ReplyOptions,
+        emit: &mut dyn FnMut(&str, Value),
+        approve: &mut dyn FnMut(Value) -> bool,
+    ) -> Result<String, String> {
+        let request =
+            json!({ "call_id": "c1", "name": "write_file", "input": { "path": "a.txt" } });
+        emit("chat.tool_call", request.clone());
+        let allowed = approve(request);
+        Ok(if allowed { "ditulis" } else { "ditolak" }.to_owned())
+    }
+}
+
+async fn approval_id_of(ws: &mut Client, thread: &str) -> String {
+    let seen = collect_until(ws, |m| !of_method(m, "chat.approval_request").is_empty()).await;
+    let request = of_method(&seen, "chat.approval_request");
+    assert_eq!(request[0]["params"]["thread_id"], thread);
+    request[0]["params"]["approval_id"]
+        .as_str()
+        .expect("approval_id")
+        .to_owned()
+}
+
+fn approve_line(id: u64, thread: &str, approval_id: &str, approved: bool) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "chat.approve",
+        "params": { "thread_id": thread, "approval_id": approval_id, "approved": approved }
+    })
+}
+
+#[tokio::test]
+async fn approval_waits_for_the_user_and_an_approved_tool_runs() {
+    let addr =
+        spawn_server(app(Duration::from_millis(5)).with_reply(Arc::new(ApprovalReply))).await;
+    let mut ws = connect_ok(addr).await;
+    send_json(&mut ws, chat_send(1, "thread-a", "ma", "tulis a")).await;
+    let approval_id = approval_id_of(&mut ws, "thread-a").await;
+
+    send_json(&mut ws, approve_line(2, "thread-a", &approval_id, true)).await;
+    let seen = collect_until(&mut ws, |m| {
+        response_for(m, 2).is_some() && of_method(m, "chat.done").len() == 1
+    })
+    .await;
+    assert_eq!(response_for(&seen, 2).unwrap()["result"]["decided"], true);
+    assert_eq!(
+        of_method(&seen, "chat.done")[0]["params"]["text"],
+        "ditulis"
+    );
+}
+
+#[tokio::test]
+async fn a_denied_tool_is_reported_to_the_model_as_denied() {
+    let addr =
+        spawn_server(app(Duration::from_millis(5)).with_reply(Arc::new(ApprovalReply))).await;
+    let mut ws = connect_ok(addr).await;
+    send_json(&mut ws, chat_send(1, "thread-d", "md", "tulis d")).await;
+    let approval_id = approval_id_of(&mut ws, "thread-d").await;
+
+    send_json(&mut ws, approve_line(2, "thread-d", &approval_id, false)).await;
+    let seen = collect_until(&mut ws, |m| {
+        response_for(m, 2).is_some() && of_method(m, "chat.done").len() == 1
+    })
+    .await;
+    assert_eq!(
+        of_method(&seen, "chat.done")[0]["params"]["text"],
+        "ditolak"
+    );
+}
+
+#[tokio::test]
+async fn an_approval_from_another_thread_is_not_accepted() {
+    let addr =
+        spawn_server(app(Duration::from_millis(5)).with_reply(Arc::new(ApprovalReply))).await;
+    let mut ws = connect_ok(addr).await;
+    send_json(&mut ws, chat_send(1, "thread-x", "mx", "tulis x")).await;
+    let approval_id = approval_id_of(&mut ws, "thread-x").await;
+
+    // Wrong thread: refused, and the request stays open for the right thread.
+    send_json(&mut ws, approve_line(2, "thread-lain", &approval_id, true)).await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 2).is_some()).await;
+    assert_eq!(response_for(&seen, 2).unwrap()["result"]["decided"], false);
+
+    send_json(&mut ws, approve_line(3, "thread-x", &approval_id, true)).await;
+    let seen = collect_until(&mut ws, |m| {
+        response_for(m, 3).is_some() && of_method(m, "chat.done").len() == 1
+    })
+    .await;
+    assert_eq!(response_for(&seen, 3).unwrap()["result"]["decided"], true);
+    assert_eq!(
+        of_method(&seen, "chat.done")[0]["params"]["text"],
+        "ditulis"
+    );
+}
+
+#[tokio::test]
+async fn approve_without_its_parameters_is_an_invalid_params_error() {
+    let addr = spawn_server(app(Duration::from_millis(5))).await;
+    let mut ws = connect_ok(addr).await;
+    send_json(&mut ws, json!({ "jsonrpc": "2.0", "id": 9, "method": "chat.approve", "params": { "thread_id": "t" } })).await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 9).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 9).unwrap()["error"]["code"],
+        ERR_INVALID_PARAMS
+    );
+}
+
+/// Model yang menjalankan terminal: mengirim beberapa baris keluaran sebelum jawaban akhir.
+struct TerminalReply;
+
+impl ChatReply for TerminalReply {
+    fn reply(&self, _prompt: &str) -> Result<String, String> {
+        Ok("tanpa terminal".to_owned())
+    }
+
+    fn reply_with_events(
+        &self,
+        _prompt: &str,
+        _options: &ReplyOptions,
+        emit: &mut dyn FnMut(&str, Value),
+        approve: &mut dyn FnMut(Value) -> bool,
+    ) -> Result<String, String> {
+        let request =
+            json!({ "call_id": "tm1", "name": "terminal", "input": { "command": "dir" } });
+        emit("chat.tool_call", request.clone());
+        if !approve(request) {
+            return Ok("ditolak".to_owned());
+        }
+        emit(
+            "chat.terminal_output",
+            json!({ "call_id": "tm1", "line": "baris satu" }),
+        );
+        emit(
+            "chat.terminal_output",
+            json!({ "call_id": "tm1", "line": "baris dua" }),
+        );
+        Ok("selesai".to_owned())
+    }
+}
+
+#[tokio::test]
+async fn terminal_output_streams_to_the_client_before_the_answer() {
+    let addr =
+        spawn_server(app(Duration::from_millis(5)).with_reply(Arc::new(TerminalReply))).await;
+    let mut ws = connect_ok(addr).await;
+    send_json(&mut ws, chat_send(1, "thread-t", "mt", "jalankan")).await;
+    let approval_id = approval_id_of(&mut ws, "thread-t").await;
+    send_json(&mut ws, approve_line(2, "thread-t", &approval_id, true)).await;
+
+    let seen = collect_until(&mut ws, |m| of_method(m, "chat.done").len() == 1).await;
+    let terminal = of_method(&seen, "chat.terminal_output");
+    let lines: Vec<&str> = terminal
+        .iter()
+        .filter_map(|m| m["params"]["line"].as_str())
+        .collect();
+    assert_eq!(lines, vec!["baris satu", "baris dua"]);
+    assert_eq!(
+        of_method(&seen, "chat.done")[0]["params"]["text"],
+        "selesai"
+    );
+}
+
+#[test]
+fn reply_options_are_optional_and_checked() {
+    let none = parse_reply_options(&json!({ "thread_id": "t" })).expect("no options");
+    assert_eq!(none, ReplyOptions::default());
+
+    let both =
+        parse_reply_options(&json!({ "model": "  claude-x  ", "thinking": true })).expect("valid");
+    assert_eq!(both.model.as_deref(), Some("claude-x"), "model is trimmed");
+    assert_eq!(
+        both.thinking,
+        Some(Thinking::Medium),
+        "boolean true means medium"
+    );
+
+    let null_model =
+        parse_reply_options(&json!({ "model": null, "thinking": false })).expect("null is absent");
+    assert_eq!(
+        null_model,
+        ReplyOptions {
+            model: None,
+            thinking: Some(Thinking::Off)
+        }
+    );
+    let levels = parse_reply_options(&json!({ "thinking": "High" })).expect("level");
+    assert_eq!(
+        levels.thinking,
+        Some(Thinking::High),
+        "level names are case-insensitive"
+    );
+    assert_eq!(Thinking::parse("med"), Some(Thinking::Medium));
+    assert!(
+        parse_reply_options(&json!({ "thinking": "extreme" })).is_err(),
+        "unknown level"
+    );
+
+    assert!(
+        parse_reply_options(&json!({ "model": "   " })).is_err(),
+        "blank model"
+    );
+    assert!(
+        parse_reply_options(&json!({ "model": "a
+b" }))
+        .is_err(),
+        "control character"
+    );
+    assert!(
+        parse_reply_options(&json!({ "model": "x".repeat(129) })).is_err(),
+        "too long"
+    );
+    assert!(
+        parse_reply_options(&json!({ "model": 3 })).is_err(),
+        "not a string"
+    );
+    assert!(
+        parse_reply_options(&json!({ "thinking": "yes" })).is_err(),
+        "not a boolean"
+    );
+}
+
+/// Penyimpanan thread palsu di memori untuk tes protokol.
+#[derive(Default)]
+struct MemoryBook {
+    rows: std::sync::Mutex<Vec<(String, String, String)>>,
+}
+
+impl ThreadBook for MemoryBook {
+    fn record(&self, thread_id: &str, role: &str, text: &str) -> Result<(), String> {
+        self.rows
+            .lock()
+            .unwrap()
+            .push((thread_id.to_owned(), role.to_owned(), text.to_owned()));
+        Ok(())
+    }
+
+    fn list(&self, _limit: usize) -> Result<Value, String> {
+        let rows = self.rows.lock().unwrap();
+        let mut ids: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        Ok(json!({ "threads": ids }))
+    }
+
+    fn get(&self, thread_id: &str) -> Result<Value, String> {
+        let rows = self.rows.lock().unwrap();
+        let messages: Vec<Value> = rows
+            .iter()
+            .filter(|r| r.0 == thread_id)
+            .map(|r| json!({ "role": r.1, "text": r.2 }))
+            .collect();
+        Ok(json!({ "id": thread_id, "messages": messages }))
+    }
+
+    fn search(&self, query: &str, _limit: usize) -> Result<Value, String> {
+        let rows = self.rows.lock().unwrap();
+        let mut ids: Vec<String> = rows
+            .iter()
+            .filter(|r| r.2.to_lowercase().contains(&query.to_lowercase()))
+            .map(|r| r.0.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        Ok(json!({ "threads": ids }))
+    }
+
+    fn delete(&self, thread_id: &str) -> Result<Value, String> {
+        let mut rows = self.rows.lock().unwrap();
+        let before = rows.len();
+        rows.retain(|r| r.0 != thread_id);
+        Ok(json!({ "deleted": rows.len() != before }))
+    }
+}
+
+#[tokio::test]
+async fn chat_records_the_prompt_and_the_model_answer_in_the_thread_store() {
+    let book = Arc::new(MemoryBook::default());
+    let reply = Arc::new(FixedReply(Ok("jawaban tersimpan".to_owned())));
+    let addr = spawn_server(
+        app(Duration::from_millis(5))
+            .with_reply(reply)
+            .with_threads(book.clone()),
+    )
+    .await;
+    let mut ws = connect_ok(addr).await;
+
+    send_json(&mut ws, chat_send(1, "thread-r", "m1", "pertanyaan simpan")).await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 1).is_some()).await;
+    assert!(response_for(&seen, 1).is_some());
+
+    let rows = book.rows.lock().unwrap().clone();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "thread-r".to_owned(),
+                "user".to_owned(),
+                "pertanyaan simpan".to_owned()
+            ),
+            (
+                "thread-r".to_owned(),
+                "assistant".to_owned(),
+                "jawaban tersimpan".to_owned()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn thread_rpc_lists_searches_reads_and_deletes_from_the_store() {
+    let book = Arc::new(MemoryBook::default());
+    book.record("t1", "user", "cari Jakarta").unwrap();
+    book.record("t2", "user", "lain").unwrap();
+    let addr = spawn_server(app(Duration::from_millis(5)).with_threads(book.clone())).await;
+    let mut ws = connect_ok(addr).await;
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":2,"method":"chat.threads.list","params":{}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 2).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 2).unwrap()["result"]["threads"],
+        json!(["t1", "t2"])
+    );
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":3,"method":"chat.search","params":{"query":"jakarta"}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 3).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 3).unwrap()["result"]["threads"],
+        json!(["t1"])
+    );
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":4,"method":"chat.thread.get","params":{"thread_id":"t1"}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 4).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 4).unwrap()["result"]["messages"][0]["text"],
+        "cari Jakarta"
+    );
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":5,"method":"chat.thread.delete","params":{"thread_id":"t1"}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 5).is_some()).await;
+    assert_eq!(response_for(&seen, 5).unwrap()["result"]["deleted"], true);
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":6,"method":"chat.threads.list","params":{}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 6).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 6).unwrap()["result"]["threads"],
+        json!(["t2"])
+    );
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":7,"method":"chat.search","params":{}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 7).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 7).unwrap()["error"]["code"],
+        ERR_INVALID_PARAMS,
+        "missing query is rejected"
+    );
+}
+
+#[tokio::test]
+async fn thread_rpc_without_a_store_lists_nothing_and_refuses_reads() {
+    let addr = spawn_server(app(Duration::from_millis(5))).await;
+    let mut ws = connect_ok(addr).await;
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":2,"method":"chat.threads.list","params":{}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 2).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 2).unwrap()["result"]["threads"],
+        json!([])
+    );
+
+    send_json(
+        &mut ws,
+        json!({"jsonrpc":"2.0","id":3,"method":"chat.thread.get","params":{"thread_id":"t1"}}),
+    )
+    .await;
+    let seen = collect_until(&mut ws, |m| response_for(m, 3).is_some()).await;
+    assert_eq!(
+        response_for(&seen, 3).unwrap()["error"]["code"],
+        ERR_INVALID_REQUEST
+    );
+}

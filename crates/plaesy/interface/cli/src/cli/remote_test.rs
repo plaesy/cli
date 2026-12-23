@@ -19,6 +19,7 @@ fn request(method: &str, path: &str, authorization: Option<&str>) -> Request {
 
 fn task(status: Status, name: &str) -> TaskRef {
     TaskRef {
+        topic: String::new(),
         spec: "plaesy-agent-platform".to_owned(),
         status,
         name: name.to_owned(),

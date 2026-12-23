@@ -61,6 +61,7 @@ fn valid_token() -> String {
 fn sample_task() -> TaskSummary {
     TaskSummary {
         spec: "plaesy-agent-platform".to_owned(),
+        topic: "plaesy-agent-platform".to_owned(),
         status: "doing".to_owned(),
         name: "high_feature-rest".to_owned(),
         title: "REST /v1".to_owned(),

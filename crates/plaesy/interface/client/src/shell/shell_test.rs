@@ -86,6 +86,41 @@ fn shell_decodes_slash_in_document_kind() {
 }
 
 #[test]
+fn shell_routes_tasks_page_and_guards_it() {
+    assert_eq!(route("/tasks"), Page::TaskList);
+    assert_eq!(path_for(&Page::TaskList), "/tasks");
+    assert_eq!(breadcrumb(&Page::TaskList), vec!["Task".to_owned()]);
+    assert!(!Guard::new(&["flow:read"]).allows(&Page::TaskList));
+    assert!(Guard::new(&["tasks:read"]).allows(&Page::TaskList));
+    assert_eq!(
+        nav(&Guard::new(&["flow:read", "tasks:read"])),
+        vec![Page::FlowList, Page::Project, Page::TaskList]
+    );
+}
+
+#[test]
+fn shell_routes_chat_page_and_guards_it() {
+    assert_eq!(route("/chat"), Page::Chat);
+    assert_eq!(path_for(&Page::Chat), "/chat");
+    assert_eq!(breadcrumb(&Page::Chat), vec!["Chat".to_owned()]);
+    assert!(!Guard::new(&["flow:read"]).allows(&Page::Chat));
+    assert!(Guard::new(&["chat:read"]).allows(&Page::Chat));
+    assert_eq!(
+        nav(&Guard::new(&["flow:read", "chat:read", "tasks:read"])),
+        vec![Page::FlowList, Page::Chat, Page::Project, Page::TaskList]
+    );
+}
+
+#[test]
+fn shell_routes_settings_page_and_guards_it() {
+    assert_eq!(route("/settings"), Page::Settings);
+    assert_eq!(path_for(&Page::Settings), "/settings");
+    assert_eq!(breadcrumb(&Page::Settings), vec!["Settings".to_owned()]);
+    assert!(!Guard::new(&["chat:read"]).allows(&Page::Settings));
+    assert!(Guard::new(&["settings:read"]).allows(&Page::Settings));
+}
+
+#[test]
 fn shell_unknown_path_is_not_found() {
     assert_eq!(route("/tidak/ada/sama/sekali"), Page::NotFound);
     assert_eq!(route("/documents/x"), Page::NotFound);
@@ -133,4 +168,14 @@ fn gap_ux_ui_002_tab_data_tidak_tampil_tanpa_halaman() {
         "tab Data harus disembunyikan selama halamannya belum ada: {tab:?}"
     );
     assert_eq!(tab, vec![Page::FlowList]);
+}
+
+#[test]
+fn shell_routes_project_page_and_guards_it() {
+    assert_eq!(route("/projects"), Page::Project);
+    assert_eq!(path_for(&Page::Project), "/projects");
+    assert_eq!(route("/proyek"), Page::NotFound);
+    assert_eq!(breadcrumb(&Page::Project), vec!["Proyek".to_owned()]);
+    assert!(!Guard::new(&[]).allows(&Page::Project));
+    assert!(Guard::new(&["tasks:read"]).allows(&Page::Project));
 }

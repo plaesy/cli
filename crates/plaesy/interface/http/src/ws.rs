@@ -65,14 +65,119 @@ pub const ERR_THREAD_BUSY: i64 = -32000;
 /// Permintaan dibatalkan lewat `chat.cancel` (konvensi LSP).
 pub const ERR_CANCELLED: i64 = -32800;
 
+/// Galat ketika sumber balasan (model) gagal. Pesan detail tidak dikirim ke klien.
+pub const ERR_MODEL_REPLY: i64 = -32003;
+
+/// Sumber balasan chat. Mode lokal memasang implementasi yang memanggil model sesuai pengaturan.
+/// Tanpa sumber, chat menggemakan pesan (hanya dipakai tes).
+/// Pilihan per pesan dari composer: model dan mode berpikir. `None` memakai pengaturan tersimpan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReplyOptions {
+    pub model: Option<String>,
+    pub thinking: Option<Thinking>,
+}
+
+/// Tingkat penalaran per pesan. `Off` mematikan penalaran; tiap tingkat lain memberi budget yang lebih besar
+/// (pemetaan ke token ada di CLI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thinking {
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+impl Thinking {
+    /// Teks dari klien: `off`, `low`, `medium` (atau `med`), `high`. Tidak peka huruf besar.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(Self::Off),
+            "low" => Some(Self::Low),
+            "medium" | "med" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// Nilai `thinking: true/false` dari klien lama: `true` berarti sedang, `false` berarti mati.
+    #[must_use]
+    pub fn from_flag(enabled: bool) -> Self {
+        if enabled {
+            Self::Medium
+        } else {
+            Self::Off
+        }
+    }
+}
+
+pub trait ChatReply: Send + Sync {
+    /// Balasan untuk satu pesan pengguna. Dipanggil di thread blocking.
+    ///
+    /// # Errors
+    ///
+    /// Model tidak bisa dihubungi, pengaturan kurang, atau balasan kosong.
+    fn reply(&self, prompt: &str) -> Result<String, String>;
+
+    /// Balasan dengan langkah yang bisa diamati (tool, hasil tool). `emit` menerbitkan event
+    /// `chat.*` tambahan dengan nama dan payload. Default: tanpa langkah, sama dengan `reply`.
+    ///
+    /// # Errors
+    ///
+    /// Sama dengan [`ChatReply::reply`].
+    fn reply_with_events(
+        &self,
+        prompt: &str,
+        options: &ReplyOptions,
+        emit: &mut dyn FnMut(&str, serde_json::Value),
+        approve: &mut dyn FnMut(serde_json::Value) -> bool,
+    ) -> Result<String, String> {
+        // Sumber sederhana tanpa pilihan per pesan mengabaikan `options`.
+        let _ = (options, emit, approve);
+        self.reply(prompt)
+    }
+}
+
+/// Batas tunggu keputusan pengguna. Habis waktunya, tool ditolak.
+pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// Keadaan bersama endpoint WebSocket.
 #[derive(Clone)]
 pub struct WsApp {
-    verifier: Arc<Verifier>,
+    /// `None` only in the loopback-only local mode (`plaesy web start`), where access is limited by
+    /// the bind address and the Host/Origin checks, not by a token.
+    verifier: Option<Arc<Verifier>>,
     allowed_origins: Arc<[String]>,
     chunk_delay: Duration,
     heartbeat: Duration,
     logs: Arc<Logs>,
+    /// Sumber balasan model. `None` berarti pesan digemakan.
+    reply: Option<Arc<dyn ChatReply>>,
+    /// Riwayat thread. `None` berarti thread tidak disimpan di server.
+    threads: Option<Arc<dyn ThreadBook>>,
+}
+
+/// Penyimpanan riwayat thread (lihat `plaesy_interface_cli::chat_threads`). Opsional: tanpa ini thread
+/// hanya hidup di browser. Nilai balik memakai JSON supaya crate ini tidak bergantung pada tipe penyimpanan.
+pub trait ThreadBook: Send + Sync {
+    /// Mencatat satu pesan (`user` atau `assistant`). Pemanggil mengabaikan galat: chat tetap berjalan.
+    fn record(&self, thread_id: &str, role: &str, text: &str) -> Result<(), String>;
+    /// Daftar thread terbaru dulu, paling banyak `limit`.
+    fn list(&self, limit: usize) -> Result<Value, String>;
+    /// Satu thread beserta pesannya.
+    fn get(&self, thread_id: &str) -> Result<Value, String>;
+    /// Thread yang punya pesan berisi `query`.
+    fn search(&self, query: &str, limit: usize) -> Result<Value, String>;
+    /// Menghapus satu thread. Hasil berisi `deleted`.
+    fn delete(&self, thread_id: &str) -> Result<Value, String>;
+    /// Menyimpan frame event terurut untuk pemulihan transcript setelah restart.
+    fn record_event(&self, _thread_id: &str, _event: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// Mengambil frame event terurut untuk satu thread.
+    fn events(&self, _thread_id: &str) -> Result<Value, String> {
+        Ok(json!({ "events": [] }))
+    }
 }
 
 impl WsApp {
@@ -80,13 +185,41 @@ impl WsApp {
     /// Daftar kosong berarti semua origin ditolak.
     #[must_use]
     pub fn new(verifier: Arc<Verifier>, allowed_origins: Vec<String>) -> Self {
+        Self::with_access(Some(verifier), allowed_origins)
+    }
+
+    /// Keadaan untuk mode lokal tanpa token. Hanya boleh dipasang di bind loopback; pemanggil
+    /// bertanggung jawab atas itu.
+    #[must_use]
+    pub fn loopback(allowed_origins: Vec<String>) -> Self {
+        Self::with_access(None, allowed_origins)
+    }
+
+    fn with_access(verifier: Option<Arc<Verifier>>, allowed_origins: Vec<String>) -> Self {
         Self {
             verifier,
             allowed_origins: allowed_origins.into(),
             chunk_delay: DEFAULT_CHUNK_DELAY,
             heartbeat: HEARTBEAT_INTERVAL,
             logs: Arc::new(Logs::new(Limits::default())),
+            reply: None,
+            threads: None,
         }
+    }
+
+    /// Memasang sumber balasan model. Chat berikutnya memakai balasannya, bukan gema pesan.
+    #[must_use]
+    pub fn with_reply(mut self, reply: Arc<dyn ChatReply>) -> Self {
+        self.reply = Some(reply);
+        self
+    }
+
+    /// Memasang riwayat thread. Pesan chat dicatat, dan `chat.threads.list`, `chat.thread.get`,
+    /// `chat.thread.delete`, serta `chat.search` menjawab dari penyimpanan ini.
+    #[must_use]
+    pub fn with_threads(mut self, threads: Arc<dyn ThreadBook>) -> Self {
+        self.threads = Some(threads);
+        self
     }
 
     /// Mengganti jeda antar delta. Dipakai tes agar aliran cukup cepat.
@@ -110,9 +243,13 @@ impl WsApp {
         self
     }
 
-    /// Verifier token yang dipakai handshake (juga untuk rute REST `/v1`).
-    pub(crate) fn verifier(&self) -> &Verifier {
-        &self.verifier
+    /// Memeriksa token untuk rute REST dan WebSocket. Mode lokal tanpa verifier menerima semua
+    /// permintaan; bind loopback menjadi batasnya.
+    pub(crate) fn check_access(&self, headers: &HeaderMap) -> Result<(), Box<Response>> {
+        match &self.verifier {
+            Some(verifier) => check_bearer(verifier, headers),
+            None => Ok(()),
+        }
     }
 
     /// Log thread yang dibagi dengan koneksi WebSocket.
@@ -144,7 +281,7 @@ async fn ws_handler(
 
 /// Memeriksa token dan origin. Dipanggil sebelum upgrade, sehingga penolakan berupa respons HTTP biasa.
 fn authorize(app: &WsApp, headers: &HeaderMap) -> Result<(), Box<Response>> {
-    check_bearer(&app.verifier, headers)?;
+    app.check_access(headers)?;
 
     let origin = headers
         .get(header::ORIGIN)
@@ -321,12 +458,57 @@ impl Connection {
         match method {
             "chat.send" => self.start_send(id, &params).await,
             "chat.cancel" => self.cancel(id, &params).await,
+            "chat.approve" => self.approve(id, &params).await,
             "session.resume" => self.resume(id, &params).await,
+            "chat.threads.list" | "chat.thread.get" | "chat.thread.delete" | "chat.search" => {
+                self.thread_call(id, method, &params).await;
+            }
             _ => {
                 self.send(error_line(id, ERR_METHOD_NOT_FOUND, "method not found"))
                     .await;
             }
         }
+    }
+
+    /// Riwayat thread. Tanpa penyimpanan, daftar dan pencarian kosong, sedangkan ambil dan hapus menolak.
+    async fn thread_call(&mut self, id: Value, method: &str, params: &Value) {
+        let Some(book) = self.app.threads.clone() else {
+            let line = match method {
+                "chat.threads.list" | "chat.search" => result_line(id, json!({ "threads": [] })),
+                _ => error_line(
+                    id,
+                    ERR_INVALID_REQUEST,
+                    "riwayat thread tidak aktif di server ini",
+                ),
+            };
+            self.send(line).await;
+            return;
+        };
+        let limit = params
+            .get("limit")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(50);
+        let outcome = match method {
+            "chat.threads.list" => book.list(limit),
+            "chat.search" => match params.get("query").and_then(Value::as_str) {
+                Some(query) => book.search(query, limit),
+                None => Err("query harus berupa string".to_owned()),
+            },
+            "chat.thread.get" => match thread_id_param(params) {
+                Some(thread_id) => book.get(&thread_id),
+                None => Err("thread_id harus berupa string tidak kosong".to_owned()),
+            },
+            _ => match thread_id_param(params) {
+                Some(thread_id) => book.delete(&thread_id),
+                None => Err("thread_id harus berupa string tidak kosong".to_owned()),
+            },
+        };
+        let line = match outcome {
+            Ok(value) => result_line(id, value),
+            Err(message) => error_line(id, ERR_INVALID_PARAMS, &message),
+        };
+        self.send(line).await;
     }
 
     /// Memulai `chat.send`, atau menyambungkan permintaan duplikat ke hasil yang sudah ada.
@@ -346,6 +528,14 @@ impl Connection {
             ))
             .await;
             return;
+        };
+
+        let options = match parse_reply_options(params) {
+            Ok(options) => options,
+            Err(message) => {
+                self.send(error_line(id, ERR_INVALID_PARAMS, message)).await;
+                return;
+            }
         };
 
         self.ensure_subscribed(&thread_id);
@@ -385,11 +575,40 @@ impl Connection {
                     delay: self.app.chunk_delay,
                     cancel: cancel_rx,
                     done: watch_tx,
+                    reply: self.app.reply.clone(),
+                    options,
+                    threads: self.app.threads.clone(),
                 };
                 tokio::spawn(run_stream(Arc::clone(&self.app.logs), job));
                 spawn_reply(&self.out, id, watch_rx, thread_id, client_msg_id, false);
             }
         }
+    }
+
+    /// `chat.approve`: keputusan pengguna untuk satu permintaan persetujuan tool.
+    async fn approve(&mut self, id: Value, params: &Value) {
+        let (Some(thread_id), Some(approval_id), Some(approved)) = (
+            thread_id_param(params),
+            params
+                .get("approval_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            params.get("approved").and_then(Value::as_bool),
+        ) else {
+            self.send(error_line(
+                id,
+                ERR_INVALID_PARAMS,
+                "params must include thread_id, approval_id (string), and approved (boolean)",
+            ))
+            .await;
+            return;
+        };
+        let decided = self
+            .app
+            .logs
+            .decide_approval(&thread_id, &approval_id, approved);
+        self.send(result_line(id, json!({ "decided": decided })))
+            .await;
     }
 
     async fn cancel(&mut self, id: Value, params: &Value) {
@@ -576,6 +795,34 @@ fn spawn_reply(
 }
 
 /// Argumen tugas streaming.
+/// Membaca `model` (teks 1–128 karakter tanpa kontrol) dan `thinking` (boolean) dari `chat.send`.
+/// Keduanya opsional; nilai yang salah ditolak sebelum pesan dikirim ke model.
+fn parse_reply_options(params: &Value) -> Result<ReplyOptions, &'static str> {
+    const MODEL_ERR: &str = "model must be a 1-128 character string without control characters";
+    const THINKING_ERR: &str = "thinking must be a boolean or one of off, low, medium, high";
+    let model = match params.get("model") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty()
+                || trimmed.chars().count() > 128
+                || trimmed.chars().any(char::is_control)
+            {
+                return Err(MODEL_ERR);
+            }
+            Some(trimmed.to_owned())
+        }
+        Some(_) => return Err(MODEL_ERR),
+    };
+    let thinking = match params.get("thinking") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(flag)) => Some(Thinking::from_flag(*flag)),
+        Some(Value::String(text)) => Some(Thinking::parse(text).ok_or(THINKING_ERR)?),
+        Some(_) => return Err(THINKING_ERR),
+    };
+    Ok(ReplyOptions { model, thinking })
+}
+
 struct StreamJob {
     thread_id: String,
     client_msg_id: String,
@@ -583,6 +830,9 @@ struct StreamJob {
     delay: Duration,
     cancel: oneshot::Receiver<()>,
     done: watch::Sender<Option<Outcome>>,
+    reply: Option<Arc<dyn ChatReply>>,
+    options: ReplyOptions,
+    threads: Option<Arc<dyn ThreadBook>>,
 }
 
 /// Menerbitkan `chat.delta` per kata, lalu `chat.done` (atau `chat.cancelled`). Berjalan
@@ -595,8 +845,67 @@ async fn run_stream(logs: Arc<Logs>, job: StreamJob) {
         delay,
         mut cancel,
         done,
+        reply,
+        options,
+        threads,
     } = job;
     let limits = logs.limits();
+    // The prompt is recorded as soon as the turn starts. Storage errors never stop the chat.
+    if let Some(book) = &threads {
+        let _ = book.record(&thread_id, "user", &text);
+    }
+    // With a reply source the streamed words are the model's answer. A failure ends the turn with a
+    // fixed message, so provider details never reach the client.
+    let text = match reply {
+        None => text,
+        Some(source) => {
+            let prompt = text;
+            let events_logs = logs.clone();
+            let events_threads = threads.clone();
+            let options = options.clone();
+            let (events_thread, events_msg) = (thread_id.clone(), client_msg_id.clone());
+            let result = tokio::task::spawn_blocking(move || {
+                let publish = |kind: &str, data: serde_json::Value| {
+                    events_logs.with_thread(&events_thread, |log| {
+                        log.publish(limits, |seq| {
+                            let mut payload = data.clone();
+                            payload["thread_id"] = json!(events_thread);
+                            payload["seq"] = json!(seq);
+                            payload["client_msg_id"] = json!(events_msg);
+                            let frame = event(kind, payload);
+                            if let Some(book) = &events_threads {
+                                let _ = book.record_event(&events_thread, &frame.to_string());
+                            }
+                            frame
+                        })
+                    });
+                };
+                let mut emit = |kind: &str, data: serde_json::Value| publish(kind, data);
+                // Blocks this worker thread until the user decides or the wait times out.
+                let mut approve = |mut request: serde_json::Value| -> bool {
+                    let (approval_id, decision) = events_logs.open_approval(&events_thread);
+                    request["approval_id"] = json!(approval_id);
+                    publish("chat.approval_request", request);
+                    let answer = decision.recv_timeout(APPROVAL_TIMEOUT).unwrap_or(false);
+                    events_logs.close_approval(&approval_id);
+                    answer
+                };
+                source.reply_with_events(&prompt, &options, &mut emit, &mut approve)
+            })
+            .await;
+            match result {
+                Ok(Ok(answer)) if !answer.trim().is_empty() => answer,
+                _ => {
+                    logs.with_thread(&thread_id, |log| log.finish(&client_msg_id));
+                    done.send_replace(Some(Outcome::Failed(
+                        ERR_MODEL_REPLY,
+                        "balasan model gagal; periksa pengaturan chat",
+                    )));
+                    return;
+                }
+            }
+        }
+    };
     let words: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
 
     let mut cancelled = false;
@@ -644,6 +953,9 @@ async fn run_stream(logs: Arc<Logs>, job: StreamJob) {
             Outcome::Failed(ERR_CANCELLED, "request cancelled")
         } else {
             let full = words.join(" ");
+            if let Some(book) = &threads {
+                let _ = book.record(&thread_id, "assistant", &full);
+            }
             log.publish(limits, |seq| {
                 event(
                     "chat.done",

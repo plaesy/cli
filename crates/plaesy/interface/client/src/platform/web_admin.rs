@@ -10,6 +10,7 @@ use crate::adapter::http::web::{
 };
 use crate::adapter::http::Request;
 use crate::features::admin::{action_block_reason, FormStatus, FORM_STYLE, ORGS_NOT_LOADED};
+use crate::ui::palette::PALETTE;
 use dioxus::prelude::*;
 use serde_json::json;
 
@@ -161,7 +162,7 @@ fn AdminApp() -> Element {
     let block_reason = action_block_reason(signed_in);
 
     rsx! {
-        style { {STYLE} {FORM_STYLE} }
+        style { {PALETTE} {STYLE} {FORM_STYLE} }
         div { class: "admin-shell",
             header { class: "topbar",
                 span { class: "brand-mark", "P" }

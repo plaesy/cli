@@ -10,11 +10,21 @@
 //! `/v1/ws` dan tab Task memakai `/v1/tasks` di host yang sama. Bila belum ada sesi, layar
 //! menampilkan tombol Masuk.
 
-use crate::adapter::http::web::{bff_get, bff_session, FetchError};
+use crate::adapter::http::web::{bff_get, bff_session, read_json_response, FetchError};
 use crate::adapter::ws::rpc::{self, reconnect_delay};
-use crate::features::chat::state::{ChatState, Outbound, Reload, Status};
+use crate::features::chat::model_prefs::{self, ModelPrefs};
+use crate::features::chat::state::{
+    title as thread_title, ChatState, Outbound, Reload, ReplyChoice,
+};
+use crate::ui::ai_elements::{MessageTurn, PromptInput, Suggestions, SUGGESTIONS};
+use crate::ui::components::{MUTED_SM, MUTED_XS};
+use crate::ui::model_picker::ModelPicker;
 use dioxus::hooks::UnboundedReceiver;
 use dioxus::prelude::*;
+use dioxus_shadcn::{
+    badge::{Badge, BadgeVariant},
+    button::{Button, ButtonSize, ButtonVariant},
+};
 use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use gloo_net::websocket::{futures::WebSocket, Message};
@@ -81,50 +91,212 @@ async fn resolve_route() -> Route {
 const SIGNED_OUT_TASKS: &str =
     "Belum masuk. Masuk lewat tombol Masuk, lalu muat ulang halaman ini.";
 
-/// Satu baris tabel task dari `GET /v1/tasks`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskRow {
-    pub status: String,
-    pub name: String,
-    pub title: String,
-    pub phase: String,
-}
-
-/// Memuat daftar task: lewat `GET /bff/api/v1/tasks` bila ada sesi, atau `GET /v1/tasks` bila server
-/// tanpa sign-in.
-async fn fetch_tasks() -> Result<Vec<TaskRow>, String> {
-    let body: serde_json::Value = match resolve_route().await {
+/// Body `GET /v1/tasks` lewat jalur yang dipilih sesi: BFF bila ada sesi, langsung bila server
+/// tanpa sign-in. Dipakai juga oleh halaman Task di klien flow.
+///
+/// # Errors
+///
+/// Belum masuk, server tidak menjawab, atau body bukan JSON.
+pub async fn fetch_tasks_body() -> Result<serde_json::Value, String> {
+    match resolve_route().await {
         Route::Bff => bff_get("/v1/tasks")
             .await
-            .map_err(|error| error.to_string())?,
-        Route::SignedOut => return Err(SIGNED_OUT_TASKS.to_owned()),
+            .map_err(|error| error.to_string()),
+        Route::SignedOut => Err(SIGNED_OUT_TASKS.to_owned()),
         Route::Direct => {
             let response = gloo_net::http::Request::get("/v1/tasks")
                 .send()
                 .await
                 .map_err(|error| error.to_string())?;
-            if !response.ok() {
-                return Err(format!("server menjawab HTTP {}", response.status()));
-            }
-            response.json().await.map_err(|error| error.to_string())?
+            read_json_response(response).await
         }
-    };
-    let rows = body["tasks"]
-        .as_array()
-        .ok_or("respons tidak punya daftar tasks")?;
-    Ok(rows
-        .iter()
-        .map(|task| TaskRow {
-            status: text_field(task, "status"),
-            name: text_field(task, "name"),
-            title: text_field(task, "title"),
-            phase: text_field(task, "phase"),
-        })
-        .collect())
+    }
 }
 
-fn text_field(task: &serde_json::Value, key: &str) -> String {
-    task[key].as_str().unwrap_or_default().to_owned()
+async fn fetch_thread_history(thread_id: &str) -> Result<serde_json::Value, String> {
+    let path = format!("/v1/chat/history/{thread_id}");
+    match resolve_route().await {
+        Route::Direct => {
+            let response = gloo_net::http::Request::get(&path)
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            read_json_response(response).await
+        }
+        Route::Bff => bff_get(&format!("/v1/chat/history/{thread_id}"))
+            .await
+            .map_err(|error| error.to_string()),
+        Route::SignedOut => Err("Belum masuk. Muat ulang setelah sign-in.".to_owned()),
+    }
+}
+
+/// Menyimpan favorit dan model terakhir ke server, dan memperbarui tampilan segera.
+fn persist_prefs(mut prefs: Signal<ModelPrefs>, next: ModelPrefs) {
+    prefs.set(next.clone());
+    spawn(async move {
+        let _ = save_model_prefs(&next).await;
+    });
+}
+
+/// Memuat `GET /v1/settings` (server lokal). Respons tidak memuat kunci.
+///
+/// # Errors
+///
+/// Server tidak menjawab atau body bukan JSON.
+pub async fn fetch_settings() -> Result<serde_json::Value, String> {
+    let response = gloo_net::http::Request::get("/v1/settings")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    read_json_response(response).await
+}
+
+/// Mengirim `PUT /v1/settings`. Galat dari server berupa pesan aman (`error`).
+///
+/// # Errors
+///
+/// Server menolak nilai atau tidak bisa dihubungi.
+/// Mengembalikan file yang diubah sebuah balasan ke isi sebelumnya lewat server lokal.
+pub async fn restore_checkpoint(id: &str) -> Result<serde_json::Value, String> {
+    let response = gloo_net::http::Request::post(&format!("/v1/checkpoints/{id}/restore"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    read_json_response(response).await
+}
+
+pub async fn save_settings(body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let response = gloo_net::http::Request::put("/v1/settings")
+        .json(&body)
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    read_json_response(response).await
+}
+
+/// Memuat favorit dan model terakhir dipakai dari server (`GET /v1/chat/models`).
+///
+/// # Errors
+///
+/// Server tidak menjawab atau body bukan JSON yang sesuai.
+pub async fn fetch_model_prefs() -> Result<ModelPrefs, String> {
+    let response = gloo_net::http::Request::get("/v1/chat/models")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    Ok(model_prefs::prefs_from_json(&body))
+}
+
+/// Personality untuk balasan (`GET /v1/chat/personality`).
+///
+/// # Errors
+///
+/// Server tidak menjawab atau body tidak sesuai.
+pub async fn fetch_personality() -> Result<String, String> {
+    let response = gloo_net::http::Request::get("/v1/chat/personality")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_personality(&body)
+        .ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Menyimpan personality (`PUT /v1/chat/personality`). Mengembalikan teks yang tersimpan.
+///
+/// # Errors
+///
+/// Teks terlalu panjang atau server tidak bisa dihubungi.
+pub async fn save_personality(text: &str) -> Result<String, String> {
+    let response = gloo_net::http::Request::put("/v1/chat/personality")
+        .json(&crate::features::settings::personality_body(text))
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_personality(&body)
+        .ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Path file konteks proyek (`GET /v1/chat/context`).
+///
+/// # Errors
+///
+/// Server tidak menjawab atau body tidak sesuai.
+pub async fn fetch_context() -> Result<String, String> {
+    let response = gloo_net::http::Request::get("/v1/chat/context")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_context(&body).ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Menyimpan path file konteks (`PUT /v1/chat/context`). Mengembalikan path yang tersimpan.
+///
+/// # Errors
+///
+/// Path ditolak server atau server tidak bisa dihubungi.
+pub async fn save_context(path: &str) -> Result<String, String> {
+    let response = gloo_net::http::Request::put("/v1/chat/context")
+        .json(&crate::features::settings::context_body(path))
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_context(&body).ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Masa simpan riwayat chat dalam hari (`GET /v1/chat/retention`).
+///
+/// # Errors
+///
+/// Server tidak menjawab atau body tidak sesuai.
+pub async fn fetch_retention() -> Result<u32, String> {
+    let response = gloo_net::http::Request::get("/v1/chat/retention")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_retention(&body)
+        .ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Menyimpan masa simpan riwayat chat (`PUT /v1/chat/retention`). Mengembalikan nilai yang tersimpan.
+///
+/// # Errors
+///
+/// Server menolak nilai (di luar batas) atau tidak bisa dihubungi.
+pub async fn save_retention(days: u32) -> Result<u32, String> {
+    let response = gloo_net::http::Request::put("/v1/chat/retention")
+        .json(&crate::features::settings::retention_body(days))
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    crate::features::settings::parse_retention(&body)
+        .ok_or_else(|| "respons tidak valid".to_owned())
+}
+
+/// Menyimpan favorit dan model terakhir dipakai (`PUT /v1/chat/models`).
+///
+/// # Errors
+///
+/// Server menolak daftar (nama tidak valid, terlalu panjang) atau tidak bisa dihubungi.
+pub async fn save_model_prefs(prefs: &ModelPrefs) -> Result<ModelPrefs, String> {
+    let response = gloo_net::http::Request::put("/v1/chat/models")
+        .json(&model_prefs::prefs_to_json(prefs))
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let body: serde_json::Value = read_json_response(response).await?;
+    Ok(model_prefs::prefs_from_json(&body))
 }
 
 /// Pesan yang ditampilkan saat `session.resync_required` berarti state thread harus dimuat lewat REST.
@@ -133,43 +305,6 @@ const SNAPSHOT_UNAVAILABLE: &str =
 
 /// Sambungan berhenti mencoba setelah sekian kali gagal sebelum frame pertama.
 const MAX_FAILED_ATTEMPTS: u32 = 3;
-
-const STYLE: &str = "
-:root { --fg: #0F172A; --muted: #475569; --bg: #FFFFFF; --surface: #F1F5FD; --border: #E4ECFC; --primary: #2563EB; --danger: #DC2626; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.5; color: var(--fg); background: var(--bg); }
-button, textarea { font: inherit; }
-button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; transition: background-color 200ms ease, border-color 200ms ease; }
-button:hover:not(:disabled) { background: var(--surface); }
-button:disabled { color: var(--muted); cursor: not-allowed; }
-button[aria-pressed='true'], .chat-thread[aria-current='true'] { border-color: var(--primary); color: var(--primary); font-weight: 600; }
-button:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; resize: vertical; }
-.chat-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); }
-.chat-status { font-size: 14px; color: var(--muted); }
-.chat-shell { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; height: calc(100vh - 57px); }
-.chat-side { border-right: 1px solid var(--border); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-.chat-side .chat-thread { text-align: left; width: 100%; }
-.chat-main { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
-.chat-messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-.chat-msg { max-width: 72ch; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
-.chat-msg .who { font-size: 13px; color: var(--muted); }
-.chat-msg .chat-status { font-size: 13px; }
-.chat-composer { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
-.chat-composer textarea { flex: 1 1 240px; }
-.chat-notice { color: #9a3412; font-size: 14px; margin: 0; }
-.chat-tasks { width: 100%; border-collapse: collapse; font-size: 15px; }
-.chat-tasks th, .chat-tasks td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.chat-tasks th { color: var(--muted); font-weight: 600; }
-.chat-danger { color: var(--danger); }
-.chat-tasks-wrap { overflow-x: auto; }
-@media (max-width: 767px) {
-  .chat-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 57px); }
-  .chat-side { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; overflow: visible; }
-  .chat-side .chat-thread { width: auto; }
-}
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
-";
 
 /// Keadaan sambungan yang ditampilkan di layar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,8 +330,23 @@ pub enum Command {
         thread_id: String,
         client_msg_id: String,
         text: String,
+        model: Option<String>,
+        thinking: Option<String>,
     },
     Cancel(String),
+    /// Membuka thread dari riwayat server.
+    Open(String),
+    /// Menghapus thread dari server.
+    Delete(String),
+    /// Mencari riwayat dengan kata kunci.
+    Search(String),
+    /// Meminta ulang daftar riwayat.
+    Refresh,
+    Approve {
+        thread_id: String,
+        approval_id: String,
+        approved: bool,
+    },
 }
 
 /// Menjalankan `ws_url` sampai coroutine dihentikan. Setiap koneksi baru: `session.resume` untuk
@@ -225,7 +375,8 @@ async fn run_link(
             }
         };
         let (mut write, mut read) = socket.split();
-        let initial = state.with_mut(|s| s.on_connected());
+        let mut initial = state.with_mut(|s| s.on_connected());
+        initial.extend(state.with_mut(|s| s.request_history()));
         let mut first_frame = false;
         let mut reason = String::from("koneksi terputus");
 
@@ -291,9 +442,20 @@ fn apply_command(
             thread_id,
             client_msg_id,
             text,
-        } => match state.with_mut(|s| s.send(&thread_id, &client_msg_id, &text)) {
-            Ok(outbound) => {
+            model,
+            thinking,
+        } => match state.with_mut(|s| {
+            s.send_with(
+                &thread_id,
+                &client_msg_id,
+                &text,
+                ReplyChoice { model, thinking },
+            )
+        }) {
+            Ok(mut outbound) => {
                 notice.set(None);
+                // Riwayat ikut diperbarui setelah setiap pesan, supaya thread baru langsung muncul.
+                outbound.extend(state.with_mut(|s| s.request_history()));
                 outbound
             }
             Err(error) => {
@@ -302,11 +464,19 @@ fn apply_command(
             }
         },
         Command::Cancel(thread_id) => state.with_mut(|s| s.cancel(&thread_id)),
+        Command::Open(thread_id) => state.with_mut(|s| s.open_thread(&thread_id)),
+        Command::Delete(thread_id) => state.with_mut(|s| s.delete_thread(&thread_id)),
+        Command::Search(query) => state.with_mut(|s| s.search(&query)),
+        Command::Refresh => state.with_mut(|s| s.request_history()),
+        Command::Approve {
+            thread_id,
+            approval_id,
+            approved,
+        } => state.with_mut(|s| s.approve(&thread_id, &approval_id, approved)),
     }
 }
 
-/// Mengirim semua `Outbound::Send`. Permintaan snapshot dijawab dengan kegagalan, karena belum ada
-/// endpoint REST untuk state thread.
+/// Mengirim semua `Outbound::Send` dan memuat snapshot transcript bila buffer WebSocket sudah hilang.
 async fn write_all<W>(
     write: &mut W,
     mut state: Signal<ChatState>,
@@ -320,9 +490,10 @@ where
             Outbound::Send(line) => {
                 write.send(Message::Text(line)).await.map_err(|_| ())?;
             }
-            Outbound::LoadSnapshot { thread_id } => {
-                state.with_mut(|s| s.snapshot_failed(&thread_id, SNAPSHOT_UNAVAILABLE));
-            }
+            Outbound::LoadSnapshot { thread_id } => match fetch_thread_history(&thread_id).await {
+                Ok(snapshot) => state.with_mut(|s| s.restore_snapshot(&thread_id, &snapshot)),
+                Err(error) => state.with_mut(|s| s.snapshot_failed(&thread_id, &error)),
+            },
         }
     }
     Ok(())
@@ -347,30 +518,19 @@ async fn backoff(attempt: u32) {
     TimeoutFuture::new(delay.as_millis().min(u32::MAX as u128) as u32).await;
 }
 
-fn status_label(status: &Status) -> String {
-    match status {
-        Status::Sending => "Menunggu balasan".to_owned(),
-        Status::Streaming => "Sedang membalas".to_owned(),
-        Status::Done => "Selesai".to_owned(),
-        Status::Cancelled => "Dibatalkan".to_owned(),
-        Status::Failed(reason) => format!("Gagal: {reason}"),
-    }
-}
-
 /// Titik masuk web untuk layar chat.
 pub fn run() {
     dioxus::launch(ChatApp);
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Chat,
-    Tasks,
-}
-
 #[component]
 pub fn ChatApp() -> Element {
     let mut state = use_signal(ChatState::new);
+    // Pengaturan model untuk pemilih di header. Dimuat ulang setelah disimpan.
+    let settings = use_resource(|| async move {
+        let body = fetch_settings().await?;
+        crate::features::settings::decode(&body)
+    });
     let link = use_signal(|| {
         if ws_url().is_some() {
             Link::Connecting
@@ -378,10 +538,37 @@ pub fn ChatApp() -> Element {
             Link::Unconfigured
         }
     });
-    let notice = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
     let mut selected = use_signal(|| None::<String>);
     let mut draft = use_signal(String::new);
-    let mut tab = use_signal(|| Tab::Chat);
+    let mut history_query = use_signal(String::new);
+    // Pilihan model di composer, awalnya dari pengaturan tersimpan. Berlaku untuk pesan berikutnya.
+    let mut composer_model = use_signal(String::new);
+    let mut composer_thinking = use_signal(|| "medium".to_owned());
+    let mut composer_seeded = use_signal(|| false);
+    // Favorit dan model terakhir dipakai, dimuat dari server. Perubahan langsung disimpan.
+    let prefs_loaded = use_resource(|| async move { fetch_model_prefs().await });
+    let mut prefs = use_signal(ModelPrefs::default);
+    let mut prefs_seeded = use_signal(|| false);
+    use_effect(move || {
+        if !composer_seeded() {
+            if let Some(Ok(view)) = &*settings.read() {
+                composer_model.set(view.model.clone());
+                composer_thinking.set(if view.thinking {
+                    "medium".to_owned()
+                } else {
+                    "off".to_owned()
+                });
+                composer_seeded.set(true);
+            }
+        }
+        if !prefs_seeded() {
+            if let Some(Ok(loaded)) = &*prefs_loaded.read() {
+                prefs.set(loaded.clone());
+                prefs_seeded.set(true);
+            }
+        }
+    });
 
     let commands = use_coroutine(move |rx: UnboundedReceiver<Command>| async move {
         let mut link = link;
@@ -400,15 +587,6 @@ pub fn ChatApp() -> Element {
         }
     });
 
-    let mut reload_tasks = use_signal(|| 0u32);
-    let tasks = use_resource(move || {
-        let generation = reload_tasks();
-        async move {
-            let _ = generation;
-            fetch_tasks().await
-        }
-    });
-
     let link_text = match link() {
         Link::Unconfigured => {
             "PLAESY_CHAT_WS_URL belum diatur saat build. Sambungan tidak dicoba.".to_owned()
@@ -421,132 +599,288 @@ pub fn ChatApp() -> Element {
     };
     let online = link() == Link::Online;
     let thread_ids: Vec<String> = state().threads().map(|t| t.id.clone()).collect();
+    let history_rows: Vec<(String, String)> = {
+        let searching = !history_query().trim().is_empty();
+        let items = if searching {
+            state().search_hits().to_vec()
+        } else {
+            state().history().to_vec()
+        };
+        items
+            .into_iter()
+            .map(|item| {
+                let label = if item.title.is_empty() {
+                    "Tanpa judul".to_owned()
+                } else {
+                    item.title
+                };
+                (item.id, label)
+            })
+            .collect()
+    };
+    // Daftar thread menampilkan judul dari pesan pertama; id asli tetap di atribut `title` sebagai tooltip.
+    let thread_rows: Vec<(String, String)> = state()
+        .threads()
+        .map(|t| (t.id.clone(), thread_title(&t.messages)))
+        .collect();
     let active = selected().filter(|id| thread_ids.contains(id));
     let active_thread = active.as_ref().and_then(|id| state().thread(id).cloned());
     let busy = active_thread.as_ref().is_some_and(|t| t.busy());
+    let message_total = active_thread.as_ref().map_or(0, |t| t.messages.len());
+    let tool_total = active_thread.as_ref().map_or(0, |t| {
+        t.messages.iter().map(|m| m.steps.len()).sum::<usize>()
+    });
+    let tool_running = active_thread.as_ref().map_or(0, |t| {
+        t.messages
+            .iter()
+            .flat_map(|m| m.steps.iter())
+            .filter(|s| s.result.is_none())
+            .count()
+    });
     let can_send = active_thread.is_some() && !draft().trim().is_empty() && !busy;
+    // Message Scroller: saat balasan mengalir atau pesan baru masuk, log ikut turun ke pesan terbaru.
+    // Efek ini membaca isi thread aktif, jadi ia dijalankan ulang tiap ada perubahan.
+    use_effect(move || {
+        let growth: usize = selected()
+            .and_then(|id| state().thread(&id).cloned())
+            .map_or(0, |t| {
+                t.messages
+                    .iter()
+                    .map(|m| m.reply.len() + m.reasoning.len() + m.steps.len())
+                    .sum()
+            });
+        let _ = growth;
+        let _ = dioxus::document::eval(
+            "const el = document.getElementById('chat-log'); if (el) el.scrollTop = el.scrollHeight;",
+        );
+    });
 
     rsx! {
-        style { {STYLE} }
-        header { class: "chat-header",
-            button { "aria-pressed": "{tab() == Tab::Chat}", onclick: move |_| tab.set(Tab::Chat), "Chat" }
-            button { "aria-pressed": "{tab() == Tab::Tasks}", onclick: move |_| tab.set(Tab::Tasks), "Task" }
-            if link() == Link::SignedOut {
-                a { class: "chat-signin", href: "/auth/login", "Masuk" }
-            }
-            span { class: "chat-status", role: "status", "aria-live": "polite", " {link_text}" }
-        }
-        if tab() == Tab::Tasks {
-            main { class: "chat-main",
-                h1 { "Task" }
-                button { onclick: move |_| reload_tasks += 1, "Muat ulang" }
-                match tasks.read_unchecked().clone() {
-                    None => rsx! { p { "Memuat daftar task..." } },
-                    Some(Err(message)) => rsx! { p { class: "chat-notice", "Daftar task gagal dimuat: {message}" } },
-                    Some(Ok(rows)) if rows.is_empty() => rsx! { p { "Belum ada task di server." } },
-                    Some(Ok(rows)) => rsx! {
-                        div { class: "chat-tasks-wrap",
-                        table { class: "chat-tasks",
-                            thead { tr { th { "Status" } th { "Nama" } th { "Judul" } th { "Fase" } } }
-                            tbody {
-                                for row in rows.iter() {
-                                    tr { key: "{row.name}",
-                                        td { "{row.status}" }
-                                        td { "{row.name}" }
-                                        td { "{row.title}" }
-                                        td { "{row.phase}" }
-                                    }
-                                }
-                            }
-                        }
-                        }
-                    },
-                }
-            }
-        } else {
-            div { class: "chat-shell",
-                aside { class: "chat-side",
-                    button {
+        div { class: "flex h-screen w-full min-h-0",
+            aside { class: "hidden w-56 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border bg-card p-4 sm:flex xl:w-72",
+                div { class: "flex items-center justify-between gap-2",
+                    h2 { class: "text-sm font-semibold", "Thread" }
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Sm,
                         onclick: move |_| {
-                            let next = state().threads().count() + 1;
-                            let id = format!("thread-{next}");
+                            let id = new_unique_id("thread");
                             state.with_mut(|s| s.create_thread(&id));
                             selected.set(Some(id));
                         },
                         "Thread baru"
                     }
-                    p { class: "chat-status", "Daftar thread hanya dari sesi ini. Server belum menyediakan daftar thread." }
-                    for id in thread_ids.clone() {
+                }
+                p { class: "{MUTED_XS} leading-5",
+                    "Riwayat disimpan di server dan tetap ada setelah halaman dimuat ulang."
+                }
+                input {
+                    r#type: "search",
+                    class: "h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                    placeholder: "Cari riwayat",
+                    "aria-label": "Cari riwayat thread",
+                    value: "{history_query()}",
+                    oninput: move |event| {
+                        let text = event.value();
+                        history_query.set(text.clone());
+                        commands.send(Command::Search(text));
+                    },
+                }
+                if !history_query().trim().is_empty() || !state().history().is_empty() {
+                    p { class: "{MUTED_XS}", "Riwayat" }
+                }
+                for (id, label) in history_rows.clone() {
+                    div { key: "h-{id}", class: "flex items-center gap-1",
                         button {
-                            key: "{id}",
-                            class: "chat-thread",
-                            "aria-current": "{active.as_deref() == Some(id.as_str())}",
+                            r#type: "button",
+                            title: "{id}",
+                            class: "flex min-w-0 flex-1 items-center gap-2 truncate rounded-md px-3 py-2 text-left text-sm {MUTED_SM} hover:bg-accent hover:text-accent-foreground",
                             onclick: {
-                                let click_id = id.clone();
-                                move |_| selected.set(Some(click_id.clone()))
+                                let open_id = id.clone();
+                                move |_| {
+                                    selected.set(Some(open_id.clone()));
+                                    commands.send(Command::Open(open_id.clone()));
+                                }
                             },
-                            "{id}"
+                            span { class: "truncate", "{label}" }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                            "aria-label": "Hapus thread dari riwayat",
+                            onclick: {
+                                let delete_id = id.clone();
+                                move |_| {
+                                    if selected() == Some(delete_id.clone()) {
+                                        selected.set(None);
+                                    }
+                                    commands.send(Command::Delete(delete_id.clone()));
+                                }
+                            },
+                            "×"
                         }
                     }
                 }
-                main { class: "chat-main",
-                    match active_thread.clone() {
-                        None => rsx! { p { "Pilih atau buat thread." } },
-                        Some(thread) => rsx! {
-                            if let Reload::Failed(message) = &thread.reload {
-                                p { class: "chat-notice", "Muat ulang thread gagal: {message}" }
-                            } else if thread.reload == Reload::Needed {
-                                p { class: "chat-notice", "Thread perlu dimuat ulang. {SNAPSHOT_UNAVAILABLE}" }
-                            }
-                            div { class: "chat-messages", role: "log", "aria-live": "polite",
-                                for message in thread.messages.iter() {
-                                    div { class: "chat-msg", key: "{message.client_msg_id}",
-                                        div { class: "who", "Anda" }
-                                        div { "{message.user_text}" }
-                                        if !message.reply.is_empty() {
-                                            div { class: "who", "Balasan" }
-                                            div { "{message.reply}" }
-                                        }
-                                        div { class: "chat-status", "{status_label(&message.status)}" }
-                                    }
-                                }
-                            }
-                            if let Some(text) = notice() {
-                                p { class: "chat-notice", role: "alert", "{text}" }
-                            }
-                            div { class: "chat-composer",
-                                textarea {
-                                    "aria-label": "Tulis pesan",
-                                    value: "{draft}",
-                                    placeholder: "Tulis pesan",
-                                    oninput: move |event| draft.set(event.value()),
-                                }
-                                div {
-                                    button {
-                                        disabled: !can_send,
-                                        onclick: move |_| {
-                                            let Some(thread_id) = selected() else { return };
-                                            let text = draft();
-                                            let client_msg_id = new_client_msg_id();
-                                            commands.send(Command::Send { thread_id, client_msg_id, text: text.clone() });
-                                            draft.set(String::new());
-                                        },
-                                        if online { "Kirim" } else { "Kirim (menunggu sambungan)" }
-                                    }
-                                    if busy {
-                                        button {
-                                            onclick: move |_| {
-                                                if let Some(thread_id) = selected() {
-                                                    commands.send(Command::Cancel(thread_id));
-                                                }
-                                            },
-                                            "Batalkan"
-                                        }
-                                    }
-                                }
-                            }
+                for (id, label) in thread_rows.clone() {
+                    button {
+                        key: "{id}",
+                        title: "{id}",
+                        class: if active.as_deref() == Some(id.as_str()) {
+                            "flex w-full items-center gap-2 truncate rounded-md bg-accent px-3 py-2 text-left text-sm text-accent-foreground"
+                        } else {
+                            "flex w-full items-center gap-2 truncate rounded-md px-3 py-2 text-left {MUTED_SM} hover:bg-accent hover:text-accent-foreground"
                         },
+                        "aria-current": "{active.as_deref() == Some(id.as_str())}",
+                        onclick: {
+                            let click_id = id.clone();
+                            move |_| selected.set(Some(click_id.clone()))
+                        },
+                        span { class: "size-2 shrink-0 rounded-full bg-primary/60", "aria-hidden": "true" }
+                        span { class: "truncate", "{label}" }
                     }
+                }
+            }
+            section { class: "flex min-w-0 flex-1 flex-col",
+                header { class: "flex flex-col gap-2 border-b border-border px-6 py-3",
+                    div { class: "flex items-center justify-between gap-3",
+                        h1 { class: "text-base font-semibold tracking-tight", "Chat" }
+                        span {
+                            class: "inline-flex items-center gap-1.5 text-xs",
+                            class: if online { "text-muted-foreground" } else { "text-muted-foreground/80" },
+                            role: "status",
+                            "aria-live": "polite",
+                            span { class: if online { "size-1.5 rounded-full bg-primary" } else { "size-1.5 rounded-full bg-muted-foreground/50" }, "aria-hidden": "true" }
+                            "{link_text}"
+                        }
+                    }
+                    div { class: "flex flex-wrap items-center gap-2",
+                        if link() == Link::SignedOut {
+                            a { class: "text-sm font-medium text-primary underline-offset-4 hover:underline", href: "/auth/login", "Masuk" }
+                        }
+                    }
+                }
+                match active_thread.clone() {
+                    None => rsx! {
+                        div { class: "m-auto {MUTED_SM}", "Pilih atau buat thread." }
+                    },
+                    Some(thread) => rsx! {
+                        if let Reload::Failed(message) = &thread.reload {
+                            p { class: "px-6 pt-4 text-sm text-destructive", "Muat ulang thread gagal: {message}" }
+                        } else if thread.reload == Reload::Needed {
+                            p { class: "px-6 pt-4 text-sm text-destructive", "Thread perlu dimuat ulang. {SNAPSHOT_UNAVAILABLE}" }
+                        }
+                        div { id: "chat-log", class: "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 overflow-y-auto px-6 py-8", role: "log", "aria-live": "polite",
+                            for message in thread.messages.iter() {
+                                MessageTurn {
+                                    key: "{message.client_msg_id}",
+                                    message: message.clone(),
+                                    on_restore: move |id: String| {
+                                        spawn(async move {
+                                            let notice_text = match restore_checkpoint(&id).await {
+                                                Ok(_) => format!("Checkpoint {id} dikembalikan."),
+                                                Err(error) => format!("Checkpoint {id} gagal dikembalikan: {error}"),
+                                            };
+                                            notice.set(Some(notice_text));
+                                        });
+                                    },
+                                    on_decide: {
+                                        let thread_id = thread.id.clone();
+                                        move |(approval_id, approved): (String, bool)| {
+                                            commands.send(Command::Approve { thread_id: thread_id.clone(), approval_id, approved });
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                        if let Some(text) = notice() {
+                            p {
+                                class: if text.contains("gagal") { "px-6 pb-2 text-sm text-destructive" } else { "px-6 pb-2 text-sm text-muted-foreground" },
+                                role: "status",
+                                "{text}"
+                            }
+                        }
+                        if thread.messages.is_empty() {
+                            Suggestions {
+                                items: SUGGESTIONS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                                on_pick: move |text: String| draft.set(text),
+                            }
+                        }
+                        PromptInput {
+                            value: draft(),
+                            toolbar: rsx! {
+                                ModelPicker {
+                                    model: composer_model(),
+                                    thinking: composer_thinking(),
+                                    favorites: prefs().favorites,
+                                    recent: prefs().recent,
+                                    disabled: false,
+                                    on_pick: move |model: String| {
+                                        composer_model.set(model.clone());
+                                        let mut next = prefs();
+                                        model_prefs::remember_recent(&mut next.recent, &model);
+                                        persist_prefs(prefs, next);
+                                    },
+                                    on_favorite: move |model: String| {
+                                        let mut next = prefs();
+                                        model_prefs::toggle_favorite(&mut next.favorites, &model);
+                                        persist_prefs(prefs, next);
+                                    },
+                                    on_thinking: move |level: String| composer_thinking.set(level),
+                                }
+                            },
+                            can_send,
+                            busy,
+                            online,
+                            on_input: move |text: String| draft.set(text),
+                            on_submit: move |_| {
+                                let Some(thread_id) = selected() else { return };
+                                let text = draft();
+                                let client_msg_id = new_client_msg_id();
+                                let name = composer_model();
+                                let model = model_prefs::is_valid_name(&name).then(|| name.trim().to_owned());
+                                let thinking = if composer_seeded() { Some(composer_thinking()) } else { None };
+                                if let Some(name) = &model {
+                                    let mut next = prefs();
+                                    model_prefs::remember_recent(&mut next.recent, name);
+                                    persist_prefs(prefs, next);
+                                }
+                                commands.send(Command::Send { thread_id, client_msg_id, text: text.clone(), model, thinking });
+                                draft.set(String::new());
+                            },
+                            on_cancel: move |_| {
+                                if let Some(thread_id) = selected() {
+                                    commands.send(Command::Cancel(thread_id));
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+            aside { class: "hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 xl:flex", "aria-label": "Detail thread",
+                h2 { class: "text-sm font-semibold", "Detail" }
+                match active_thread.as_ref() {
+                    None => rsx! { p { class: MUTED_XS, "Pilih thread untuk melihat detailnya." } },
+                    Some(thread) => rsx! {
+                        div { class: "grid gap-4 text-sm",
+                            div { class: "flex items-center justify-between gap-2",
+                                span { class: MUTED_XS, "Status" }
+                                Badge { variant: if busy { BadgeVariant::Default } else { BadgeVariant::Secondary },
+                                    if busy { "Sedang berjalan" } else { "Siap" } }
+                            }
+                            dl { class: "grid grid-cols-2 gap-x-3 gap-y-2 rounded-md border border-border p-3",
+                                dt { class: MUTED_XS, "Pesan" }
+                                dd { class: "text-right font-medium", "{message_total}" }
+                                dt { class: MUTED_XS, "Tool" }
+                                dd { class: "text-right font-medium", "{tool_total}" }
+                                dt { class: MUTED_XS, "Tool berjalan" }
+                                dd { class: "text-right font-medium", "{tool_running}" }
+                            }
+                            div { class: "grid gap-1",
+                                span { class: MUTED_XS, "ID thread" }
+                                span { class: "break-all font-mono text-xs text-muted-foreground", "{thread.id}" }
+                            }
+                        }
+                    },
                 }
             }
         }
@@ -556,7 +890,13 @@ pub fn ChatApp() -> Element {
 /// `client_msg_id` unik per pesan. Waktu dan angka acak mencegah tabrakan dengan id dari sesi
 /// sebelumnya: server menyimpan 1.000 id terakhir per thread, dan id yang sama dianggap duplikat.
 fn new_client_msg_id() -> String {
+    new_unique_id("web")
+}
+
+/// Id unik yang dibuat di browser: prefix, waktu (ms), dan angka acak. Dipakai untuk id pesan dan id
+/// thread. Id dari hitungan lokal dihindari karena bisa bentrok dengan thread lama di server.
+fn new_unique_id(prefix: &str) -> String {
     let millis = js_sys::Date::now() as u64;
     let random = (js_sys::Math::random() * 1e9) as u64;
-    format!("web-{millis:x}-{random:x}")
+    format!("{prefix}-{millis:x}-{random:x}")
 }

@@ -6,7 +6,10 @@ pub mod chat;
 pub mod data;
 pub mod flow;
 pub mod messaging;
+pub mod settings;
+pub mod skills;
 pub mod store;
+pub mod tasks;
 
 /// Permintaan HTTP yang dibangun services. Tanpa tipe JSON agar crate ini tidak perlu dependensi.
 #[derive(Debug, Clone, PartialEq, Eq)]

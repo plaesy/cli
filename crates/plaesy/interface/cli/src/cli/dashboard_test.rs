@@ -4,6 +4,7 @@ use super::*;
 
 fn task(status: Status, name: &str) -> TaskRef {
     TaskRef {
+        topic: String::new(),
         spec: "spec".to_owned(),
         status,
         name: name.to_owned(),

@@ -69,6 +69,26 @@ pub async fn put_json(url: &str, body: &Value) -> Result<u16, FetchError> {
     Ok(resp.status())
 }
 
+/// Membaca body JSON dari respons. Status non-2xx menjadi pesan yang aman ditampilkan: isi `error`
+/// dari body bila ada, jika tidak `server menjawab HTTP <status>`.
+///
+/// # Errors
+///
+/// Status non-2xx, atau body bukan JSON.
+pub async fn read_json_response(response: gloo_net::http::Response) -> Result<Value, String> {
+    if !response.ok() {
+        let status = response.status();
+        let message = response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| format!("server menjawab HTTP {status}"));
+        return Err(message);
+    }
+    response.json().await.map_err(|error| error.to_string())
+}
+
 /// Hasil validasi flow yang dikembalikan oleh API server.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidationReport {

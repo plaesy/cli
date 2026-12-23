@@ -73,6 +73,15 @@ pub fn store_dir(home: &Path) -> PathBuf {
     plaesy_dir(home, None)
 }
 
+/// Folder skill Plaesy untuk folder pengaturan `folder` (mis. `~/.plaesy`). Urutan sama dengan CLI:
+/// `PLAESY_SKILLS_DIR`, lalu `skills.dir` di config, lalu `<folder>/skills`.
+pub fn plaesy_store_in(folder: &Path) -> PathBuf {
+    match std::env::var_os("PLAESY_SKILLS_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => settings_skills_dir(folder).unwrap_or_else(|| folder.join("skills")),
+    }
+}
+
 fn plaesy_dir(home: &Path, flag: Option<&Path>) -> PathBuf {
     resolve_plaesy_dir(home, flag, std::env::var_os("PLAESY_SKILLS_DIR"))
 }

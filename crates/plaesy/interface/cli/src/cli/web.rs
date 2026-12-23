@@ -1,6 +1,9 @@
-//! `plaesy web`: run the Dioxus web client.
+//! `plaesy web`: klien web Dioxus.
+//!
+//! - `start` dan `build` memakai Dioxus CLI (`dx`): dev server dan build deployment.
+//! - `serve` menjalankan bundle yang sudah dibuild bersama API lokal di loopback. Tidak butuh `dx`.
 
-use super::CliResult;
+use super::{server, CliResult};
 use clap::{Args as ClapArgs, Subcommand};
 use std::{
     io::{BufRead, BufReader},
@@ -17,7 +20,7 @@ pub struct Args {
 
 #[derive(Debug, Subcommand)]
 pub enum WebCommand {
-    /// Build and serve the web client locally.
+    /// Build and serve the web client locally (Dioxus dev server, needs `dx`).
     Start {
         /// Address to bind the development server to.
         #[arg(long, default_value = "127.0.0.1")]
@@ -31,15 +34,31 @@ pub enum WebCommand {
     },
     /// Build the web client for deployment.
     Build,
+    /// Serve the built web client and the local API on loopback (no `dx` needed).
+    Serve(server::Args),
 }
 
-/// Runs a Dioxus CLI operation for the Plaesy web client.
+/// Runs a `web` operation. `serve` runs the local server; `start` and `build` run Dioxus CLI.
+///
+/// # Errors
+///
+/// Galat `plaesy server` untuk `serve`, atau galat `dx` untuk `start` dan `build`.
 pub fn run(args: &Args) -> CliResult {
+    if let WebCommand::Serve(server_args) = &args.command {
+        let bind = server_args
+            .bind
+            .clone()
+            .unwrap_or_else(|| server::DEFAULT_BIND.to_owned());
+        eprintln!("Plaesy web: http://{bind}/ (Ctrl+C untuk berhenti)");
+        return server::run(server_args);
+    }
+
     let mut command = ProcessCommand::new("dx");
     command
         .arg(match &args.command {
             WebCommand::Start { .. } => "serve",
             WebCommand::Build => "build",
+            WebCommand::Serve(_) => unreachable!("serve is handled above"),
         })
         .args([
             "--web",
@@ -142,5 +161,11 @@ mod tests {
             custom.command.command,
             WebCommand::Start { bind, port: 9000, open: true } if bind == "localhost"
         ));
+    }
+
+    #[test]
+    fn parses_web_serve_without_dx() {
+        let serve = TestCli::try_parse_from(["plaesy", "serve"]).expect("serve args");
+        assert!(matches!(serve.command.command, WebCommand::Serve(_)));
     }
 }

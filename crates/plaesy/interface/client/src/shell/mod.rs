@@ -9,6 +9,11 @@ pub enum Page {
     FlowEditor(String),
     DataList,
     DataEditor(String),
+    TaskList,
+    Chat,
+    Skills,
+    Project,
+    Settings,
     Document { kind: String, id: String },
     NotFound,
 }
@@ -20,6 +25,11 @@ impl Page {
         match self {
             Self::FlowList | Self::FlowEditor(_) => Some("flow:read"),
             Self::DataList | Self::DataEditor(_) => Some("data:read"),
+            Self::TaskList => Some("tasks:read"),
+            Self::Chat => Some("chat:read"),
+            Self::Skills => Some("settings:read"),
+            Self::Project => Some("tasks:read"),
+            Self::Settings => Some("settings:read"),
             Self::Document { .. } => Some("documents:read"),
             Self::NotFound => None,
         }
@@ -40,6 +50,11 @@ pub fn route(path: &str) -> Page {
         ["flows", id] => Page::FlowEditor(decode_part(id)),
         ["data"] => Page::DataList,
         ["data", id] => Page::DataEditor(decode_part(id)),
+        ["tasks"] => Page::TaskList,
+        ["chat"] => Page::Chat,
+        ["skills"] => Page::Skills,
+        ["projects"] => Page::Project,
+        ["settings"] => Page::Settings,
         ["documents", kind, id] => Page::Document {
             kind: decode_part(kind),
             id: decode_part(id),
@@ -116,7 +131,7 @@ impl Guard {
 /// layar kerja: `DataList` belum punya layar, jadi tab Data disembunyikan (UX-UI-002).
 #[must_use]
 pub fn nav(guard: &Guard) -> Vec<Page> {
-    [Page::FlowList]
+    [Page::FlowList, Page::Chat, Page::Skills, Page::Project, Page::TaskList, Page::Settings]
         .into_iter()
         .filter(|page| guard.allows(page))
         .collect()
@@ -137,6 +152,11 @@ pub fn path_for(page: &Page) -> String {
         Page::FlowEditor(id) => format!("/flows/{}", encode_part(id)),
         Page::DataList => "/data".to_owned(),
         Page::DataEditor(id) => format!("/data/{}", encode_part(id)),
+        Page::TaskList => "/tasks".to_owned(),
+        Page::Chat => "/chat".to_owned(),
+        Page::Skills => "/skills".to_owned(),
+        Page::Project => "/projects".to_owned(),
+        Page::Settings => "/settings".to_owned(),
         Page::Document { kind, id } => {
             format!("/documents/{}/{}", encode_part(kind), encode_part(id))
         }
@@ -152,6 +172,11 @@ pub fn breadcrumb(page: &Page) -> Vec<String> {
         Page::FlowEditor(id) => vec!["Flow".to_owned(), id.clone()],
         Page::DataList => vec!["Data".to_owned()],
         Page::DataEditor(id) => vec!["Data".to_owned(), id.clone()],
+        Page::TaskList => vec!["Task".to_owned()],
+        Page::Chat => vec!["Chat".to_owned()],
+        Page::Skills => vec!["Skills".to_owned()],
+        Page::Project => vec!["Proyek".to_owned()],
+        Page::Settings => vec!["Settings".to_owned()],
         Page::Document { kind, id } => vec!["Dokumen".to_owned(), kind.clone(), id.clone()],
         Page::NotFound => vec!["Tidak ditemukan".to_owned()],
     }

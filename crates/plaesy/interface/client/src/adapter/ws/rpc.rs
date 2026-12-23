@@ -49,17 +49,44 @@ pub fn request(id: u64, method: &str, params: Value) -> String {
 /// `chat.send`. `client_msg_id` harus sama saat dikirim ulang.
 #[must_use]
 pub fn chat_send(id: u64, thread_id: &str, client_msg_id: &str, text: &str) -> String {
-    request(
-        id,
-        "chat.send",
-        json!({ "thread_id": thread_id, "client_msg_id": client_msg_id, "text": text }),
-    )
+    chat_send_with(id, thread_id, client_msg_id, text, None, None)
+}
+
+/// `chat.send` dengan pilihan composer. `model` dan `thinking` opsional; `None` memakai pengaturan
+/// tersimpan di server.
+#[must_use]
+pub fn chat_send_with(
+    id: u64,
+    thread_id: &str,
+    client_msg_id: &str,
+    text: &str,
+    model: Option<&str>,
+    thinking: Option<&str>,
+) -> String {
+    let mut params = json!({ "thread_id": thread_id, "client_msg_id": client_msg_id, "text": text });
+    if let Some(model) = model {
+        params["model"] = json!(model);
+    }
+    if let Some(thinking) = thinking {
+        params["thinking"] = json!(thinking);
+    }
+    request(id, "chat.send", params)
 }
 
 /// `chat.cancel` untuk satu thread.
 #[must_use]
 pub fn chat_cancel(id: u64, thread_id: &str) -> String {
     request(id, "chat.cancel", json!({ "thread_id": thread_id }))
+}
+
+/// `chat.approve`: keputusan pengguna untuk satu permintaan persetujuan tool.
+#[must_use]
+pub fn chat_approve(id: u64, thread_id: &str, approval_id: &str, approved: bool) -> String {
+    request(
+        id,
+        "chat.approve",
+        json!({ "thread_id": thread_id, "approval_id": approval_id, "approved": approved }),
+    )
 }
 
 /// `session.resume` dengan `last_seq` terakhir yang sudah diproses (`0` bila belum ada).
@@ -72,15 +99,79 @@ pub fn session_resume(id: u64, thread_id: &str, last_seq: u64) -> String {
     )
 }
 
+/// Satu item rencana atau antrean: teks dan status (`pending`, `in_progress`, `done`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChecklistItem {
+    pub text: String,
+    pub status: String,
+}
+
+/// Pemakaian token satu panggilan model. `input_tokens` adalah ukuran konteks saat ini.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextUsage {
+    pub input_tokens: u64,
+    pub output_tokens: Option<u64>,
+}
+
+/// Satu file dalam checkpoint: path relatif dan apakah file sudah ada sebelum balasan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointFile {
+    pub path: String,
+    pub existed: bool,
+}
+
+/// Checkpoint satu balasan: isi file sebelum balasan itu mengubahnya tersimpan di server dengan id ini.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnCheckpoint {
+    pub id: String,
+    pub files: Vec<CheckpointFile>,
+}
+
 /// Isi satu event aliran sebuah pesan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamEvent {
+    /// Checkpoint balasan (`chat.checkpoint`), dikirim setelah balasan yang menulis file.
+    Checkpoint(TurnCheckpoint),
+    /// Pemakaian token model (`chat.context`). Menggantikan nilai sebelumnya.
+    Context(ContextUsage),
+    /// File yang dibaca agen dalam balasan ini (`chat.sources`). Daftar lengkap.
+    Sources { items: Vec<String> },
+    /// File yang berhasil ditulis agen dalam balasan ini (`chat.file_changes`). Daftar lengkap.
+    FileChanges { items: Vec<String> },
+    /// Rencana langkah yang diperbarui agen (`chat.plan`). Daftar lengkap, menggantikan yang lama.
+    Plan { items: Vec<ChecklistItem> },
+    /// Antrean pekerjaan yang diperbarui agen (`chat.queue`). Daftar lengkap, menggantikan yang lama.
+    Queue { items: Vec<ChecklistItem> },
     /// Potongan teks (`chat.delta`).
     Delta(String),
     /// Penutup normal dengan teks lengkap (`chat.done`).
     Done(String),
     /// Penutup karena dibatalkan (`chat.cancelled`).
     Cancelled,
+    /// Penalaran model (`chat.reasoning`), potongan teks.
+    Reasoning { text: String },
+    /// Tool yang mengubah keadaan menunggu persetujuan pengguna (`chat.approval_request`).
+    ApprovalRequest {
+        approval_id: String,
+        call_id: String,
+        name: String,
+        input: serde_json::Value,
+        summary: String,
+    },
+    /// Satu baris keluaran terminal yang sedang berjalan (`chat.terminal_output`).
+    TerminalOutput { call_id: String, line: String },
+    /// Model memanggil tool (`chat.tool_call`).
+    ToolCall {
+        call_id: String,
+        name: String,
+        input: serde_json::Value,
+    },
+    /// Hasil tool (`chat.tool_result`). `ok` false berarti tool menolak atau gagal.
+    ToolResult {
+        call_id: String,
+        ok: bool,
+        output: String,
+    },
 }
 
 /// Event per thread yang membawa `seq`.
@@ -181,6 +272,56 @@ fn parse_notification(method: &str, params: &Value) -> Result<Incoming, ParseErr
         "chat.delta" => event(params, |p| Ok(StreamEvent::Delta(str_field(p, "delta")?))),
         "chat.done" => event(params, |p| Ok(StreamEvent::Done(str_field(p, "text")?))),
         "chat.cancelled" => event(params, |_| Ok(StreamEvent::Cancelled)),
+        "chat.context" => event(params, |p| {
+            Ok(StreamEvent::Context(ContextUsage {
+                input_tokens: p["input_tokens"].as_u64().ok_or(ParseError::Malformed("input_tokens"))?,
+                output_tokens: p["output_tokens"].as_u64(),
+            }))
+        }),
+        "chat.checkpoint" => event(params, |p| {
+            Ok(StreamEvent::Checkpoint(TurnCheckpoint {
+                id: str_field(p, "id")?,
+                files: checkpoint_files(p)?,
+            }))
+        }),
+        "chat.sources" => event(params, |p| Ok(StreamEvent::Sources { items: path_items(p)? })),
+        "chat.file_changes" => event(params, |p| Ok(StreamEvent::FileChanges { items: path_items(p)? })),
+        "chat.plan" => event(params, |p| Ok(StreamEvent::Plan { items: checklist_items(p)? })),
+        "chat.queue" => event(params, |p| Ok(StreamEvent::Queue { items: checklist_items(p)? })),
+        "chat.reasoning" => event(params, |p| {
+            Ok(StreamEvent::Reasoning {
+                text: str_field(p, "text")?,
+            })
+        }),
+        "chat.terminal_output" => event(params, |p| {
+            Ok(StreamEvent::TerminalOutput {
+                call_id: str_field(p, "call_id")?,
+                line: str_field(p, "line")?,
+            })
+        }),
+        "chat.approval_request" => event(params, |p| {
+            Ok(StreamEvent::ApprovalRequest {
+                approval_id: str_field(p, "approval_id")?,
+                call_id: str_field(p, "call_id")?,
+                name: str_field(p, "name")?,
+                input: p.get("input").cloned().unwrap_or(Value::Null),
+                summary: str_field(p, "summary")?,
+            })
+        }),
+        "chat.tool_call" => event(params, |p| {
+            Ok(StreamEvent::ToolCall {
+                call_id: str_field(p, "call_id")?,
+                name: str_field(p, "name")?,
+                input: p.get("input").cloned().unwrap_or(Value::Null),
+            })
+        }),
+        "chat.tool_result" => event(params, |p| {
+            Ok(StreamEvent::ToolResult {
+                call_id: str_field(p, "call_id")?,
+                ok: p["ok"].as_bool().unwrap_or(false),
+                output: str_field(p, "output")?,
+            })
+        }),
         "session.resync_required" => Ok(Incoming::ResyncRequired {
             thread_id: str_field(params, "thread_id")?,
             last_seq: uint_field(params, "last_seq")?,
@@ -201,6 +342,45 @@ fn event(
         client_msg_id: str_field(params, "client_msg_id")?,
         kind: kind(params)?,
     }))
+}
+
+/// Daftar file dari `chat.checkpoint`. Satu entri rusak membuat event dibuang.
+fn checkpoint_files(value: &Value) -> Result<Vec<CheckpointFile>, ParseError> {
+    value["files"]
+        .as_array()
+        .ok_or(ParseError::Malformed("files"))?
+        .iter()
+        .map(|file| {
+            Ok(CheckpointFile {
+                path: str_field(file, "path")?,
+                existed: file["existed"].as_bool().ok_or(ParseError::Malformed("existed"))?,
+            })
+        })
+        .collect()
+}
+
+/// Daftar path dari `chat.sources` atau `chat.file_changes`. Satu entri rusak membuat event dibuang.
+fn path_items(value: &Value) -> Result<Vec<String>, ParseError> {
+    value["items"]
+        .as_array()
+        .ok_or(ParseError::Malformed("items"))?
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned).ok_or(ParseError::Malformed("items")))
+        .collect()
+}
+
+/// Item `items` dari `chat.plan` atau `chat.queue`. Satu item rusak membuat seluruh event dibuang.
+fn checklist_items(value: &Value) -> Result<Vec<ChecklistItem>, ParseError> {
+    let items = value["items"].as_array().ok_or(ParseError::Malformed("items"))?;
+    items
+        .iter()
+        .map(|item| {
+            Ok(ChecklistItem {
+                text: str_field(item, "text")?,
+                status: str_field(item, "status")?,
+            })
+        })
+        .collect()
 }
 
 fn str_field(value: &Value, name: &'static str) -> Result<String, ParseError> {

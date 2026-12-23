@@ -26,15 +26,21 @@ use plaesy_interface_http::bff::{
 use plaesy_interface_http::tenancy::{
     tenancy_router_with, SharedTenancy, TenancyApp, TenancyStorage,
 };
-use plaesy_interface_http::ws::{ws_router, WsApp};
+use plaesy_interface_http::ws::{ws_router, ThreadBook, WsApp};
 use plaesy_interface_http::{router_with_cors, SharedStore};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
+use serde_json::json;
 use thiserror::Error;
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
 use url::Url;
 
+use super::chat_settings::{
+    ChatSettingsUpdate, ModelPrefs, ModelReply, SettingsError, SettingsStore,
+    DEFAULT_RETENTION_DAYS,
+};
+use super::chat_threads::{SharedThreads, ThreadStore, DB_FILE};
 use super::CliResult;
 
 /// Default listen address (decisions.md, backend server). Port 8787 is used by another service.
@@ -196,7 +202,7 @@ pub fn resolve(file: Layer, env: Layer, flags: Layer) -> Result<ServerConfig, Co
     let tenancy = parse_tenancy_backend(merged.tenancy_db)?;
     Ok(ServerConfig {
         bind,
-        db: merged.db.unwrap_or_else(|| PathBuf::from(DEFAULT_DB)),
+        db: merged.db.unwrap_or_else(default_db_path),
         allow_non_loopback: merged.allow_non_loopback.unwrap_or(false),
         tls_terminated_upstream: merged.tls_terminated_upstream.unwrap_or(false),
         cors_origins,
@@ -285,7 +291,34 @@ async fn run_until_shutdown(
     verifier: Option<Arc<Verifier>>,
 ) -> CliResult {
     let store = open_store(&config.db)?;
-    let app = build_app(store, tenancy, &config.cors_origins, verifier);
+    let thread_store = match open_threads(&settings_store()) {
+        Ok(threads) => Some(Arc::new(threads)),
+        Err(error) => {
+            eprintln!("riwayat thread tidak aktif: {error}");
+            None
+        }
+    };
+    // Without OIDC the token-protected routes are not mounted. On loopback with no tenancy, the local
+    // mode serves them without a token, guarded by the bind address and a loopback Host check.
+    // `check_bind` refuses every other bind.
+    let local_only = verifier.is_none() && tenancy.is_none() && config.bind.ip().is_loopback();
+    let app = if local_only {
+        build_local_app(
+            store,
+            config.bind.port(),
+            Arc::new(VaultTasks),
+            settings_store(),
+            thread_store,
+        )
+    } else {
+        build_app(store, tenancy, &config.cors_origins, verifier, thread_store)
+    };
+    let app = with_web(app, web_dir());
+    let app = if local_only {
+        app.layer(axum::middleware::from_fn(require_loopback_host))
+    } else {
+        app
+    };
     match tls_paths() {
         Some((cert, key)) => {
             let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await?;
@@ -332,6 +365,7 @@ fn build_app(
     tenancy: Option<TenancyApp>,
     cors_origins: &[String],
     verifier: Option<Arc<Verifier>>,
+    threads: Option<Arc<SharedThreads>>,
 ) -> axum::Router {
     let realtime = verifier.map(|verifier| {
         let ws = WsApp::new(verifier, cors_origins.to_vec());
@@ -340,9 +374,12 @@ fn build_app(
     });
     let app = match tenancy.clone() {
         Some(state) => {
-            let extra = realtime
+            let mut extra = realtime
                 .as_ref()
                 .map_or_else(axum::Router::new, |(_, api)| api.clone());
+            if let Some(threads) = threads.clone() {
+                extra = extra.merge(thread_history_router(threads));
+            }
             router_with_cors(store, cors_origins).merge(tenancy_router_with(state, extra))
         }
         None => router_with_cors(store, cors_origins),
@@ -361,7 +398,7 @@ fn build_app(
         None => {
             log_event(
                 "warn",
-                "realtime dan API /v1 dinonaktifkan: atur PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE",
+                "realtime dinonaktifkan: atur PLAESY_OIDC_ISSUER dan PLAESY_OIDC_AUDIENCE untuk chat realtime",
                 None,
             );
             app
@@ -381,6 +418,646 @@ fn cors_layer(cors_origins: &[String]) -> CorsLayer {
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
 
+/// Aplikasi untuk mode lokal (`plaesy web start`): REST `/v1`, WebSocket, dan daftar task, tanpa
+/// token. Keamanannya dari bind loopback dan pemeriksaan Host ([`require_loopback_host`]), bukan dari
+/// token. Hanya boleh dipanggil saat bind loopback dan tanpa OIDC.
+/// Membuka penyimpanan thread di folder data pengaturan, lalu membuang thread yang lewat masa retensi.
+fn open_threads(settings: &SettingsStore) -> Result<SharedThreads, String> {
+    let store = ThreadStore::open(&settings.data_dir().join(DB_FILE)).map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let days = i64::from(settings.retention_days().unwrap_or(DEFAULT_RETENTION_DAYS));
+    let _ = store.prune_before(now - days * 86_400);
+    Ok(SharedThreads::new(store))
+}
+
+fn build_local_app(
+    store: SharedStore,
+    port: u16,
+    tasks: Arc<dyn TaskSource>,
+    settings: SettingsStore,
+    thread_store: Option<Arc<SharedThreads>>,
+) -> axum::Router {
+    let origins = local_origins(port);
+    let model = Arc::new(ModelReply::new(settings.clone()));
+    let mut ws = WsApp::loopback(origins.clone()).with_reply(model.clone());
+    // Thread chat disimpan di server supaya bertahan setelah browser ditutup atau server restart.
+    // Gagal membuka penyimpanan hanya mematikan riwayat; chat tetap berjalan.
+    if let Some(threads) = &thread_store {
+        ws = ws.with_threads(threads.clone());
+    }
+    let api = ApiState::new(ws.clone(), tasks, env!("CARGO_PKG_VERSION"));
+    let mut app = router_with_cors(store, &origins)
+        .merge(ws_router(ws).layer(cors_layer(&origins)))
+        .merge(api_router(api, &origins))
+        .merge(checkpoint_router(model, origins.clone()))
+        .merge(crate::cli::task_actions::task_actions_router(
+            origins.clone(),
+        ))
+        .merge(settings_router(settings, origins.clone()));
+    if let Some(threads) = thread_store {
+        app = app.merge(thread_history_router(threads));
+    }
+    app
+}
+
+fn thread_history_router(threads: Arc<SharedThreads>) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/v1/chat/history/{id}",
+            axum::routing::get(get_thread_history),
+        )
+        .with_state(ThreadHistoryApi { threads })
+}
+
+#[derive(Clone)]
+struct ThreadHistoryApi {
+    threads: Arc<SharedThreads>,
+}
+
+async fn get_thread_history(
+    axum::extract::State(api): axum::extract::State<ThreadHistoryApi>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let allowed = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(is_loopback_host);
+    if !allowed {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
+    let mut snapshot = match api.threads.get(&id) {
+        Ok(value) => value,
+        Err(_) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({"error": "riwayat thread gagal dibaca"})),
+            )
+                .into_response()
+        }
+    };
+    let events = match api.threads.events(&id) {
+        Ok(value) => value,
+        Err(_) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({"error": "event thread gagal dibaca"})),
+            )
+                .into_response()
+        }
+    };
+    if let Some(object) = snapshot.as_object_mut() {
+        object.insert(
+            "events".to_owned(),
+            events.get("events").cloned().unwrap_or_else(|| json!([])),
+        );
+    }
+    axum::Json(snapshot).into_response()
+}
+
+/// Rute `POST /v1/checkpoints/{id}/restore`: mengembalikan file yang diubah sebuah balasan ke isi
+/// sebelumnya. Hanya dari origin lokal, karena ini menulis ke folder kerja.
+fn checkpoint_router(model: Arc<ModelReply>, origins: Vec<String>) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/v1/checkpoints/{id}/restore",
+            axum::routing::post(restore_checkpoint),
+        )
+        .with_state(CheckpointApi {
+            model,
+            origins: origins.into(),
+        })
+}
+
+#[derive(Clone)]
+struct CheckpointApi {
+    model: Arc<ModelReply>,
+    origins: Arc<[String]>,
+}
+
+async fn restore_checkpoint(
+    axum::extract::State(api): axum::extract::State<CheckpointApi>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    match tokio::task::spawn_blocking(move || api.model.restore_checkpoint(&id)).await {
+        Ok(Ok(restored)) => axum::Json(serde_json::json!({ "restored": restored })).into_response(),
+        Ok(Err(message)) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({ "error": message })),
+        )
+            .into_response(),
+        Err(_) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": "pemulihan gagal" })),
+        )
+            .into_response(),
+    }
+}
+
+/// Rute `/v1/settings`: baca pengaturan chat (tanpa kunci) dan ubah pengaturan. Tulisan hanya dari
+/// origin lokal, karena pengaturan memuat API key.
+fn settings_router(store: SettingsStore, origins: Vec<String>) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/v1/settings",
+            axum::routing::get(get_settings).put(put_settings),
+        )
+        .route(
+            "/v1/chat/models",
+            axum::routing::get(get_model_prefs).put(put_model_prefs),
+        )
+        .route(
+            "/v1/chat/retention",
+            axum::routing::get(get_retention).put(put_retention),
+        )
+        .route(
+            "/v1/chat/personality",
+            axum::routing::get(get_personality).put(put_personality),
+        )
+        .route(
+            "/v1/chat/context",
+            axum::routing::get(get_context).put(put_context),
+        )
+        .route("/v1/skills", axum::routing::get(list_skills))
+        .route(
+            "/v1/projects/current/artifacts",
+            axum::routing::get(crate::cli::project_artifacts::get_artifacts),
+        )
+        .route(
+            "/v1/skills/{name}",
+            axum::routing::get(get_skill)
+                .put(put_skill)
+                .delete(delete_skill),
+        )
+        .with_state(SettingsApi {
+            store,
+            origins: origins.into(),
+        })
+}
+
+#[derive(Clone)]
+struct SettingsApi {
+    store: SettingsStore,
+    origins: Arc<[String]>,
+}
+
+async fn get_settings(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::task::spawn_blocking(move || api.store.read()).await {
+        Ok(Ok(settings)) => axum::Json(settings).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// Folder skill Plaesy, sama dengan yang dibaca CLI (`PLAESY_SKILLS_DIR`, config, lalu `<folder>/skills`).
+fn skills_dir(api: &SettingsApi) -> std::path::PathBuf {
+    crate::cli::skills::plaesy_store_in(api.store.data_dir())
+}
+
+/// Galat skill untuk klien. Pesan penyimpanan tidak dikirim, supaya path lokal tidak bocor.
+fn skill_error(error: crate::cli::skills_store::SkillError) -> axum::response::Response {
+    use crate::cli::skills_store::SkillError;
+    use axum::response::IntoResponse;
+    let (status, message) = match error {
+        SkillError::Invalid(message) => (axum::http::StatusCode::BAD_REQUEST, message),
+        SkillError::NotFound => (
+            axum::http::StatusCode::NOT_FOUND,
+            "skill tidak ditemukan".to_owned(),
+        ),
+        SkillError::Storage(_) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "folder skill tidak bisa diakses".to_owned(),
+        ),
+    };
+    (status, axum::Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// `true` bila permintaan datang dari origin aplikasi sendiri. Dipakai untuk semua perubahan skill.
+fn from_local_app(headers: &axum::http::HeaderMap, api: &SettingsApi) -> bool {
+    headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin))
+}
+
+/// `GET /v1/skills`: daftar skill (nama, deskripsi, ukuran). Isi tidak ikut.
+async fn list_skills(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let dir = skills_dir(&api);
+    match tokio::task::spawn_blocking(move || crate::cli::skills_store::list(&dir)).await {
+        Ok(Ok(items)) => {
+            let skills: Vec<serde_json::Value> = items
+                .into_iter()
+                .map(|item| serde_json::json!({ "name": item.name, "description": item.description, "bytes": item.bytes }))
+                .collect();
+            axum::Json(serde_json::json!({ "skills": skills })).into_response()
+        }
+        Ok(Err(error)) => skill_error(error),
+        Err(_) => skill_error(crate::cli::skills_store::SkillError::Storage(
+            "join".to_owned(),
+        )),
+    }
+}
+
+/// `GET /v1/skills/{name}`: isi `SKILL.md`.
+async fn get_skill(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let dir = skills_dir(&api);
+    let name_for_body = name.clone();
+    match tokio::task::spawn_blocking(move || crate::cli::skills_store::read(&dir, &name)).await {
+        Ok(Ok(content)) => {
+            axum::Json(serde_json::json!({ "name": name_for_body, "content": content }))
+                .into_response()
+        }
+        Ok(Err(error)) => skill_error(error),
+        Err(_) => skill_error(crate::cli::skills_store::SkillError::Storage(
+            "join".to_owned(),
+        )),
+    }
+}
+
+/// `PUT /v1/skills/{name}` dengan body `{"content": "..."}`. Hanya dari origin aplikasi sendiri.
+async fn put_skill(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !from_local_app(&headers, &api) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    let Some(content) = body.get("content").and_then(serde_json::Value::as_str) else {
+        return skill_error(crate::cli::skills_store::SkillError::Invalid(
+            "content harus berupa teks".to_owned(),
+        ));
+    };
+    let content = content.to_owned();
+    let dir = skills_dir(&api);
+    let name_for_body = name.clone();
+    match tokio::task::spawn_blocking(move || crate::cli::skills_store::save(&dir, &name, &content))
+        .await
+    {
+        Ok(Ok(())) => axum::Json(serde_json::json!({ "name": name_for_body })).into_response(),
+        Ok(Err(error)) => skill_error(error),
+        Err(_) => skill_error(crate::cli::skills_store::SkillError::Storage(
+            "join".to_owned(),
+        )),
+    }
+}
+
+/// `DELETE /v1/skills/{name}`. Hanya dari origin aplikasi sendiri.
+async fn delete_skill(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !from_local_app(&headers, &api) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    let dir = skills_dir(&api);
+    match tokio::task::spawn_blocking(move || crate::cli::skills_store::delete(&dir, &name)).await {
+        Ok(Ok(())) => axum::Json(serde_json::json!({ "deleted": true })).into_response(),
+        Ok(Err(error)) => skill_error(error),
+        Err(_) => skill_error(crate::cli::skills_store::SkillError::Storage(
+            "join".to_owned(),
+        )),
+    }
+}
+
+/// `GET /v1/chat/context`: path file konteks proyek, relatif terhadap folder kerja.
+async fn get_context(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::task::spawn_blocking(move || api.store.context_file()).await {
+        Ok(Ok(path)) => axum::Json(serde_json::json!({ "path": path })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// `PUT /v1/chat/context` dengan body `{"path": "..."}`. Hanya dari origin aplikasi sendiri.
+async fn put_context(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    let Some(path) = body.get("path").and_then(serde_json::Value::as_str) else {
+        return settings_error(SettingsError::Invalid("path harus berupa teks".to_owned()));
+    };
+    let path = path.to_owned();
+    match tokio::task::spawn_blocking(move || api.store.save_context_file(&path)).await {
+        Ok(Ok(saved)) => axum::Json(serde_json::json!({ "path": saved })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// `GET /v1/chat/personality`: gaya dan peran tambahan untuk balasan.
+async fn get_personality(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::task::spawn_blocking(move || api.store.personality()).await {
+        Ok(Ok(text)) => axum::Json(serde_json::json!({ "text": text })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// `PUT /v1/chat/personality` dengan body `{"text": "..."}`. Hanya dari origin aplikasi sendiri.
+async fn put_personality(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    let Some(text) = body.get("text").and_then(serde_json::Value::as_str) else {
+        return settings_error(SettingsError::Invalid("text harus berupa teks".to_owned()));
+    };
+    let text = text.to_owned();
+    match tokio::task::spawn_blocking(move || api.store.save_personality(&text)).await {
+        Ok(Ok(saved)) => axum::Json(serde_json::json!({ "text": saved })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// `GET /v1/chat/retention`: masa simpan thread dalam hari.
+async fn get_retention(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::task::spawn_blocking(move || api.store.retention_days()).await {
+        Ok(Ok(days)) => axum::Json(serde_json::json!({ "days": days })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// `PUT /v1/chat/retention` dengan body `{"days": N}`. Hanya dari origin aplikasi sendiri.
+async fn put_retention(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    let days = body
+        .get("days")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|d| u32::try_from(d).ok());
+    let Some(days) = days else {
+        return settings_error(SettingsError::Invalid(
+            "days harus berupa bilangan bulat".to_owned(),
+        ));
+    };
+    match tokio::task::spawn_blocking(move || api.store.save_retention_days(days)).await {
+        Ok(Ok(saved)) => axum::Json(serde_json::json!({ "days": saved })).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+async fn get_model_prefs(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::task::spawn_blocking(move || api.store.model_prefs()).await {
+        Ok(Ok(prefs)) => axum::Json(prefs).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+async fn put_model_prefs(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    headers: axum::http::HeaderMap,
+    axum::Json(prefs): axum::Json<ModelPrefs>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    // Same rule as the settings write: only this app's own origins may change saved state.
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    match tokio::task::spawn_blocking(move || api.store.save_model_prefs(prefs)).await {
+        Ok(Ok(saved)) => axum::Json(saved).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+async fn put_settings(
+    axum::extract::State(api): axum::extract::State<SettingsApi>,
+    headers: axum::http::HeaderMap,
+    axum::Json(update): axum::Json<ChatSettingsUpdate>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    // A browser always sends Origin on a cross-origin PUT. Only this app's own origins may write.
+    let from_local_app = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| api.origins.iter().any(|allowed| allowed == origin));
+    if !from_local_app {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
+    match tokio::task::spawn_blocking(move || api.store.update(update)).await {
+        Ok(Ok(settings)) => axum::Json(settings).into_response(),
+        Ok(Err(error)) => settings_error(error),
+        Err(_) => settings_error(SettingsError::Storage("join".to_owned())),
+    }
+}
+
+/// Galat pengaturan ke respons HTTP. Detail penyimpanan tidak dikirim.
+fn settings_error(error: SettingsError) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match error {
+        SettingsError::Invalid(message) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({ "error": message })),
+        )
+            .into_response(),
+        SettingsError::Storage(_) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(
+                serde_json::json!({ "error": "pengaturan tidak bisa dibaca atau disimpan" }),
+            ),
+        )
+            .into_response(),
+    }
+}
+
+/// Origin browser yang diizinkan di mode lokal: halaman yang dibuka dari loopback pada port ini.
+fn local_origins(port: u16) -> Vec<String> {
+    vec![
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ]
+}
+
+/// Menolak permintaan yang Host-nya bukan loopback. Ini menutup DNS rebinding: halaman dari domain
+/// lain tidak bisa membaca API lokal lewat nama host yang di-resolve ke 127.0.0.1.
+async fn require_loopback_host(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let host = request
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if is_loopback_host(host) {
+        next.run(request).await
+    } else {
+        axum::http::StatusCode::FORBIDDEN.into_response()
+    }
+}
+
+/// `true` untuk `127.0.0.1`, `localhost`, dan `::1`, dengan atau tanpa port.
+fn is_loopback_host(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    matches!(name, "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Basis data default: `server.sqlite` di folder Plaesy pengguna, supaya `plaesy web start` berjalan
+/// dari folder mana pun. Tanpa folder home, pakai `.plaesy` relatif sebagai cadangan.
+fn default_db_path() -> PathBuf {
+    SettingsStore::default_dir()
+        .map(|dir| dir.join("server.sqlite"))
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_DB))
+}
+
+/// Folder pengaturan chat: folder Plaesy pengguna. Tanpa folder home, pakai `.plaesy` di direktori kerja.
+fn settings_store() -> SettingsStore {
+    SettingsStore::new(SettingsStore::default_dir().unwrap_or_else(|| PathBuf::from(".plaesy")))
+}
+
+/// Folder bundle web yang dibangun maintainer dengan `dx build`. Default: `web/` di samping
+/// binary `plaesy`; `PLAESY_WEB_DIR` mengganti lokasinya. Tanpa `index.html` di sana, server
+/// tetap jalan tanpa UI web.
+fn web_dir() -> Option<PathBuf> {
+    let dir = match std::env::var_os("PLAESY_WEB_DIR").filter(|value| !value.is_empty()) {
+        Some(value) => PathBuf::from(value),
+        None => std::env::current_exe().ok()?.parent()?.join("web"),
+    };
+    dir.join("index.html").is_file().then_some(dir)
+}
+
+/// Menyajikan bundle web sebagai fallback: berkas statis langsung, path lain (termasuk deep link
+/// SPA seperti `/flows/x`) dijawab `index.html`. Path API (`/v1`, `/bff`, `/auth`) tidak pernah
+/// dijawab dengan `index.html`; yang tidak dikenal tetap `404`. Route API dicocokkan lebih dulu,
+/// jadi fallback ini hanya untuk path yang tidak punya route.
+fn with_web(app: axum::Router, dir: Option<PathBuf>) -> axum::Router {
+    let Some(dir) = dir else {
+        return app;
+    };
+    let index = dir.join("index.html");
+    let files = tower_http::services::ServeDir::new(&dir)
+        .fallback(tower_http::services::ServeFile::new(index));
+    let spa = axum::Router::new()
+        .fallback_service(files)
+        .layer(axum::middleware::from_fn(refuse_api_paths));
+    app.merge(spa)
+}
+
+async fn refuse_api_paths(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let path = request.uri().path();
+    let is_api = ["/v1", "/bff", "/auth"]
+        .iter()
+        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
+    if is_api {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    next.run(request).await
+}
+
 /// Daftar task dari vault yang ditemukan dari folder kerja server, lewat `plaesy-tasks`.
 struct VaultTasks;
 
@@ -395,6 +1072,7 @@ impl TaskSource for VaultTasks {
             .into_iter()
             .map(|task| TaskSummary {
                 spec: task.spec,
+                topic: task.topic,
                 status: task.status.as_str().to_owned(),
                 name: task.name,
                 title: task.title,
@@ -410,6 +1088,9 @@ impl TaskSource for VaultTasks {
 ///
 /// Storage errors, or a schema newer than this build supports.
 pub fn open_store(db: &Path) -> Result<SharedStore, Box<dyn std::error::Error>> {
+    if let Some(parent) = db.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
     let store = SqliteStore::open(db)?;
     let shared: SharedStore = Arc::new(store);
     Ok(shared)
@@ -461,7 +1142,14 @@ pub async fn serve_with_tenancy_and_cors(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let verifier = tenancy.as_ref().map(|state| Arc::clone(&state.verifier));
-    let app = build_app(store, tenancy, cors_origins, verifier);
+    let threads = match open_threads(&settings_store()) {
+        Ok(threads) => Some(Arc::new(threads)),
+        Err(error) => {
+            eprintln!("riwayat thread tidak aktif: {error}");
+            None
+        }
+    };
+    let app = build_app(store, tenancy, cors_origins, verifier, threads);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await

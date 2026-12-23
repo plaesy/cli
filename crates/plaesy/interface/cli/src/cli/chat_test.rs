@@ -48,6 +48,7 @@ struct StreamingFake {
     seen: Arc<Mutex<Vec<String>>>,
 }
 
+#[cfg(unix)]
 struct FailingStreamingFake {
     seen: Arc<Mutex<Vec<String>>>,
 }
@@ -85,6 +86,7 @@ impl Provider for StreamingFake {
     }
 }
 
+#[cfg(unix)]
 impl Provider for FailingStreamingFake {
     fn name(&self) -> &str {
         "failing-streaming-fake"
@@ -154,6 +156,7 @@ fn repository_agents_context_reaches_provider_prompt() {
         .expect("soul context");
     let (provider, seen) = fake("fake", "ok");
     let settings = ChatSettings {
+        checkpoint_dir: Some(test_store_dir()),
         timeout: Duration::from_secs(5),
         max_tokens: 0,
         lang: Lang::En,
@@ -216,6 +219,7 @@ fn session_exit_fires_finalize_hook() {
     let dir = tempfile::tempdir().expect("tempdir");
     let marker = dir.path().join("finalized");
     let settings = ChatSettings {
+        checkpoint_dir: Some(test_store_dir()),
         timeout: Duration::from_secs(5),
         max_tokens: 0,
         lang: Lang::En,
@@ -270,6 +274,7 @@ fn clear_fires_session_reset_hook_after_clearing_transcript() {
     let marker = dir.path().join("reset-fired");
 
     let settings = ChatSettings {
+        checkpoint_dir: Some(test_store_dir()),
         timeout: Duration::from_secs(5),
         max_tokens: 0,
         lang: Lang::En,
@@ -317,10 +322,33 @@ fn clear_fires_session_reset_hook_after_clearing_transcript() {
     assert!(marker.exists(), "clear must dispatch session.reset");
 }
 
+/// A checkpoint store folder unique to one test call. Tests in one process must not share a store: git
+/// reads and writes its config there, and parallel tests collide on it.
+fn test_store_dir() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "plaesy-checkpoints-test-{}-{id}",
+        std::process::id()
+    ))
+}
+
 fn run_session_with_tools(
     first: Box<dyn Provider>,
     script: &str,
     tools: chat_tools::Tools,
+) -> String {
+    let dir = test_store_dir();
+    run_session_with_store(first, script, tools, dir, None)
+}
+
+/// Like [`run_session_with_tools`], with the checkpoint store folder and the chats folder chosen by the test.
+fn run_session_with_store(
+    first: Box<dyn Provider>,
+    script: &str,
+    tools: chat_tools::Tools,
+    checkpoint_dir: PathBuf,
+    chats_dir: Option<PathBuf>,
 ) -> String {
     let mut out = Vec::new();
     converse(
@@ -343,7 +371,8 @@ fn run_session_with_tools(
             role: "default".to_owned(),
             skills_dir: PathBuf::from("."),
             tools: Some(tools),
-            chats_dir: None,
+            chats_dir,
+            checkpoint_dir: Some(checkpoint_dir),
             resume: None,
             learn: false,
             plugins: Vec::new(),
@@ -485,6 +514,7 @@ fn run_with_store(
             skills_dir: PathBuf::from("."),
             tools: None,
             chats_dir: None,
+            checkpoint_dir: Some(test_store_dir()),
             resume: None,
             learn: false,
             plugins: Vec::new(),
@@ -1038,6 +1068,7 @@ fn role_system_prompt_is_sent_before_the_conversation() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -1093,6 +1124,7 @@ fn role_command_switches_and_refuses_unknown_names() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -1343,6 +1375,7 @@ fn slash_resume_restores_quality_gates_before_next_goal_judgment() {
                 web: false,
             }),
             chats_dir: Some(chats),
+            checkpoint_dir: Some(test_store_dir()),
             resume: None,
             learn: false,
             plugins: Vec::new(),
@@ -1893,6 +1926,7 @@ fn context_command_warns_about_injection_phrases_in_soul_file() {
     .expect("project instructions");
     let (provider, seen) = fake("unused", "unused");
     let settings = ChatSettings {
+        checkpoint_dir: Some(test_store_dir()),
         timeout: Duration::from_secs(5),
         max_tokens: 0,
         lang: Lang::En,
@@ -2011,6 +2045,7 @@ fn run_with_members(
             skills_dir: PathBuf::from("."),
             tools: None,
             chats_dir: None,
+            checkpoint_dir: Some(test_store_dir()),
             resume: None,
             learn: false,
             plugins: Vec::new(),
@@ -2181,6 +2216,7 @@ fn providers_lists_every_registered_one_and_marks_the_active() {
             skills_dir: PathBuf::from("."),
             tools: None,
             chats_dir: None,
+            checkpoint_dir: Some(test_store_dir()),
             resume: None,
             learn: false,
             plugins: Vec::new(),
@@ -2262,6 +2298,7 @@ fn every_line_closes_one_turn_mark_even_when_a_handler_skips_the_loop_end() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2341,6 +2378,7 @@ fn learn_saves_the_provider_summary_as_a_decision() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: true,
         plugins: Vec::new(),
@@ -2409,6 +2447,7 @@ fn a_goal_chain_closes_its_user_line_with_one_turn_mark() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2458,6 +2497,7 @@ fn streaming_chat_without_transform_displays_chunks_as_they_arrive() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2523,6 +2563,7 @@ fn streaming_chat_runs_and_can_be_blocked_by_pre_llm_hook() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2591,6 +2632,7 @@ fn streaming_chat_runs_post_hook_after_provider_failure() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2687,6 +2729,7 @@ fn streaming_chat_applies_transform_hook_before_displaying_reply() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: None,
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2745,6 +2788,7 @@ fn a_session_that_saves_says_where_it_is_saved() {
         skills_dir: PathBuf::from("."),
         tools: None,
         chats_dir: Some(dir.path().to_path_buf()),
+        checkpoint_dir: Some(test_store_dir()),
         resume: None,
         learn: false,
         plugins: Vec::new(),
@@ -2770,4 +2814,171 @@ fn a_session_that_saves_says_where_it_is_saved() {
     let prompts = seen.lock().expect("seen").clone();
     assert!(prompts[0].contains("disimpan ke"), "{}", prompts[0]);
     assert!(prompts[0].contains("/resume"));
+}
+
+#[test]
+fn popping_the_last_exchange_removes_it_and_keeps_earlier_turns() {
+    let mut transcript = Transcript::default();
+    transcript.push(Role::User, "satu");
+    transcript.push(Role::Assistant, "jawab satu");
+    transcript.push(Role::User, "dua");
+    transcript.push(Role::Assistant, "jawab dua");
+    assert!(transcript.pop_last_exchange());
+    assert_eq!(transcript.turns.len(), 2);
+    assert!(transcript.pop_last_exchange());
+    assert!(transcript.turns.is_empty());
+    assert!(!transcript.pop_last_exchange());
+}
+
+/// A turn that writes a file, then `/undo`: the file the turn created is removed and the chat says so.
+#[test]
+fn undo_removes_the_file_the_turn_created_and_says_so() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = SequenceFake {
+        replies: Mutex::new(vec![
+            "```tool
+{\"tool\":\"write_file\",\"path\":\"catatan.txt\",\"content\":\"halo\"}
+```"
+            .to_owned(),
+            "Selesai menulis.".to_owned(),
+        ]),
+        seen: Arc::new(Mutex::new(Vec::new())),
+    };
+    let tools = chat_tools::Tools {
+        root: dir.path().to_path_buf(),
+        allow_writes: true,
+        require_approval: false,
+        web: false,
+    };
+    let out = run_session_with_tools(
+        Box::new(fake),
+        "tulis catatan
+/undo
+/exit
+",
+        tools,
+    );
+    assert!(out.contains("Selesai menulis."), "{out}");
+    assert!(out.contains("dikembalikan: catatan.txt"), "{out}");
+    assert!(
+        !dir.path().join("catatan.txt").exists(),
+        "file survived the undo"
+    );
+}
+
+/// After a turn writes a file, `/undo diff` shows the change since the turn began and changes nothing.
+#[test]
+fn undo_diff_shows_what_the_turn_changed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = SequenceFake {
+        replies: Mutex::new(vec![
+            "```tool\n{\"tool\":\"write_file\",\"path\":\"catatan.txt\",\"content\":\"halo\"}\n```"
+                .to_owned(),
+            "Selesai menulis.".to_owned(),
+        ]),
+        seen: Arc::new(Mutex::new(Vec::new())),
+    };
+    let tools = chat_tools::Tools {
+        root: dir.path().to_path_buf(),
+        allow_writes: true,
+        require_approval: false,
+        web: false,
+    };
+    let out = run_session_with_tools(Box::new(fake), "tulis catatan\n/undo diff\n/exit\n", tools);
+    assert!(out.contains("+halo"), "{out}");
+    assert!(
+        dir.path().join("catatan.txt").exists(),
+        "diff must not change the file"
+    );
+}
+
+/// A turn that would write is refused when no checkpoint can be taken: the model is not called and no
+/// file changes, because a write that cannot be undone must not happen.
+#[test]
+fn a_write_turn_is_refused_when_no_checkpoint_can_be_taken() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    // The store folder is a plain file, so the shadow store cannot be opened.
+    let blocked = dir.path().join("bukan-folder");
+    std::fs::write(&blocked, "x").expect("blocker");
+    let fake = SequenceFake {
+        replies: Mutex::new(vec![
+            "```tool\n{\"tool\":\"write_file\",\"path\":\"catatan.txt\",\"content\":\"halo\"}\n```"
+                .to_owned(),
+        ]),
+        seen: Arc::new(Mutex::new(Vec::new())),
+    };
+    let tools = chat_tools::Tools {
+        root: dir.path().to_path_buf(),
+        allow_writes: true,
+        require_approval: false,
+        web: false,
+    };
+    let out = run_session_with_store(
+        Box::new(fake),
+        "tulis catatan\n/exit\n",
+        tools,
+        blocked,
+        None,
+    );
+    assert!(!out.contains("[alat] write_file"), "{out}");
+    assert!(
+        !dir.path().join("catatan.txt").exists(),
+        "a refused turn must not write"
+    );
+}
+
+/// A session that writes a file and is saved at exit moves its checkpoints under the saved name, so a
+/// resumed session can still `/undo` the write.
+#[test]
+fn first_save_moves_the_session_checkpoints_under_the_saved_name() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let chats = tempfile::tempdir().expect("chats");
+    let store = test_store_dir();
+    let fake = SequenceFake {
+        replies: Mutex::new(vec![
+            "```tool\n{\"tool\":\"write_file\",\"path\":\"catatan.txt\",\"content\":\"halo\"}\n```"
+                .to_owned(),
+            "Selesai menulis.".to_owned(),
+        ]),
+        seen: Arc::new(Mutex::new(Vec::new())),
+    };
+    let tools = chat_tools::Tools {
+        root: dir.path().to_path_buf(),
+        allow_writes: true,
+        require_approval: false,
+        web: false,
+    };
+    let out = run_session_with_store(
+        Box::new(fake),
+        "tulis catatan\n/exit\n",
+        tools,
+        store.clone(),
+        Some(chats.path().to_path_buf()),
+    );
+    let saved = out
+        .lines()
+        .find_map(|line| line.strip_prefix("saved chat: "))
+        .expect("the session is saved at exit")
+        .trim();
+    let file_name = std::path::Path::new(saved)
+        .file_name()
+        .expect("file name")
+        .to_string_lossy()
+        .into_owned();
+    // The store keeps session names in the same sanitised form as the checkpoint ref.
+    let expected: String = file_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let shadow = super::super::chat_checkpoint::Shadow::open(&store).expect("open store");
+    assert_eq!(
+        shadow.sessions(dir.path()).expect("sessions"),
+        vec![(expected, 1)]
+    );
 }

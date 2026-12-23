@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use super::chat_agents;
 use super::chat_context;
+use super::chat_checkpoint;
 use super::chat_history;
 use super::chat_hooks;
 use super::chat_learn;
@@ -22,6 +23,7 @@ use super::chat_model;
 use super::chat_pending;
 use super::chat_plugins;
 use super::chat_roles;
+use super::chat_settings;
 use super::chat_subagent;
 use super::chat_tasks;
 use super::chat_text::{self, Lang, Usage};
@@ -307,6 +309,17 @@ impl Transcript {
 
     pub fn clear(&mut self) {
         self.turns.clear();
+    }
+
+    /// Removes the newest user turn and every turn after it. Returns whether a user turn was found.
+    pub fn pop_last_exchange(&mut self) -> bool {
+        match self.turns.iter().rposition(|(role, _)| *role == Role::User) {
+            Some(index) => {
+                self.turns.truncate(index);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Replaces assistant/tool content in the oldest completed exchange; user turns stay verbatim.
@@ -636,6 +649,8 @@ pub struct ChatSettings {
     pub tools: Option<chat_tools::Tools>,
     /// Folder where the session is saved when it ends. None means no saving.
     pub chats_dir: Option<PathBuf>,
+    /// Folder for the checkpoint store. None uses the Plaesy data folder.
+    pub checkpoint_dir: Option<PathBuf>,
     /// A saved session file to start from.
     pub resume: Option<PathBuf>,
     /// Save a summary of the session as a decision when it ends (`--learn`).
@@ -725,7 +740,8 @@ pub enum Input {
     Context,
     /// `/history` prints turns in the current conversation.
     History,
-    Undo,
+    /// `/undo [--force]`: restores the newest checkpoint of this chat.
+    Undo(String),
     /// `/model`: the provider and model in use
     /// `/model [name]`: the model in use, or `/model <name>` to switch it for this provider
     Model(String),
@@ -771,7 +787,7 @@ pub fn parse_input(line: &str) -> Input {
         "/context" => return Input::Context,
         "/reload-mcp" => return Input::ReloadMcp,
         "/history" => return Input::History,
-        "/undo" => return Input::Undo,
+        "/undo" => return Input::Undo(String::new()),
         "/model" => return Input::Model(String::new()),
         "/subagent" => return Input::Subagent(String::new()),
         "/resume" => return Input::Resume(String::new()),
@@ -796,6 +812,9 @@ pub fn parse_input(line: &str) -> Input {
     }
     if let Some(rest) = text.strip_prefix("/model ") {
         return Input::Model(rest.trim().to_owned());
+    }
+    if let Some(rest) = text.strip_prefix("/undo ") {
+        return Input::Undo(rest.trim().to_owned());
     }
     if let Some(rest) = text.strip_prefix("/subagent ") {
         return Input::Subagent(rest.trim().to_owned());
@@ -1163,6 +1182,29 @@ pub fn converse(
     let mut goal_continuations = 0usize;
     // Files the model wrote with --allow-writes, newest last, so /undo can restore them.
     let mut checkpoints: Vec<chat_tools::Checkpoint> = Vec::new();
+    // Shadow store for undo. A chat without folder data cannot record checkpoints, so its writes are refused.
+    let checkpoint_store: Result<chat_checkpoint::Shadow, String> = match settings
+        .checkpoint_dir
+        .clone()
+        .or_else(chat_settings::SettingsStore::default_dir)
+    {
+        Some(dir) => chat_checkpoint::Shadow::open(&dir),
+        None => Err("folder data Plaesy tidak ditemukan".to_owned()),
+    };
+    let checkpoint_fallback = chat_history::new_name();
+    // Retention runs once per chat start. A failure only keeps more checkpoints, never fewer, so it is ignored.
+    if let (Ok(store), Some(tools)) = (&checkpoint_store, settings.tools.as_ref()) {
+        let policy = settings
+            .checkpoint_dir
+            .clone()
+            .or_else(chat_settings::SettingsStore::default_dir)
+            .map(|dir| chat_settings::SettingsStore::new(dir).checkpoint_policy())
+            .unwrap_or_default();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let _ = store.prune_all(&tools.root, &policy, now);
+    }
     let mut todos = chat_todo::Todos::default();
     // Skills loaded with `/skill` for this session only: name and the text sent as a system message.
     let mut session_skills: Vec<(String, String)> = Vec::new();
@@ -1702,11 +1744,38 @@ pub fn converse(
                 let text = todos.apply(&arg);
                 writeln!(out, "{text}")?;
             }
+            Input::Subagent(task) if task == "list" => {
+                let records = chat_subagent::list(&settings.repo).unwrap_or_default();
+                if records.is_empty() {
+                    writeln!(out, "tidak ada subagent")?;
+                } else {
+                    for record in records {
+                        writeln!(
+                            out,
+                            "{}  {}  {}  {}",
+                            record["name"].as_str().unwrap_or("?"),
+                            record["status"].as_str().unwrap_or("?"),
+                            record["worktree"].as_str().unwrap_or("?"),
+                            record["task"].as_str().unwrap_or("?")
+                        )?;
+                    }
+                }
+            }
             Input::Subagent(task) => match settings.tools.clone() {
                 Some(tools) if tools.allow_writes && !task.is_empty() => {
-                    let dest = chat_subagent::dir(&settings.repo).join(chat_subagent::new_name());
+                    let name = chat_subagent::new_name();
+                    let dest = chat_subagent::dir(&settings.repo).join(&name);
                     match chat_subagent::create_worktree(&settings.repo, &dest) {
                         Ok(()) => {
+                            let _ = chat_subagent::record(
+                                &settings.repo,
+                                chat_subagent::RunRecord {
+                                    name: name.clone(),
+                                    task: task.clone(),
+                                    status: "running".to_owned(),
+                                    worktree: dest.clone(),
+                                },
+                            );
                             let sub = chat_tools::Tools {
                                 root: dest.clone(),
                                 allow_writes: true,
@@ -1744,13 +1813,33 @@ pub fn converse(
                             );
                             let _ = out.write_all(notes.as_bytes());
                             match result {
-                                Ok(response) => writeln!(
-                                    out,
-                                    "{}\n[worktree] {}",
-                                    response.text.trim(),
-                                    dest.display()
-                                )?,
+                                Ok(response) => {
+                                    let _ = chat_subagent::record(
+                                        &settings.repo,
+                                        chat_subagent::RunRecord {
+                                            name: name.clone(),
+                                            task: task.clone(),
+                                            status: "completed".to_owned(),
+                                            worktree: dest.clone(),
+                                        },
+                                    );
+                                    writeln!(
+                                        out,
+                                        "{}\n[worktree] {}",
+                                        response.text.trim(),
+                                        dest.display()
+                                    )?
+                                }
                                 Err(err) => {
+                                    let _ = chat_subagent::record(
+                                        &settings.repo,
+                                        chat_subagent::RunRecord {
+                                            name: name.clone(),
+                                            task: task.clone(),
+                                            status: "failed".to_owned(),
+                                            worktree: dest.clone(),
+                                        },
+                                    );
                                     writeln!(out, "{}", chat_text::error(lang, &err.to_string()))?;
                                 }
                             }
@@ -1895,10 +1984,39 @@ pub fn converse(
                     }
                 }
             }
-            Input::Undo => {
-                let line = match chat_tools::undo_last(&mut checkpoints) {
-                    Ok(text) => text,
-                    Err(text) => text,
+            Input::Undo(arg) => {
+                let session = session_name
+                    .clone()
+                    .unwrap_or_else(|| checkpoint_fallback.clone());
+                // `/undo` restores the newest checkpoint; `/undo <file>` one file; `/undo diff` shows the change.
+                let (target, force) = match arg.strip_suffix("--force") {
+                    Some(rest) => (rest.trim().to_owned(), true),
+                    None => (arg.trim().to_owned(), false),
+                };
+                let line = match (&checkpoint_store, settings.tools.as_ref()) {
+                    (Ok(store), Some(tools)) if target == "diff" => store
+                        .diff(&tools.root, &session)
+                        .unwrap_or_else(|reason| chat_text::error(lang, &reason)),
+                    (Ok(store), Some(tools)) if target.is_empty() => {
+                        match store.undo(&tools.root, &session, force) {
+                            Ok(report) => {
+                                // The transcript follows the files only when nothing was left behind.
+                                if report.skipped.is_empty() {
+                                    transcript.pop_last_exchange();
+                                }
+                                chat_checkpoint::summary(&report)
+                            }
+                            Err(reason) => chat_text::error(lang, &reason),
+                        }
+                    }
+                    (Ok(store), Some(tools)) => {
+                        match store.undo_file(&tools.root, &session, &target, force) {
+                            Ok(report) => chat_checkpoint::summary(&report),
+                            Err(reason) => chat_text::error(lang, &reason),
+                        }
+                    }
+                    (Err(reason), _) => chat_text::error(lang, reason),
+                    (_, None) => "tools tidak aktif, tidak ada yang bisa dibatalkan".to_owned(),
                 };
                 writeln!(out, "{line}")?;
             }
@@ -2182,6 +2300,20 @@ pub fn converse(
                     writeln!(out, "{}", chat_text::error(lang, &reason))?;
                     continue;
                 }
+                if let Some(tools) = settings.tools.as_ref().filter(|tools| tools.allow_writes) {
+                    let session = session_name
+                        .clone()
+                        .unwrap_or_else(|| checkpoint_fallback.clone());
+                    let recorded = match &checkpoint_store {
+                        Ok(store) => store.record(&tools.root, &session, "sebelum giliran"),
+                        Err(reason) => Err(reason.clone()),
+                    };
+                    if let Err(reason) = recorded {
+                        // A write without a checkpoint could not be undone, so the turn does not run.
+                        writeln!(out, "{}", chat_text::error(lang, &reason))?;
+                        continue;
+                    }
+                }
                 let (system, _) = chat_roles::system_text(&active, &settings.skills_dir);
                 let mut messages: Vec<Message> = system.into_iter().map(Message::system).collect();
                 let fixed_bytes = messages
@@ -2245,6 +2377,16 @@ pub fn converse(
                             &settings.approved,
                             &settings.session_id,
                         );
+                        // Every file the turn changed, including through `terminal`, is the agent's write.
+                        if let Ok(store) = &checkpoint_store {
+                            checkpoints.clear();
+                            let session = session_name
+                                .clone()
+                                .unwrap_or_else(|| checkpoint_fallback.clone());
+                            if let Err(reason) = store.settle(&tools.root, &session) {
+                                writeln!(out, "{}", chat_text::error(lang, &reason))?;
+                            }
+                        }
                         let _ = out.write_all(notes.as_bytes());
                         if let Ok(response) = &result {
                             printed = !response.text.is_empty();
@@ -2482,7 +2624,7 @@ pub fn converse(
     }
     if let Some(dir) = &settings.chats_dir {
         if !transcript.is_empty() {
-            let name = session_name.unwrap_or_else(chat_history::new_name);
+            let name = session_name.clone().unwrap_or_else(chat_history::new_name);
             match chat_history::save_with_state(
                 dir,
                 &name,
@@ -2490,7 +2632,21 @@ pub fn converse(
                 (!goal_complete).then_some(goal.as_deref()).flatten(),
                 &goal_gates,
             ) {
-                Ok(path) => writeln!(out, "saved chat: {}", path.display())?,
+                Ok(path) => {
+                    writeln!(out, "saved chat: {}", path.display())?;
+                    // The first save gives the session its id; checkpoints taken before it move under that id.
+                    if session_name.is_none() {
+                        if let (Ok(store), Some(tools)) =
+                            (&checkpoint_store, settings.tools.as_ref())
+                        {
+                            if let Err(reason) =
+                                store.rename_session(&tools.root, &checkpoint_fallback, &name)
+                            {
+                                writeln!(out, "{}", chat_text::error(lang, &reason))?;
+                            }
+                        }
+                    }
+                }
                 Err(err) => writeln!(out, "{}", chat_text::error(lang, &err.to_string()))?,
             }
         }
@@ -2647,6 +2803,7 @@ pub fn run(args: &Args) -> CliResult {
             web,
         }),
         chats_dir: (!args.no_save).then(|| chat_history::dir(&args.path)),
+        checkpoint_dir: None,
         resume: args
             .resume
             .as_ref()

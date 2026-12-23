@@ -11,7 +11,7 @@
 //! WebSocket. `/v1/health` tetap terbuka (lihat `lib.rs`). Pembacaan task dilakukan lewat
 //! [`TaskSource`], sehingga crate ini tidak bergantung pada `plaesy-tasks`.
 
-use crate::ws::{check_bearer, WsApp};
+use crate::ws::WsApp;
 use crate::{timeout_middleware, ws::log::Event};
 use axum::{
     extract::{Path, State},
@@ -40,6 +40,7 @@ pub trait TaskSource: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskSummary {
     pub spec: String,
+    pub topic: String,
     pub status: String,
     pub name: String,
     pub title: String,
@@ -88,7 +89,7 @@ pub fn api_router(state: ApiState, origins: &[String]) -> Router {
 }
 
 async fn status(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-    if let Err(response) = check_bearer(state.ws.verifier(), &headers) {
+    if let Err(response) = state.ws.check_access(&headers) {
         return *response;
     }
     let tasks = Arc::clone(&state.tasks);
@@ -107,7 +108,7 @@ async fn status(State(state): State<ApiState>, headers: HeaderMap) -> Response {
 }
 
 async fn list_threads(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-    if let Err(response) = check_bearer(state.ws.verifier(), &headers) {
+    if let Err(response) = state.ws.check_access(&headers) {
         return *response;
     }
     let threads: Vec<Value> = state
@@ -125,7 +126,7 @@ async fn get_thread(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(response) = check_bearer(state.ws.verifier(), &headers) {
+    if let Err(response) = state.ws.check_access(&headers) {
         return *response;
     }
     let Some(snapshot) = state.ws.logs().snapshot(&id) else {
@@ -146,7 +147,7 @@ async fn get_thread(
 }
 
 async fn list_tasks(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-    if let Err(response) = check_bearer(state.ws.verifier(), &headers) {
+    if let Err(response) = state.ws.check_access(&headers) {
         return *response;
     }
     let tasks = Arc::clone(&state.tasks);

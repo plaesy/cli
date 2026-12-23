@@ -230,3 +230,159 @@ fn reconnect_delay_clamps_bad_jitter() {
         Duration::from_millis(100)
     );
 }
+
+#[test]
+fn tool_events_parse_into_their_own_kinds() {
+    let call = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.tool_call","params":{"thread_id":"t1","seq":2,"client_msg_id":"m-1","call_id":"c1","name":"read_file","input":{"path":"a.txt"}}}"#,
+    );
+    assert_eq!(
+        call,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 2,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::ToolCall {
+                call_id: "c1".into(),
+                name: "read_file".into(),
+                input: serde_json::json!({ "path": "a.txt" }),
+            },
+        })
+    );
+
+    let result = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.tool_result","params":{"thread_id":"t1","seq":3,"client_msg_id":"m-1","call_id":"c1","ok":false,"output":"tidak ditemukan"}}"#,
+    );
+    assert_eq!(
+        result,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 3,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::ToolResult {
+                call_id: "c1".into(),
+                ok: false,
+                output: "tidak ditemukan".into(),
+            },
+        })
+    );
+}
+
+#[test]
+fn reasoning_event_parses_its_text() {
+    let reasoning = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.reasoning","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","text":"pikir"}}"#,
+    );
+    assert_eq!(
+        reasoning,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 1,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::Reasoning {
+                text: "pikir".into(),
+            },
+        })
+    );
+}
+
+#[test]
+fn approval_request_parses_its_fields_and_approve_builds_the_request() {
+    let request = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.approval_request","params":{"thread_id":"t1","seq":4,"client_msg_id":"m-1","approval_id":"ap-3","call_id":"c1","name":"write_file","input":{"path":"a.txt","content":"x"},"summary":"Tulis file a.txt (1 byte)"}}"#,
+    );
+    assert_eq!(
+        request,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 4,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::ApprovalRequest {
+                approval_id: "ap-3".into(),
+                call_id: "c1".into(),
+                name: "write_file".into(),
+                input: serde_json::json!({ "path": "a.txt", "content": "x" }),
+                summary: "Tulis file a.txt (1 byte)".into(),
+            },
+        })
+    );
+    let line: serde_json::Value =
+        serde_json::from_str(&chat_approve(9, "t1", "ap-3", true)).expect("json");
+    assert_eq!(line["method"], "chat.approve");
+    assert_eq!(line["params"]["approved"], true);
+}
+
+#[test]
+fn plan_event_parses_its_items() {
+    let plan = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.plan","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","items":[{"text":"Baca","status":"done"},{"text":"Tulis","status":"in_progress"}]}}"#,
+    );
+    assert_eq!(
+        plan,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 1,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::Plan {
+                items: vec![
+                    ChecklistItem { text: "Baca".into(), status: "done".into() },
+                    ChecklistItem { text: "Tulis".into(), status: "in_progress".into() },
+                ],
+            },
+        })
+    );
+}
+
+#[test]
+fn plan_event_with_a_malformed_item_is_dropped() {
+    let result = parse(
+        r#"{"jsonrpc":"2.0","method":"chat.plan","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","items":[{"text":"Baca"}]}}"#,
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn context_event_parses_input_and_optional_output_tokens() {
+    let context = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.context","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","input_tokens":120,"output_tokens":null}}"#,
+    );
+    assert_eq!(
+        context,
+        Incoming::Event(Event {
+            thread_id: "t1".into(),
+            seq: 1,
+            client_msg_id: "m-1".into(),
+            kind: StreamEvent::Context(ContextUsage { input_tokens: 120, output_tokens: None }),
+        })
+    );
+}
+
+#[test]
+fn sources_and_file_change_events_parse_their_paths() {
+    let sources = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.sources","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","items":["a.txt","sub/b.md"]}}"#,
+    );
+    assert!(matches!(
+        sources,
+        Incoming::Event(Event { kind: StreamEvent::Sources { ref items }, .. }) if items == &["a.txt", "sub/b.md"]
+    ));
+    let changes = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.file_changes","params":{"thread_id":"t1","seq":2,"client_msg_id":"m-1","items":["nota.txt"]}}"#,
+    );
+    assert!(matches!(
+        changes,
+        Incoming::Event(Event { kind: StreamEvent::FileChanges { ref items }, .. }) if items == &["nota.txt"]
+    ));
+}
+
+#[test]
+fn checkpoint_event_parses_its_id_and_files() {
+    let checkpoint = parsed(
+        r#"{"jsonrpc":"2.0","method":"chat.checkpoint","params":{"thread_id":"t1","seq":1,"client_msg_id":"m-1","id":"cp-1","files":[{"path":"a.txt","existed":true},{"path":"baru.txt","existed":false}]}}"#,
+    );
+    assert!(matches!(
+        checkpoint,
+        Incoming::Event(Event { kind: StreamEvent::Checkpoint(TurnCheckpoint { ref id, ref files }), .. })
+            if id == "cp-1" && files.len() == 2 && !files[1].existed
+    ));
+}

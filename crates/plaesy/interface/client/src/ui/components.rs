@@ -6,11 +6,17 @@
 //! dari referensi desain.
 
 use dioxus::prelude::*;
+
+/// Kartu/panel berbingkai dengan latar `card`. Dipakai bersama agar tampilannya satu sumber.
+pub const PANEL: &str = "rounded-md border border-border bg-card p-3";
+/// Teks sekunder ukuran sedang dan kecil. Dipakai bersama agar warna redup selalu sama.
+pub const MUTED_SM: &str = "text-sm text-muted-foreground";
+pub const MUTED_XS: &str = "text-xs text-muted-foreground";
 use dioxus_shadcn::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonVariant},
     card::{Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle},
-    dialog::{DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogTitle},
+    dialog::{Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogTitle},
     input::Input,
     label::Label,
     scroll_area::ScrollArea,
@@ -51,7 +57,6 @@ pub fn Sidebar(
 ) -> Element {
     rsx! {
         ShadcnSidebar {
-            collapsed,
             class,
             "data-side": "left",
             SidebarHeader {
@@ -261,15 +266,12 @@ pub fn MobileSheet(
     children: Element,
 ) -> Element {
     rsx! {
-        div {
-            DialogOverlay {
-                open,
-                on_open_change: on_close,
-            }
+        Dialog {
+            default_open: open,
+            on_open_change: on_close,
+            DialogOverlay {}
             DialogContent {
-                open,
-                on_open_change: on_close,
-                class: "fixed bottom-0 left-0 right-0 z-50 grid w-full max-h-[90vh] rounded-t-xl border border-border bg-background p-6 shadow-xl",
+                class: "fixed bottom-0 left-0 right-0 z-50 grid w-full max-h-[90vh] rounded-t-xl border border-border bg-card p-6 shadow-xl",
                 DialogTitle { {title} }
                 ScrollArea {
                     class: "flex-1 overflow-y-auto p-4",
@@ -277,7 +279,7 @@ pub fn MobileSheet(
                 }
                 div {
                     class: "h-12 border-t flex items-center justify-center bg-muted",
-                    span { class: "text-xs text-muted-foreground", "Bottom Nav Placeholder" }
+                    span { class: MUTED_XS, "Bottom Nav Placeholder" }
                 }
             }
         }
@@ -298,18 +300,14 @@ pub fn ConfirmDialog(
     #[props(default)] on_cancel: Option<EventHandler<MouseEvent>>,
 ) -> Element {
     rsx! {
-        div {
-            DialogOverlay {
-                open,
-                on_open_change: on_close,
-            }
+        Dialog {
+            default_open: open,
+            on_open_change: on_close,
+            DialogOverlay {}
             DialogContent {
-                open,
-                on_open_change: on_close,
                 DialogTitle { {title} }
                 DialogDescription { {description} }
                 DialogClose {
-                    on_open_change: on_close,
                     "×"
                 }
                 CardFooter {

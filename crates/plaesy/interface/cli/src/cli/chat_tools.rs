@@ -68,7 +68,7 @@ pub fn protocol(tools: &Tools) -> String {
         text.push_str(
             " Juga tersedia: {\"tool\":\"write_file\",\"path\":\"...\",\"content\":\"...\"} untuk \
              menulis berkas, dan {\"tool\":\"run_command\",\"command\":\"...\",\"args\":[...]} untuk \
-             menjalankan satu program tanpa shell.",
+             menjalankan satu program tanpa shell. Delegasi bertingkat: {\"tool\":\"delegate\",\"task\":\"...\",\"provider\":\"...\"}.",
         );
     } else {
         text.push_str(" Menulis berkas dan menjalankan perintah tidak diizinkan dalam sesi ini.");
@@ -219,6 +219,18 @@ pub fn execute_with(tools: &Tools, call: &Value, undo: &mut Vec<Checkpoint>) -> 
                 .collect();
             run_command(&tools.root, &text("command"), &args)
         }
+        "delegate" if !tools.allow_writes => Err(
+            "delegasi tidak diizinkan dalam sesi ini; sesi perlu dijalankan dengan --allow-writes"
+                .to_owned(),
+        ),
+        "delegate" => delegate_subagent(
+            &tools.root,
+            &text("task"),
+            &text("provider"),
+            tools.allow_writes,
+            tools.require_approval,
+            tools.web,
+        ),
         other => Err(format!("alat tidak dikenal: {other}")),
     };
     match result {
@@ -725,6 +737,43 @@ mod chat_tools_test;
 fn run_plaesy(root: &Path, args: &[&str]) -> Result<String, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     super::chat_tasks::run_command(root, &args)
+}
+
+fn delegate_subagent(
+    root: &Path,
+    task: &str,
+    provider: &str,
+    allow_writes: bool,
+    require_approval: bool,
+    web: bool,
+) -> Result<String, String> {
+    if task.trim().is_empty() {
+        return Err("task delegasi kosong".to_owned());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = std::process::Command::new(exe);
+    command
+        .args(["subagent", "start", "--path"])
+        .arg(root)
+        .args(["--task", task]);
+    if !provider.trim().is_empty() {
+        command.args(["--provider", provider]);
+    }
+    if allow_writes {
+        command.arg("--allow-writes");
+    }
+    if require_approval {
+        command.arg("--supervised");
+    }
+    if web {
+        command.arg("--web");
+    }
+    let output = command.output().map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
 }
 
 /// Fetches a URL for `web_fetch`. `https` for any host, `http` only for loopback, the same rule as

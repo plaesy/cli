@@ -22,7 +22,12 @@ fn opted_in(bind: &str) -> Layer {
 fn default_bind_is_loopback_8790() {
     let config = resolve(Layer::default(), Layer::default(), Layer::default()).expect("defaults");
     assert_eq!(config.bind, "127.0.0.1:8790".parse().expect("addr"));
-    assert_eq!(config.db, PathBuf::from(DEFAULT_DB));
+    assert_eq!(config.db, default_db_path());
+    assert!(
+        config.db.ends_with("server.sqlite"),
+        "{}",
+        config.db.display()
+    );
     assert!(config.tenancy.is_none());
     assert!(check_bind(&config, false).is_ok());
 }
@@ -307,7 +312,7 @@ async fn gap_bug_http_002() {
     );
     let origins = vec!["https://ui.example.test".to_owned()];
     let response = raw_request(
-        build_app(store, None, &origins, Some(verifier)),
+        build_app(store, None, &origins, Some(verifier), None),
         "OPTIONS /v1/ws HTTP/1.1\r\nHost: localhost\r\nOrigin: https://ui.example.test\r\nAccess-Control-Request-Method: GET\r\nAccess-Control-Request-Headers: authorization\r\nConnection: close\r\n\r\n",
     )
     .await;
@@ -330,7 +335,7 @@ async fn gap_bug_http_002() {
         .expect("verifier"),
     );
     let response = raw_request(
-        build_app(store, None, &origins, Some(verifier)),
+        build_app(store, None, &origins, Some(verifier), None),
         "OPTIONS /v1/documents/flows/test HTTP/1.1\r\nHost: localhost\r\nOrigin: https://ui.example.test\r\nAccess-Control-Request-Method: PUT\r\nAccess-Control-Request-Headers: authorization\r\nConnection: close\r\n\r\n",
     )
     .await;
@@ -392,7 +397,7 @@ fn response_complete(buffer: &[u8]) -> bool {
 async fn realtime_routes_are_not_mounted_without_oidc_settings() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
-    let app = build_app(store, None, &[], None);
+    let app = build_app(store, None, &[], None, None);
     let response = raw_request(
         app,
         "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
@@ -417,7 +422,7 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
     );
     let handshake = "GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: https://app.example.test\r\n\r\n";
     let response = raw_request(
-        build_app(store.clone(), None, &[], Some(verifier.clone())),
+        build_app(store.clone(), None, &[], Some(verifier.clone()), None),
         handshake,
     )
     .await;
@@ -430,7 +435,7 @@ async fn realtime_handshake_and_rest_reject_requests_without_token() {
     );
 
     let rest = "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-    let response = raw_request(build_app(store, None, &[], Some(verifier)), rest).await;
+    let response = raw_request(build_app(store, None, &[], Some(verifier), None), rest).await;
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }
 
@@ -454,9 +459,307 @@ async fn sqlite_backend_mounts_the_authenticated_tenancy_http_flow() {
         .expect("tenancy app");
     let docs = open_store(&directory.path().join("docs.sqlite")).expect("docs store");
     let response = raw_request(
-        build_app(docs, Some(tenancy), &[], Some(verifier)),
+        build_app(docs, Some(tenancy), &[], Some(verifier), None),
         "GET /v1/tenancy/orgs HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
     )
     .await;
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+}
+
+fn web_bundle() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("index.html"), "<html>shell-marker</html>").expect("index");
+    std::fs::write(dir.path().join("app.js"), "console.log('asset-marker');").expect("asset");
+    dir
+}
+
+#[tokio::test]
+async fn web_bundle_serves_assets_and_spa_deep_links() {
+    let bundle = web_bundle();
+    let store_dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&store_dir.path().join("docs.sqlite")).expect("store");
+    let app = with_web(
+        build_app(store, None, &[], None, None),
+        Some(bundle.path().to_path_buf()),
+    );
+    let asset = raw_request(
+        app.clone(),
+        "GET /app.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(asset.starts_with("HTTP/1.1 200"), "{asset}");
+    assert!(asset.contains("asset-marker"), "{asset}");
+    let deep_link = raw_request(
+        app,
+        "GET /flows/flw_1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(deep_link.starts_with("HTTP/1.1 200"), "{deep_link}");
+    assert!(deep_link.contains("shell-marker"), "{deep_link}");
+}
+
+#[tokio::test]
+async fn web_bundle_does_not_capture_api_routes() {
+    let bundle = web_bundle();
+    let store_dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&store_dir.path().join("docs.sqlite")).expect("store");
+    let app = with_web(
+        build_app(store, None, &[], None, None),
+        Some(bundle.path().to_path_buf()),
+    );
+    let response = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(!response.contains("shell-marker"), "{response}");
+}
+
+#[tokio::test]
+async fn no_web_bundle_leaves_unknown_paths_unanswered() {
+    let store_dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&store_dir.path().join("docs.sqlite")).expect("store");
+    let app = with_web(build_app(store, None, &[], None, None), None);
+    let response = raw_request(
+        app,
+        "GET /flows/flw_1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+}
+
+struct FixedTasks(Result<Vec<TaskSummary>, String>);
+
+impl TaskSource for FixedTasks {
+    fn list(&self) -> Result<Vec<TaskSummary>, String> {
+        self.0.clone()
+    }
+}
+
+fn one_task() -> TaskSummary {
+    TaskSummary {
+        spec: "plaesy-agent-platform".to_owned(),
+        topic: "plaesy-agent-platform".to_owned(),
+        status: "doing".to_owned(),
+        name: "high_feature-x".to_owned(),
+        title: "Judul uji".to_owned(),
+        phase: "implement".to_owned(),
+    }
+}
+
+fn local_store() -> (tempfile::TempDir, SharedStore) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = open_store(&dir.path().join("docs.sqlite")).expect("store");
+    (dir, store)
+}
+
+#[tokio::test]
+async fn local_app_serves_tasks_without_a_token() {
+    let (_dir, store) = local_store();
+    let app = build_local_app(store, 8790, Arc::new(FixedTasks(Ok(vec![one_task()]))));
+    let response = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: 127.0.0.1:8790\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("\"title\":\"Judul uji\""), "{response}");
+}
+
+#[tokio::test]
+async fn local_app_reports_an_unreadable_vault_as_unavailable() {
+    let (_dir, store) = local_store();
+    let app = build_local_app(
+        store,
+        8790,
+        Arc::new(FixedTasks(Err("tidak ada".to_owned()))),
+    );
+    let response = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: 127.0.0.1:8790\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 503"), "{response}");
+    assert!(
+        !response.contains("tidak ada"),
+        "detail must not leak: {response}"
+    );
+}
+
+#[tokio::test]
+async fn local_app_refuses_a_foreign_host_name() {
+    let (_dir, store) = local_store();
+    let app = build_local_app(store, 8790, Arc::new(FixedTasks(Ok(vec![one_task()]))))
+        .layer(axum::middleware::from_fn(require_loopback_host));
+    let foreign = raw_request(
+        app.clone(),
+        "GET /v1/tasks HTTP/1.1\r\nHost: evil.example:8790\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(foreign.starts_with("HTTP/1.1 403"), "{foreign}");
+    let local = raw_request(
+        app,
+        "GET /v1/tasks HTTP/1.1\r\nHost: localhost:8790\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(local.starts_with("HTTP/1.1 200"), "{local}");
+}
+
+#[test]
+fn loopback_host_check_accepts_only_loopback_names() {
+    for host in [
+        "127.0.0.1:8790",
+        "127.0.0.1",
+        "localhost:8790",
+        "[::1]:8790",
+    ] {
+        assert!(is_loopback_host(host), "{host} should be accepted");
+    }
+    for host in [
+        "evil.example:8790",
+        "127.0.0.1.nip.io",
+        "localhost.evil.example",
+        "",
+    ] {
+        assert!(!is_loopback_host(host), "{host} should be refused");
+    }
+}
+
+/// Settings go to a scratch folder that these route tests never read.
+fn build_local_app(store: SharedStore, port: u16, tasks: Arc<dyn TaskSource>) -> axum::Router {
+    let scratch = tempfile::tempdir().expect("tempdir");
+    super::build_local_app(
+        store,
+        port,
+        tasks,
+        SettingsStore::new(scratch.path().to_path_buf()),
+        None,
+    )
+}
+
+fn settings_app(dir: &std::path::Path) -> axum::Router {
+    let store = open_store(&dir.join("docs.sqlite")).expect("store");
+    super::build_local_app(
+        store,
+        8790,
+        Arc::new(FixedTasks(Ok(vec![one_task()]))),
+        SettingsStore::new(dir.to_path_buf()),
+        None,
+    )
+}
+
+fn put_request(origin: Option<&str>, body: &str) -> String {
+    let origin_line = origin
+        .map(|origin| format!("Origin: {origin}\r\n"))
+        .unwrap_or_default();
+    format!(
+        "PUT /v1/settings HTTP/1.1\r\nHost: 127.0.0.1:8790\r\n{origin_line}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[tokio::test]
+async fn settings_read_never_returns_the_key() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    SettingsStore::new(dir.path().to_path_buf())
+        .update(ChatSettingsUpdate {
+            thinking: false,
+            provider: "anthropic".to_owned(),
+            model: "claude-test".to_owned(),
+            endpoint: String::new(),
+            api_key: Some("sk-secret-value".to_owned()),
+        })
+        .expect("seed");
+    let response = raw_request(
+        settings_app(dir.path()),
+        "GET /v1/settings HTTP/1.1\r\nHost: 127.0.0.1:8790\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("\"api_key_set\":true"), "{response}");
+    assert!(
+        !response.contains("sk-secret-value"),
+        "key leaked: {response}"
+    );
+}
+
+#[tokio::test]
+async fn settings_write_is_refused_without_a_local_origin() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let body = r#"{"provider":"anthropic","model":"m","api_key":"sk-x"}"#;
+    let foreign = raw_request(
+        settings_app(dir.path()),
+        &put_request(Some("https://evil.example"), body),
+    )
+    .await;
+    assert!(foreign.starts_with("HTTP/1.1 403"), "{foreign}");
+    let missing = raw_request(settings_app(dir.path()), &put_request(None, body)).await;
+    assert!(missing.starts_with("HTTP/1.1 403"), "{missing}");
+    assert!(!dir.path().join(".env").exists(), "nothing may be written");
+}
+
+#[tokio::test]
+async fn settings_write_from_the_local_app_saves_and_hides_the_key() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let body = r#"{"provider":"anthropic","model":"claude-test","api_key":"sk-local-1"}"#;
+    let saved = raw_request(
+        settings_app(dir.path()),
+        &put_request(Some("http://127.0.0.1:8790"), body),
+    )
+    .await;
+    assert!(saved.starts_with("HTTP/1.1 200"), "{saved}");
+    assert!(!saved.contains("sk-local-1"), "key echoed: {saved}");
+    let env = std::fs::read_to_string(dir.path().join(".env")).expect("env");
+    assert!(env.contains("ANTHROPIC_API_KEY=sk-local-1"), "{env}");
+}
+
+#[tokio::test]
+async fn settings_write_reports_invalid_values_without_storing_them() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let body = r#"{"provider":"nope","model":"m"}"#;
+    let response = raw_request(
+        settings_app(dir.path()),
+        &put_request(Some("http://127.0.0.1:8790"), body),
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    assert!(!dir.path().join("config.toml").exists());
+}
+
+/// Restore hanya dari origin lokal. Tanpa Origin, permintaan ditolak sebelum menyentuh file.
+#[tokio::test]
+async fn checkpoint_restore_refuses_a_request_without_the_local_origin() {
+    let (_dir, store) = local_store();
+    let app = build_local_app(store, 8790, Arc::new(FixedTasks(Ok(Vec::new()))));
+    let response = raw_request(
+        app,
+        "POST /v1/checkpoints/cp-1/restore HTTP/1.1
+Host: 127.0.0.1:8790
+Content-Length: 0
+Connection: close
+
+",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+}
+
+/// Id checkpoint yang tidak dikenal menghasilkan 400 dengan pesan, bukan 500.
+#[tokio::test]
+async fn checkpoint_restore_reports_an_unknown_id() {
+    let (_dir, store) = local_store();
+    let app = build_local_app(store, 8790, Arc::new(FixedTasks(Ok(Vec::new()))));
+    let response = raw_request(
+        app,
+        "POST /v1/checkpoints/cp-9/restore HTTP/1.1
+Host: 127.0.0.1:8790
+Origin: http://127.0.0.1:8790
+Content-Length: 0
+Connection: close
+
+",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    assert!(response.contains("tidak ditemukan"), "{response}");
 }

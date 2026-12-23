@@ -185,6 +185,8 @@ fn select_line_range(text: &str, range: Option<(usize, usize)>) -> Result<String
 }
 
 fn is_sensitive_reference(path: &Path) -> bool {
+    // Windows paths use `\`; match on `/` so the rules below apply on every platform.
+    let normalized = path.to_string_lossy().replace('\\', "/");
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let Some(home) = home else {
         return false;
@@ -192,7 +194,7 @@ fn is_sensitive_reference(path: &Path) -> bool {
     let home = std::fs::canonicalize(home).unwrap_or_default();
     let path = path.to_string_lossy().to_ascii_lowercase();
     let home = home.to_string_lossy().to_ascii_lowercase();
-    let relative = path.strip_prefix(&home).unwrap_or(&path);
+    let relative = Path::new(&normalized).strip_prefix(&home).map_or(normalized.as_str(), |rel| rel.to_str().unwrap_or(""));
     [
         ".ssh/",
         ".aws/",
@@ -213,9 +215,9 @@ fn is_sensitive_reference(path: &Path) -> bool {
     ]
     .iter()
     .any(|needle| relative == needle.trim_start_matches('/') || relative.starts_with(needle))
-        || path.ends_with("/.env")
-        || path.contains("/.env.")
-        || path.ends_with("/auth.json")
+        || normalized.ends_with("/.env")
+        || normalized.contains("/.env.")
+        || normalized.ends_with("/auth.json")
 }
 
 fn repo_root(path: &Path) -> Option<PathBuf> {
