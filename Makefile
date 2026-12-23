@@ -1,4 +1,4 @@
-.PHONY: help build release test test-one lint fmt fmt-check bench eval lme docs clean model verify reload audit package check-artifacts
+.PHONY: help build release test test-one lint fmt fmt-check bench eval lme docs clean model verify reload web-bundle-dev audit package check-artifacts web-bundle web-css
 
 help:
 	@echo "Plaesy CLI - build targets"
@@ -57,13 +57,23 @@ audit:
 # Local packaging of the release binary, equivalent to the old CI bundle step.
 # Unix-style recipe; on Windows run it from Git Bash or WSL.
 PACKAGE_PLATFORM ?= $(shell uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')-$(shell uname -m 2>/dev/null)
-package: release
+package: release web-bundle
 	@rm -rf dist/package && mkdir -p dist/package
 	cp target/release/plaesy dist/package/
+	cp -r target/dx/plaesy-web/release/web/public dist/package/web
 	cp LICENSE dist/package/
-	tar -czf dist/plaesy-$(PACKAGE_PLATFORM).tar.gz -C dist/package plaesy LICENSE
+	tar -czf dist/plaesy-$(PACKAGE_PLATFORM).tar.gz -C dist/package plaesy web LICENSE
 	cd dist && sha256sum plaesy-$(PACKAGE_PLATFORM).tar.gz > SHA256SUMS
 	@echo "Packaged dist/plaesy-$(PACKAGE_PLATFORM).tar.gz"
+
+# Web client bundle, built by the maintainer with the Dioxus CLI (`dx`). End users do not need dx:
+# the bundle ships in the archive next to the binary as web/.
+# Tailwind stylesheet from the shadcn theme and the classes the client uses (scripts/build-web-css.py).
+web-css:
+	python3 scripts/build-web-css.py
+
+web-bundle: web-css
+	dx build --release --platform web --package plaesy-interface-client --bin plaesy-web --features web
 
 # Read-only: lists .plaesy paths that are machine-local state and should not be tracked.
 check-artifacts:
@@ -91,8 +101,15 @@ else
 CARGO ?= cargo
 endif
 
-reload:
+reload: web-bundle-dev
 	$(CARGO) build --locked --bin plaesy
 	$(CARGO) run --locked --bin plaesy -- install
+
+# Bundle web debug yang disalin ke target/debug/web, tempat `plaesy install` mencarinya. Tanpa ini
+# `reload` memasang binary baru tetapi UI web lama.
+web-bundle-dev:
+	dx build --platform web --package plaesy-interface-client --bin plaesy-web --features web
+	rm -rf target/debug/web
+	cp -r target/dx/plaesy-web/debug/web/public target/debug/web
 
 .DEFAULT_GOAL := help

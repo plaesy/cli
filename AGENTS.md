@@ -7,6 +7,14 @@ This file gives coding agents guidance for working in this repository.
 
 See also "~/_/AGENTS.md", ".agents/skills/using-plaesy", ".agents/skills/learning", and ".agents/skills/rust".
 
+## Feature status (read before planning)
+
+- Before planning work, read `docs/platform/feature-registry.tsv`. Each row is a capability with a status (`done`, `partial`, `missing`, `deferred`) and repo evidence paths.
+- Do not re-plan a capability whose row is `done`. Continue a `partial` row from its notes.
+- Validate the registry with `python3 scripts/check_feature_registry.py`. It fails when an evidence path does not exist.
+- When you implement a capability, update its row (status and evidence) in the same change.
+- The web page `/projects` (and `GET /v1/projects/current/artifacts`) shows ADRs, specs, plans, and this registry.
+
 ## Agent skills
 
 ### Issue tracker
@@ -19,7 +27,7 @@ Use the canonical labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Use the multi-context layout: root `GLOSSARY.md` indexes context glossaries and defines shared terms. See `docs/agents/domain.md`.
+Use one glossary: `docs/glossary.md` is the index, and the detailed definitions are in `docs/glossary/*.md`. See `docs/agents/domain.md`.
 
 ## Repository state
 
@@ -158,9 +166,5 @@ Issues live in GitHub Issues for `plaesy/cli` (uses `gh`). See `docs/agents/issu
 ### Triage labels
 
 Five canonical triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 - The Makefile's `test-one` runs `cargo test --workspace`, which conflicts with the rule to avoid workspace compiles during work. Use the scoped `cargo test -p <crate>` form instead, and leave the Makefile as it is until the owner decides.
