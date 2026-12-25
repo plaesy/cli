@@ -163,7 +163,10 @@ async fn apply_action(
         Ok(Err(RunError::NotFound)) => error(StatusCode::NOT_FOUND, "task tidak ditemukan"),
         Ok(Err(RunError::Refused(action))) => error(
             StatusCode::CONFLICT,
-            &format!("aksi ditolak: task harus di status {}", expected_status(action)),
+            &format!(
+                "aksi ditolak: task harus di status {}",
+                expected_status(action)
+            ),
         ),
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "aksi gagal dijalankan"),
     }

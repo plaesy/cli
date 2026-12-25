@@ -45,7 +45,10 @@ pub struct CheckpointPolicy {
 
 impl Default for CheckpointPolicy {
     fn default() -> Self {
-        Self { retention_days: 30, max_snapshots: 50 }
+        Self {
+            retention_days: 30,
+            max_snapshots: 50,
+        }
     }
 }
 
@@ -98,7 +101,12 @@ impl Shadow {
     /// # Errors
     ///
     /// git fails while reading the workspace or writing the store.
-    pub fn record(&self, workspace: &Path, session: &str, label: &str) -> Result<Option<String>, String> {
+    pub fn record(
+        &self,
+        workspace: &Path,
+        session: &str,
+        label: &str,
+    ) -> Result<Option<String>, String> {
         let tree = self.snapshot(workspace)?;
         let refname = session_ref(workspace, session);
         let parent = self.resolve(&refname);
@@ -130,12 +138,25 @@ impl Shadow {
     /// # Errors
     ///
     /// The same as [`Shadow::undo`].
-    pub fn undo_file(&self, workspace: &Path, session: &str, path: &str, force: bool) -> Result<Restore, String> {
+    pub fn undo_file(
+        &self,
+        workspace: &Path,
+        session: &str,
+        path: &str,
+        force: bool,
+    ) -> Result<Restore, String> {
         let path = path.trim().trim_start_matches("./").replace('\\', "/");
         self.undo_paths(workspace, session, Some(&path), force, None)
     }
 
-    fn undo_paths(&self, workspace: &Path, session: &str, only: Option<&str>, force: bool, at: Option<&str>) -> Result<Restore, String> {
+    fn undo_paths(
+        &self,
+        workspace: &Path,
+        session: &str,
+        only: Option<&str>,
+        force: bool,
+        at: Option<&str>,
+    ) -> Result<Restore, String> {
         let refname = session_ref(workspace, session);
         let top = self
             .resolve(&refname)
@@ -154,9 +175,14 @@ impl Shadow {
         let target = self.tree_of(&head)?;
         let current = self.snapshot(workspace)?;
         if current != target {
-            let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
             let commit = self.commit_tree(&current, None, "pre-undo")?;
-            self.update_ref(&format!("refs/plaesy/{}/pre-undo/{stamp}", workspace_key(workspace)), &commit)?;
+            self.update_ref(
+                &format!("refs/plaesy/{}/pre-undo/{stamp}", workspace_key(workspace)),
+                &commit,
+            )?;
         }
 
         let mut ledger = self.load_ledger(workspace)?;
@@ -168,7 +194,9 @@ impl Shadow {
             let abs = workspace.join(&path);
             let on_disk = self.disk_oid(&abs)?;
             // A file edited after the agent's last write belongs to the user.
-            let user_owned = on_disk.as_ref().is_some_and(|oid| ledger.get(&path) != Some(oid));
+            let user_owned = on_disk
+                .as_ref()
+                .is_some_and(|oid| ledger.get(&path) != Some(oid));
             if user_owned && !force {
                 report.skipped.push(path);
                 continue;
@@ -222,7 +250,11 @@ impl Shadow {
     /// # Errors
     ///
     /// git fails while reading the workspace.
-    pub fn changed_since(&self, workspace: &Path, session: &str) -> Result<Vec<(char, String)>, String> {
+    pub fn changed_since(
+        &self,
+        workspace: &Path,
+        session: &str,
+    ) -> Result<Vec<(char, String)>, String> {
         let Some(head) = self.resolve(&session_ref(workspace, session)) else {
             return Ok(Vec::new());
         };
@@ -237,7 +269,12 @@ impl Shadow {
     /// # Errors
     ///
     /// `commit` is not a checkpoint of this session, or a file cannot be written.
-    pub fn restore_to(&self, workspace: &Path, session: &str, commit: &str) -> Result<Restore, String> {
+    pub fn restore_to(
+        &self,
+        workspace: &Path,
+        session: &str,
+        commit: &str,
+    ) -> Result<Restore, String> {
         self.undo_paths(workspace, session, None, false, Some(commit))
     }
 
@@ -312,15 +349,30 @@ impl Shadow {
     /// # Errors
     ///
     /// git fails while reading or rewriting the stack.
-    pub fn prune(&self, workspace: &Path, session: &str, days: u64, max: usize, now: u64) -> Result<usize, String> {
+    pub fn prune(
+        &self,
+        workspace: &Path,
+        session: &str,
+        days: u64,
+        max: usize,
+        now: u64,
+    ) -> Result<usize, String> {
         let refname = session_ref(workspace, session);
         let Some(head) = self.resolve(&refname) else {
             return Ok(0);
         };
         // Newest first, one commit per line.
-        let chain: Vec<String> = self.run_text(&["rev-list", &head])?.lines().map(str::to_owned).collect();
+        let chain: Vec<String> = self
+            .run_text(&["rev-list", &head])?
+            .lines()
+            .map(str::to_owned)
+            .collect();
         let cutoff = (days > 0).then(|| now.saturating_sub(days.saturating_mul(86_400)));
-        let mut keep = if max > 0 { chain.len().min(max) } else { chain.len() };
+        let mut keep = if max > 0 {
+            chain.len().min(max)
+        } else {
+            chain.len()
+        };
         if let Some(cut) = cutoff {
             let mut within = 0;
             for commit in &chain {
@@ -356,7 +408,10 @@ impl Shadow {
         }
         if let Some(cut) = cutoff {
             let prefix = format!("refs/plaesy/{}/pre-undo", workspace_key(workspace));
-            for name in self.run_text(&["for-each-ref", "--format=%(refname)", &prefix])?.lines() {
+            for name in self
+                .run_text(&["for-each-ref", "--format=%(refname)", &prefix])?
+                .lines()
+            {
                 let stamp_ms = name.rsplit('/').next().and_then(|s| s.parse::<u64>().ok());
                 if stamp_ms.is_some_and(|ms| ms / 1000 < cut) {
                     self.run_text(&["update-ref", "-d", name])?;
@@ -371,14 +426,28 @@ impl Shadow {
     /// # Errors
     ///
     /// git fails while listing or rewriting a stack.
-    pub fn prune_all(&self, workspace: &Path, policy: &CheckpointPolicy, now: u64) -> Result<usize, String> {
+    pub fn prune_all(
+        &self,
+        workspace: &Path,
+        policy: &CheckpointPolicy,
+        now: u64,
+    ) -> Result<usize, String> {
         let prefix = format!("refs/plaesy/{}/sessions/", workspace_key(workspace));
         let mut dropped = 0;
-        for name in self.run_text(&["for-each-ref", "--format=%(refname)", &prefix])?.lines() {
+        for name in self
+            .run_text(&["for-each-ref", "--format=%(refname)", &prefix])?
+            .lines()
+        {
             let Some(session) = name.strip_prefix(&prefix) else {
                 continue;
             };
-            dropped += self.prune(workspace, session, policy.retention_days, policy.max_snapshots, now)?;
+            dropped += self.prune(
+                workspace,
+                session,
+                policy.retention_days,
+                policy.max_snapshots,
+                now,
+            )?;
         }
         Ok(dropped)
     }
@@ -391,11 +460,17 @@ impl Shadow {
     pub fn sessions(&self, workspace: &Path) -> Result<Vec<(String, usize)>, String> {
         let prefix = format!("refs/plaesy/{}/sessions/", workspace_key(workspace));
         let mut out = Vec::new();
-        for name in self.run_text(&["for-each-ref", "--format=%(refname)", &prefix])?.lines() {
+        for name in self
+            .run_text(&["for-each-ref", "--format=%(refname)", &prefix])?
+            .lines()
+        {
             let Some(session) = name.strip_prefix(&prefix) else {
                 continue;
             };
-            let count = self.run_text(&["rev-list", "--count", name])?.parse::<usize>().unwrap_or(0);
+            let count = self
+                .run_text(&["rev-list", "--count", name])?
+                .parse::<usize>()
+                .unwrap_or(0);
             out.push((session.to_owned(), count));
         }
         Ok(out)
@@ -423,7 +498,10 @@ impl Shadow {
         }
         if session.is_none() {
             let prefix = format!("refs/plaesy/{key}/pre-undo");
-            for name in self.run_text(&["for-each-ref", "--format=%(refname)", &prefix])?.lines() {
+            for name in self
+                .run_text(&["for-each-ref", "--format=%(refname)", &prefix])?
+                .lines()
+            {
                 self.run_text(&["update-ref", "-d", name])?;
             }
             let ledger = self.ledger_path(workspace);
@@ -467,8 +545,18 @@ impl Shadow {
         if let Some(parent) = index.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        run(&self.git_dir, Some(workspace), Some(&index), &["add", "-A", "--", "."])?;
-        Ok(text(&run(&self.git_dir, Some(workspace), Some(&index), &["write-tree"])?))
+        run(
+            &self.git_dir,
+            Some(workspace),
+            Some(&index),
+            &["add", "-A", "--", "."],
+        )?;
+        Ok(text(&run(
+            &self.git_dir,
+            Some(workspace),
+            Some(&index),
+            &["write-tree"],
+        )?))
     }
 
     fn commit_tree(&self, tree: &str, parent: Option<&str>, label: &str) -> Result<String, String> {
@@ -484,7 +572,9 @@ impl Shadow {
     }
 
     fn resolve(&self, name: &str) -> Option<String> {
-        self.run_text(&["rev-parse", "-q", "--verify", name]).ok().filter(|s| !s.is_empty())
+        self.run_text(&["rev-parse", "-q", "--verify", name])
+            .ok()
+            .filter(|s| !s.is_empty())
     }
 
     fn tree_of(&self, commit: &str) -> Result<String, String> {
@@ -494,7 +584,12 @@ impl Shadow {
     /// Files that differ between two trees, as `(status, path)` with status `A`, `M`, or `D`. The
     /// status describes going from `from` to `to`.
     fn changed_paths(&self, from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
-        let out = run(&self.git_dir, None, None, &["diff-tree", "-r", "-z", "--name-status", from, to])?;
+        let out = run(
+            &self.git_dir,
+            None,
+            None,
+            &["diff-tree", "-r", "-z", "--name-status", from, to],
+        )?;
         let fields: Vec<String> = out
             .split(|byte| *byte == 0)
             .filter(|field| !field.is_empty())
@@ -511,7 +606,12 @@ impl Shadow {
     }
 
     fn show(&self, tree: &str, path: &str) -> Result<Vec<u8>, String> {
-        run(&self.git_dir, None, None, &["show", &format!("{tree}:{path}")])
+        run(
+            &self.git_dir,
+            None,
+            None,
+            &["show", &format!("{tree}:{path}")],
+        )
     }
 
     fn disk_oid(&self, abs: &Path) -> Result<Option<String>, String> {
@@ -527,7 +627,9 @@ impl Shadow {
     }
 
     fn ledger_path(&self, workspace: &Path) -> PathBuf {
-        self.git_dir.join("ledger").join(format!("{}.json", workspace_key(workspace)))
+        self.git_dir
+            .join("ledger")
+            .join(format!("{}.json", workspace_key(workspace)))
     }
 
     fn load_ledger(&self, workspace: &Path) -> Result<BTreeMap<String, String>, String> {
@@ -539,7 +641,11 @@ impl Shadow {
         serde_json::from_slice(&bytes).map_err(|e| e.to_string())
     }
 
-    fn save_ledger(&self, workspace: &Path, ledger: &BTreeMap<String, String>) -> Result<(), String> {
+    fn save_ledger(
+        &self,
+        workspace: &Path,
+        ledger: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
         let path = self.ledger_path(workspace);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -569,7 +675,12 @@ pub fn summary(report: &Restore) -> String {
 }
 
 /// Runs git against the shadow store. `work` and `index` are set only for snapshots.
-fn run(git_dir: &Path, work: Option<&Path>, index: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, String> {
+fn run(
+    git_dir: &Path,
+    work: Option<&Path>,
+    index: Option<&Path>,
+    args: &[&str],
+) -> Result<Vec<u8>, String> {
     run_env(git_dir, work, index, args, &[])
 }
 
@@ -583,7 +694,14 @@ fn run_env(
 ) -> Result<Vec<u8>, String> {
     let mut command = Command::new("git");
     command
-        .args(["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.longpaths=true"])
+        .args([
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.safecrlf=false",
+            "-c",
+            "core.longpaths=true",
+        ])
         .arg("--git-dir")
         .arg(git_dir)
         .env("GIT_AUTHOR_NAME", "plaesy")
@@ -600,7 +718,9 @@ fn run_env(
         command.env("GIT_INDEX_FILE", index);
     }
     command.args(args);
-    let output = command.output().map_err(|e| format!("git tidak bisa dijalankan: {e}"))?;
+    let output = command
+        .output()
+        .map_err(|e| format!("git tidak bisa dijalankan: {e}"))?;
     if output.status.success() {
         Ok(output.stdout)
     } else {
@@ -616,15 +736,29 @@ fn text(bytes: &[u8]) -> String {
 fn workspace_key(workspace: &Path) -> String {
     let canonical = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
-    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn session_ref(workspace: &Path, session: &str) -> String {
     let safe: String = session
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    let safe = if safe.is_empty() { "default".to_owned() } else { safe };
+    let safe = if safe.is_empty() {
+        "default".to_owned()
+    } else {
+        safe
+    };
     format!("refs/plaesy/{}/sessions/{safe}", workspace_key(workspace))
 }
 

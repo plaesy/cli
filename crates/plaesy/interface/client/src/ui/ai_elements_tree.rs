@@ -47,11 +47,19 @@ impl DirNode {
 
     fn flatten(&self, depth: usize, rows: &mut Vec<TreeRow>) {
         for (name, child) in &self.dirs {
-            rows.push(TreeRow { depth, name: name.clone(), is_dir: true });
+            rows.push(TreeRow {
+                depth,
+                name: name.clone(),
+                is_dir: true,
+            });
             child.flatten(depth + 1, rows);
         }
         for name in &self.files {
-            rows.push(TreeRow { depth, name: name.clone(), is_dir: false });
+            rows.push(TreeRow {
+                depth,
+                name: name.clone(),
+                is_dir: false,
+            });
         }
     }
 }
@@ -63,7 +71,10 @@ pub fn tree_rows(paths: &[String]) -> Vec<TreeRow> {
     let mut root = DirNode::default();
     for path in paths {
         let normalized = path.replace('\\', "/");
-        let parts: Vec<&str> = normalized.split('/').filter(|part| !part.is_empty()).collect();
+        let parts: Vec<&str> = normalized
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
         root.insert(&parts);
     }
     let mut rows = Vec::new();
@@ -98,8 +109,15 @@ mod tests {
 
     #[test]
     fn tree_lists_folders_before_files_at_each_level() {
-        let rows = tree_rows(&["src/a.rs".to_owned(), "src/b/c.rs".to_owned(), "README.md".to_owned()]);
-        let shape: Vec<(usize, &str, bool)> = rows.iter().map(|r| (r.depth, r.name.as_str(), r.is_dir)).collect();
+        let rows = tree_rows(&[
+            "src/a.rs".to_owned(),
+            "src/b/c.rs".to_owned(),
+            "README.md".to_owned(),
+        ]);
+        let shape: Vec<(usize, &str, bool)> = rows
+            .iter()
+            .map(|r| (r.depth, r.name.as_str(), r.is_dir))
+            .collect();
         assert_eq!(
             shape,
             vec![
@@ -118,8 +136,16 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                TreeRow { depth: 0, name: "sub".into(), is_dir: true },
-                TreeRow { depth: 1, name: "x.txt".into(), is_dir: false },
+                TreeRow {
+                    depth: 0,
+                    name: "sub".into(),
+                    is_dir: true
+                },
+                TreeRow {
+                    depth: 1,
+                    name: "x.txt".into(),
+                    is_dir: false
+                },
             ]
         );
     }

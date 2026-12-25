@@ -54,16 +54,326 @@ fn text_reply(text: &str) -> TurnReply {
 }
 
 fn call_reply(id: &str, name: &str, input: Value) -> TurnReply {
+    call_replies(&[(id, name, input)])
+}
+
+fn call_replies(calls: &[(&str, &str, Value)]) -> TurnReply {
     TurnReply {
-        blocks: vec![Block::ToolUse {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            input,
-        }],
+        blocks: calls
+            .iter()
+            .map(|(id, name, input)| Block::ToolUse {
+                id: (*id).to_owned(),
+                name: (*name).to_owned(),
+                input: input.clone(),
+            })
+            .collect(),
         stop_reason: "tool_use".to_owned(),
         input_tokens: None,
         output_tokens: None,
     }
+}
+
+#[test]
+fn multiple_tool_calls_in_one_reply_return_all_results() {
+    let (_dir, sandbox) = workspace();
+    let provider = Scripted::new(vec![
+        Ok(call_replies(&[
+            ("t1", "read_file", json!({ "path": "a.txt" })),
+            ("t2", "list_dir", json!({})),
+        ])),
+        Ok(text_reply("Selesai.")),
+    ]);
+    let (result, events) = run_collecting(&provider, &sandbox);
+
+    assert_eq!(result, Ok("Selesai.".to_owned()));
+    let names: Vec<&str> = events.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "chat.tool_call",
+            "chat.tool_call",
+            "chat.tool_result",
+            "chat.sources",
+            "chat.tool_result",
+        ]
+    );
+    let seen = provider.seen.lock().expect("seen");
+    let result_blocks = &seen[1].last().expect("tool results").blocks;
+    assert_eq!(result_blocks.len(), 2);
+    assert!(matches!(
+        &result_blocks[0],
+        Block::ToolResult { tool_use_id, content, is_error: false }
+            if tool_use_id == "t1" && content == "isi a"
+    ));
+    assert!(matches!(
+        &result_blocks[1],
+        Block::ToolResult { tool_use_id, content, is_error: false }
+            if tool_use_id == "t2" && content.contains("a.txt")
+    ));
+}
+
+#[test]
+fn read_only_calls_run_concurrently_and_return_results_in_provider_order() {
+    let (dir, sandbox) = workspace();
+    fs::write(dir.path().join("b.txt"), "isi b").expect("write second file");
+    let provider = Scripted::new(vec![
+        Ok(call_replies(&[
+            ("t1", "read_file", json!({ "path": "a.txt" })),
+            ("t2", "read_file", json!({ "path": "b.txt" })),
+        ])),
+        Ok(text_reply("Selesai.")),
+    ]);
+    let (result, events) = run_collecting(&provider, &sandbox);
+    assert_eq!(result, Ok("Selesai.".to_owned()));
+    let names: Vec<&str> = events.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "chat.tool_call",
+            "chat.tool_call",
+            "chat.tool_result",
+            "chat.sources",
+            "chat.tool_result",
+            "chat.sources",
+        ]
+    );
+    let seen = provider.seen.lock().expect("seen");
+    let result_blocks = &seen[1].last().expect("tool results").blocks;
+    assert!(matches!(
+        &result_blocks[0],
+        Block::ToolResult { tool_use_id, content, is_error: false }
+            if tool_use_id == "t1" && content == "isi a"
+    ));
+    assert!(matches!(
+        &result_blocks[1],
+        Block::ToolResult { tool_use_id, content, is_error: false }
+            if tool_use_id == "t2" && content == "isi b"
+    ));
+    let calls: Vec<&str> = events
+        .iter()
+        .filter(|(kind, _)| kind == "chat.tool_call")
+        .map(|(_, data)| data["call_id"].as_str().expect("call id"))
+        .collect();
+    assert_eq!(calls, vec!["t1", "t2"]);
+}
+
+#[test]
+fn parallel_read_runner_overlaps_workers_and_preserves_call_order() {
+    let calls = vec![
+        ("one".to_owned(), "read_file".to_owned(), json!(1)),
+        ("two".to_owned(), "list_dir".to_owned(), json!(2)),
+    ];
+    let entered = std::sync::atomic::AtomicUsize::new(0);
+    let both_entered = std::sync::Barrier::new(2);
+    let outcomes = run_parallel_reads(&calls, |_, input| {
+        entered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        both_entered.wait();
+        Ok(input.to_string())
+    });
+    assert_eq!(entered.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(outcomes, vec![Ok("1".to_owned()), Ok("2".to_owned())]);
+}
+
+#[test]
+fn oversized_tool_reply_is_refused_before_any_call_runs() {
+    let (dir, sandbox) = workspace();
+    let calls: Vec<(String, String, Value)> = (0..=MAX_CALLS_PER_REPLY)
+        .map(|index| {
+            (
+                format!("id-{index}"),
+                "write_file".to_owned(),
+                json!({ "path": "a.txt", "content": "changed" }),
+            )
+        })
+        .collect();
+    let reply = TurnReply {
+        blocks: calls
+            .iter()
+            .map(|(id, name, input)| Block::ToolUse {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.clone(),
+            })
+            .collect(),
+        stop_reason: "tool_use".to_owned(),
+        input_tokens: None,
+        output_tokens: None,
+    };
+    let provider = Scripted::new(vec![Ok(reply)]);
+    let mut events = Vec::new();
+    let error = run(
+        &provider,
+        Some(&sandbox),
+        "write many files",
+        Duration::from_secs(5),
+        None,
+        &mut |kind, data| events.push((kind.to_owned(), data)),
+        &mut |_| true,
+    )
+    .expect_err("over-limit reply refused");
+
+    assert_eq!(
+        error,
+        "balasan memuat lebih dari 10 panggilan tool; tidak ada yang dijalankan"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).expect("unchanged file"),
+        "isi a"
+    );
+    assert!(!events.iter().any(|(kind, _)| kind == "chat.tool_call"));
+}
+
+#[test]
+fn empty_tool_call_id_is_refused_before_any_call_runs() {
+    let (dir, sandbox) = workspace();
+    let provider = Scripted::new(vec![Ok(call_reply(
+        "  ",
+        "write_file",
+        json!({ "path": "a.txt", "content": "changed" }),
+    ))]);
+    let error = run(
+        &provider,
+        Some(&sandbox),
+        "write file",
+        Duration::from_secs(5),
+        None,
+        &mut |_, _| {},
+        &mut |_| true,
+    )
+    .expect_err("empty ID refused");
+
+    assert_eq!(
+        error,
+        "balasan memuat ID panggilan tool kosong; tidak ada yang dijalankan"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).expect("unchanged file"),
+        "isi a"
+    );
+}
+
+#[test]
+fn duplicate_tool_call_ids_are_refused_before_any_call_runs() {
+    let (dir, sandbox) = workspace();
+    let reply = TurnReply {
+        blocks: (0..2)
+            .map(|_| Block::ToolUse {
+                id: "duplicate".to_owned(),
+                name: "write_file".to_owned(),
+                input: json!({ "path": "a.txt", "content": "changed" }),
+            })
+            .collect(),
+        stop_reason: "tool_use".to_owned(),
+        input_tokens: None,
+        output_tokens: None,
+    };
+    let provider = Scripted::new(vec![Ok(reply)]);
+    let error = run(
+        &provider,
+        Some(&sandbox),
+        "write same file twice",
+        Duration::from_secs(5),
+        None,
+        &mut |_, _| {},
+        &mut |_| true,
+    )
+    .expect_err("duplicate IDs refused");
+
+    assert_eq!(
+        error,
+        "balasan memuat ID panggilan tool duplikat; tidak ada yang dijalankan"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).expect("unchanged file"),
+        "isi a"
+    );
+}
+
+#[test]
+fn mutating_batch_calls_preserve_serial_order_and_visibility() {
+    let (dir, sandbox) = workspace();
+    let provider = Scripted::new(vec![
+        Ok(call_replies(&[
+            (
+                "write",
+                "write_file",
+                json!({ "path": "a.txt", "content": "first" }),
+            ),
+            ("read", "read_file", json!({ "path": "a.txt" })),
+        ])),
+        Ok(text_reply("Selesai.")),
+    ]);
+    let mut events = Vec::new();
+    let result = run(
+        &provider,
+        Some(&sandbox),
+        "tulis lalu baca a.txt",
+        Duration::from_secs(5),
+        None,
+        &mut |kind, data| events.push((kind.to_owned(), data)),
+        &mut |_| true,
+    );
+
+    assert_eq!(result, Ok("Selesai.".to_owned()));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).expect("written file"),
+        "first"
+    );
+    let seen = provider.seen.lock().expect("seen");
+    let result_blocks = &seen[1].last().expect("tool results").blocks;
+    assert!(matches!(
+        &result_blocks[0],
+        Block::ToolResult { tool_use_id, is_error: false, .. } if tool_use_id == "write"
+    ));
+    assert!(matches!(
+        &result_blocks[1],
+        Block::ToolResult { tool_use_id, content, is_error: false }
+            if tool_use_id == "read" && content == "first"
+    ));
+}
+
+fn web_enabled_workspace() -> (TempDir, Sandbox) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("a.txt"), "isi a").expect("write");
+    let sandbox = Sandbox::new(dir.path()).expect("sandbox").with_web(true);
+    (dir, sandbox)
+}
+
+#[test]
+fn parallel_batch_gate_allows_web_search_only_when_web_is_enabled() {
+    let (_dir, sandbox) = workspace();
+    let (_web_dir, web_sandbox) = web_enabled_workspace();
+    let search = vec![(
+        "s".to_owned(),
+        "web_search".to_owned(),
+        json!({"query":"q"}),
+    )];
+    let mixed = vec![
+        (
+            "r".to_owned(),
+            "read_file".to_owned(),
+            json!({"path":"a.txt"}),
+        ),
+        (
+            "s".to_owned(),
+            "web_search".to_owned(),
+            json!({"query":"q"}),
+        ),
+    ];
+    let unknown = vec![("x".to_owned(), "unknown".to_owned(), json!({}))];
+
+    let fetch = vec![(
+        "f".to_owned(),
+        "web_fetch".to_owned(),
+        json!({"url":"https://example.com"}),
+    )];
+    assert!(!can_parallelize_reads(&search, Some(&sandbox)));
+    assert!(!can_parallelize_reads(&fetch, Some(&sandbox)));
+    assert!(can_parallelize_reads(&search, Some(&web_sandbox)));
+    assert!(can_parallelize_reads(&fetch, Some(&web_sandbox)));
+    assert!(can_parallelize_reads(&mixed, Some(&web_sandbox)));
+    assert!(!can_parallelize_reads(&unknown, Some(&web_sandbox)));
+    assert!(!can_parallelize_reads(&search, None));
 }
 
 fn workspace() -> (TempDir, Sandbox) {

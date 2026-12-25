@@ -18,7 +18,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use ratatui::Frame;
 
-use super::chat::{BLOCK_FENCE, CONTEXT_WINDOW_TOKENS, STATE_MARK, TURN_MARK, USAGE_MARK};
+use super::chat::{BLOCK_FENCE, STATE_MARK, TURN_MARK, USAGE_MARK};
 use super::chat_text::Lang;
 
 /// Most lines kept in the conversation view. Older lines are dropped.
@@ -351,17 +351,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "show version and host platform",
         "lihat versi dan platform",
     ),
-    (
-        "/undo",
-        "undo the last file write",
-        "batalkan tulisan file terakhir",
-    ),
     ("/todo", "keep a session checklist", "daftar tugas sesi"),
     ("/find", "search the saved chats", "cari di chat tersimpan"),
     (
         "/skill",
         "load a skill into this session",
         "muat skill ke sesi ini",
+    ),
+    (
+        "/bundle",
+        "load a skill bundle into this session",
+        "muat bundle skill ke sesi ini",
     ),
     (
         "/model",
@@ -703,10 +703,9 @@ impl Screen {
     /// provider reports a count.
     fn usage_text(&self) -> String {
         let context = match self.context_tokens {
-            Some(used) => format!(
-                "ctx {}% · ",
-                used * 100 / CONTEXT_WINDOW_TOKENS.max(1) as u64
-            ),
+            Some(used) => {
+                format!("ctx {used} · ")
+            }
             None => String::new(),
         };
         if self.tokens_in == 0 && self.tokens_out == 0 {

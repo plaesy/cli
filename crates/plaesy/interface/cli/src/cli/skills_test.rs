@@ -13,6 +13,38 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).expect("read test file")
 }
 
+#[cfg(unix)]
+#[test]
+fn bundle_member_check_uses_safe_skill_loader() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let skills = temp.path().join("skills");
+    write(&skills.join("valid/SKILL.md"), "valid skill");
+    write(&temp.path().join("outside/SKILL.md"), "outside skill");
+    symlink(temp.path().join("outside"), skills.join("linked-dir")).expect("directory symlink");
+    fs::create_dir_all(skills.join("linked-file")).expect("skill directory");
+    symlink(
+        temp.path().join("outside/SKILL.md"),
+        skills.join("linked-file/SKILL.md"),
+    )
+    .expect("skill file symlink");
+
+    assert_eq!(missing_member(&skills, &["valid".into()]), None);
+    assert_eq!(
+        missing_member(&skills, &["../outside".into()]).map(String::as_str),
+        Some("../outside")
+    );
+    assert_eq!(
+        missing_member(&skills, &["linked-dir".into()]).map(String::as_str),
+        Some("linked-dir")
+    );
+    assert_eq!(
+        missing_member(&skills, &["linked-file".into()]).map(String::as_str),
+        Some("linked-file")
+    );
+}
+
 #[test]
 fn resolve_prefers_flag_over_env_settings_and_default() {
     let home = tempfile::tempdir().expect("tempdir");

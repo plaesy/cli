@@ -2,10 +2,10 @@
 
 pub mod ai_elements;
 pub mod ai_elements_tree;
-pub mod test_results;
 pub mod citations;
 pub mod editor_style;
 pub mod palette;
+pub mod test_results;
 
 #[cfg(feature = "ui")]
 pub mod components;

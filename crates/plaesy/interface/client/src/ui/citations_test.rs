@@ -28,7 +28,10 @@ fn a_path_that_was_not_read_stays_plain_text() {
             Segment::Cite(_) => unreachable!("no citation for an unread path"),
         })
         .collect();
-    assert_eq!(joined, "Lihat [[rahasia.env]] sekarang.", "the marker text is kept, not dropped");
+    assert_eq!(
+        joined, "Lihat [[rahasia.env]] sekarang.",
+        "the marker text is kept, not dropped"
+    );
 }
 
 #[test]
@@ -55,11 +58,18 @@ fn an_unclosed_marker_and_plain_text_are_left_alone() {
         })
         .collect();
     assert_eq!(joined, text);
-    assert_eq!(segments("tidak ada penanda", &known()), vec![Segment::Text("tidak ada penanda".to_owned())]);
+    assert_eq!(
+        segments("tidak ada penanda", &known()),
+        vec![Segment::Text("tidak ada penanda".to_owned())]
+    );
 }
 
 #[test]
 fn an_empty_or_multiline_marker_is_not_a_citation() {
-    assert!(segments("[[]]", &known()).iter().all(|part| matches!(part, Segment::Text(_))));
-    assert!(segments("[[notas.txt\n]]", &known()).iter().all(|part| matches!(part, Segment::Text(_))));
+    assert!(segments("[[]]", &known())
+        .iter()
+        .all(|part| matches!(part, Segment::Text(_))));
+    assert!(segments("[[notas.txt\n]]", &known())
+        .iter()
+        .all(|part| matches!(part, Segment::Text(_))));
 }

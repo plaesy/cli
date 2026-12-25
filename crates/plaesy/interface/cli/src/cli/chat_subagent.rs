@@ -79,8 +79,10 @@ pub fn record(repo: &Path, record: RunRecord) -> Result<(), String> {
 /// Returns an I/O error other than a missing ledger.
 pub fn list(repo: &Path) -> Result<Vec<Value>, String> {
     let path = dir(repo).join("runs.jsonl");
-    let Ok(text) = fs::read_to_string(path) else {
-        return Ok(Vec::new());
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
     };
     Ok(text
         .lines()
@@ -115,10 +117,12 @@ pub fn create_worktree(repo: &Path, dest: &Path) -> Result<(), String> {
 /// A new name for one subagent run, from the time it starts.
 #[must_use]
 pub fn new_name() -> String {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    format!("sub-{millis}")
+    let sequence = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("sub-{millis}-{}-{sequence}", std::process::id())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,10 +138,35 @@ struct RunRequest {
     web: bool,
 }
 
-#[derive(Debug, Serialize)]
-struct RunResult {
-    status: String,
-    text: String,
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct RunResult {
+    pub(crate) status: String,
+    pub(crate) text: String,
+}
+
+/// Waits for a durable terminal result without cancelling the worker on timeout.
+pub(crate) fn wait_for_result(
+    repo: &Path,
+    name: &str,
+    timeout: Duration,
+) -> Result<RunResult, String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match fs::read(result_path(repo, name)) {
+            Ok(bytes) => match serde_json::from_slice::<RunResult>(&bytes) {
+                Ok(result) if matches!(result.status.as_str(), "completed" | "failed") => {
+                    return Ok(result);
+                }
+                Ok(_) | Err(_) => {}
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("subagent {name} is still running; inspect with `plaesy subagent log --name {name} --follow`"));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn append_event(repo: &Path, name: &str, event: &str, detail: &str) -> Result<(), String> {
@@ -226,25 +255,46 @@ pub fn start_background(
     update_status(repo, &name, task, &worktree, "queued")?;
     append_event(repo, &name, "queued", task)?;
 
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let log = File::create(log_path(repo, &name)).map_err(|e| e.to_string())?;
-    let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut child = ProcessCommand::new(exe);
-    child
+    launch_background(repo, &name, task, &worktree, depth, std::env::current_exe())?;
+    Ok(name)
+}
+
+fn launch_background(
+    repo: &Path,
+    name: &str,
+    task: &str,
+    worktree: &Path,
+    depth: u32,
+    executable: io::Result<PathBuf>,
+) -> Result<(), String> {
+    let launch = executable.and_then(|path| spawn_background(repo, name, depth, &path));
+    if let Err(error) = launch {
+        let detail = format!("menjalankan background subagent: {error}");
+        fail_run(repo, name, task, worktree, &detail).map_err(|error| error.to_string())?;
+        return Err(detail);
+    }
+    Ok(())
+}
+
+fn spawn_background(
+    repo: &Path,
+    name: &str,
+    depth: u32,
+    executable: &Path,
+) -> io::Result<std::process::Child> {
+    let log = File::create(log_path(repo, name))?;
+    let err = log.try_clone()?;
+    ProcessCommand::new(executable)
         .arg("subagent")
         .arg("run")
         .arg("--path")
         .arg(repo)
         .arg("--name")
-        .arg(&name)
+        .arg(name)
         .env("PLAESY_SUBAGENT_DEPTH", (depth + 1).to_string())
         .stdout(Stdio::from(log))
-        .stderr(Stdio::from(err));
-    child.spawn().map_err(|e| {
-        let _ = update_status(repo, &name, task, &worktree, "failed");
-        format!("menjalankan background subagent: {e}")
-    })?;
-    Ok(name)
+        .stderr(Stdio::from(err))
+        .spawn()
 }
 
 /// CLI for durable background subagents.
@@ -401,9 +451,23 @@ pub fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn execute(repo: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = fs::read(request_path(repo, name))?;
-    let request: RunRequest = serde_json::from_slice(&bytes)?;
     let worktree = run_dir(repo, name);
+    let request = fs::read(request_path(repo, name))
+        .and_then(|bytes| serde_json::from_slice::<RunRequest>(&bytes).map_err(io::Error::other));
+    let request = match request {
+        Ok(request) => request,
+        Err(error) => {
+            let records = list(repo)?;
+            let task = records
+                .iter()
+                .rev()
+                .find(|record| record["name"] == name)
+                .and_then(|record| record["task"].as_str())
+                .unwrap_or("");
+            fail_run(repo, name, task, &worktree, &error.to_string())?;
+            return Err(error.into());
+        }
+    };
     update_status(repo, name, &request.task, &worktree, "running")?;
     append_event(repo, name, "started", &request.task)?;
 
@@ -434,6 +498,16 @@ fn execute(repo: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
             return Err(error.into());
         }
     };
+    execute_with_provider(repo, name, &request, provider.as_ref())
+}
+
+fn execute_with_provider(
+    repo: &Path,
+    name: &str,
+    request: &RunRequest,
+    provider: &dyn crate::delegate::Provider,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let worktree = run_dir(repo, name);
     let tools = chat_tools::Tools {
         root: worktree.clone(),
         allow_writes: request.allow_writes,
@@ -453,19 +527,15 @@ fn execute(repo: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut undo = Vec::new();
     let mut notes = String::new();
-    let result = chat_tools::run_turn(
-        provider.as_ref(),
-        &messages,
-        &req,
-        &tools,
-        &mut undo,
-        &mut |note| {
-            notes.push_str(note);
-            notes.push('\n');
-            let _ = append_event(repo, name, "progress", note);
-            println!("{note}");
-        },
-    );
+    let mut progress_event_error = None;
+    let result = chat_tools::run_turn(provider, &messages, &req, &tools, &mut undo, &mut |note| {
+        notes.push_str(note);
+        notes.push('\n');
+        if let Err(error) = append_event(repo, name, "progress", note) {
+            progress_event_error.get_or_insert(error);
+        }
+        println!("{note}");
+    });
     let (status, text) = match result {
         Ok(response) => ("completed".to_owned(), response.text),
         Err(error) => ("failed".to_owned(), error.to_string()),
@@ -475,8 +545,13 @@ fn execute(repo: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
         text: text.clone(),
     };
     fs::write(result_path(repo, name), serde_json::to_vec_pretty(&output)?)?;
-    append_event(repo, name, &status, &text)?;
+    let event_error = append_event(repo, name, &status, &text)
+        .err()
+        .or(progress_event_error);
     update_status(repo, name, &request.task, &worktree, &status)?;
+    if let Some(error) = event_error {
+        return Err(format!("hasil dan status tersimpan tetapi event gagal: {error}").into());
+    }
     if !notes.is_empty() {
         println!("{notes}");
     }
@@ -503,6 +578,19 @@ fn fail_run(
     Ok(())
 }
 
+fn read_live_log(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn appended_log_text(text: &str, offset: u64) -> (&str, u64) {
+    let start = usize::try_from(offset).unwrap_or(usize::MAX);
+    (text.get(start..).unwrap_or(text), text.len() as u64)
+}
+
 fn print_log(repo: &Path, name: &str, follow: bool) -> Result<(), Box<dyn std::error::Error>> {
     let path = log_path(repo, name);
     let events = events_path(repo, name);
@@ -516,11 +604,12 @@ fn print_log(repo: &Path, name: &str, follow: bool) -> Result<(), Box<dyn std::e
         let mut offset = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         loop {
             std::thread::sleep(Duration::from_millis(250));
-            let text = fs::read_to_string(&path).unwrap_or_default();
-            if (text.len() as u64) > offset {
-                print!("{}", &text[offset as usize..]);
+            let text = read_live_log(&path)?;
+            let (appended, next_offset) = appended_log_text(&text, offset);
+            if next_offset != offset {
+                print!("{appended}");
                 io::stdout().flush()?;
-                offset = text.len() as u64;
+                offset = next_offset;
             }
             let records = list(repo)?;
             if records
@@ -536,31 +625,68 @@ fn print_log(repo: &Path, name: &str, follow: bool) -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-fn resume(repo: &Path, only: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    let records = list(repo)?;
+fn resumable_runs(records: Vec<Value>, only: Option<&str>) -> Vec<Value> {
     let mut seen = HashSet::new();
-    for record in records.into_iter().rev() {
-        let Some(name) = record["name"].as_str() else {
-            continue;
-        };
-        if !seen.insert(name.to_owned()) {
-            continue;
-        }
-        if only.is_some_and(|selected| selected != name) {
-            continue;
-        }
-        if matches!(record["status"].as_str(), Some("queued" | "running")) {
-            let task = record["task"].as_str().unwrap_or("");
-            let worktree = PathBuf::from(record["worktree"].as_str().unwrap_or(""));
-            let _ = update_status(repo, name, task, &worktree, "resuming");
-            let exe = std::env::current_exe()?;
-            ProcessCommand::new(exe)
-                .args(["subagent", "run", "--path"])
-                .arg(repo)
-                .args(["--name", name])
-                .spawn()?;
-            println!("resumed {name}");
-        }
+    records
+        .into_iter()
+        .rev()
+        .filter(|record| {
+            let Some(name) = record["name"].as_str() else {
+                return false;
+            };
+            seen.insert(name.to_owned())
+                && only.is_none_or(|selected| selected == name)
+                && matches!(
+                    record["status"].as_str(),
+                    Some("queued" | "running" | "resuming")
+                )
+        })
+        .collect()
+}
+
+fn spawn_resume(
+    executable: &Path,
+    repo: &Path,
+    name: &str,
+) -> std::io::Result<std::process::Child> {
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path(repo, name))?;
+    let err = log.try_clone()?;
+    ProcessCommand::new(executable)
+        .args(["subagent", "run", "--path"])
+        .arg(repo)
+        .args(["--name", name])
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(err))
+        .spawn()
+}
+
+fn resume_one(
+    repo: &Path,
+    name: &str,
+    task: &str,
+    worktree: &Path,
+    executable: io::Result<PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    update_status(repo, name, task, worktree, "resuming")?;
+    let launch = executable.and_then(|path| spawn_resume(&path, repo, name).map(|_| ()));
+    if let Err(error) = launch {
+        let detail = format!("melanjutkan subagent {name}: {error}");
+        fail_run(repo, name, task, worktree, &detail)?;
+        return Err(detail.into());
+    }
+    println!("resumed {name}");
+    Ok(())
+}
+
+fn resume(repo: &Path, only: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    for record in resumable_runs(list(repo)?, only) {
+        let name = record["name"].as_str().unwrap_or("");
+        let task = record["task"].as_str().unwrap_or("");
+        let worktree = PathBuf::from(record["worktree"].as_str().unwrap_or(""));
+        resume_one(repo, name, task, &worktree, std::env::current_exe())?;
     }
     Ok(())
 }

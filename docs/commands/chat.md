@@ -10,6 +10,14 @@ Interactive chat with a configured provider. Chat supports persistent session go
 
 Chat loads the user's `~/.plaesy/SOUL.md` as an untrusted identity section at the start of the system prompt. It also loads `AGENTS.md` and `.cursorrules` files from the Git repository root through the configured project directory as untrusted project guidance. Each file is read with a 20,000-byte cap; oversized files are truncated at a valid UTF-8 boundary. Combined context is capped at 39,000 bytes. Context is treated as untrusted project guidance and cannot override system or user instructions. `/context` checks loaded identity and repository instruction text for common prompt-injection phrases and reports matching phrases as heuristic warnings; it does not block or modify context files. User messages may include whitespace-delimited `@path` or `@file:path` references to attach UTF-8 files under the Git repository. Add `:N` or `:N-M` to select an inclusive, 1-indexed line range. Canonical paths must remain inside the repository; credential-like files are rejected, and each file is capped at 20,000 bytes. `@diff` and `@staged` attach unstaged or staged Git diffs, capped at 39,000 bytes. All attached contents are marked untrusted and count toward a 39,000-byte combined limit. Binary files and `@url` are not supported.
 
+## Agent tools
+
+The agent can use workspace-bounded file read/list/write, approval-gated terminal commands, plan/queue updates, and opt-in web fetch/search. `web_fetch` reads at most 16 KiB plus one byte to detect truncation. `web_search` reads at most 16 KiB plus one byte from each subprocess output stream before truncating. Terminal commands are not workspace-confined and receive no provider API keys.
+
+## Context window
+
+The context limit defaults to 32,000 tokens. Set `PLAESY_CONTEXT_WINDOW_TOKENS` to a positive integer when using a model with a different context window. `/context` labels a valid override as `pinned` and the default as `fallback`; automatic compaction uses the same effective limit. Invalid or zero values fall back to 32,000. This is an operator-provided limit; Plaesy does not discover each provider/model's actual window automatically.
+
 ## Session goal
 
 `/version` prints the Plaesy package version and host OS/architecture. Build revision is not included because this build does not embed one.

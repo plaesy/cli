@@ -75,7 +75,10 @@ fn summary_counts_running_blocked_and_done() {
 
 #[test]
 fn only_review_and_blocked_tasks_offer_a_decision() {
-    assert_eq!(decisions_for("review"), &[Decision::Approve, Decision::RequestChanges]);
+    assert_eq!(
+        decisions_for("review"),
+        &[Decision::Approve, Decision::RequestChanges]
+    );
     assert_eq!(decisions_for("blocked"), &[Decision::Unblock]);
     assert_eq!(decisions_for("doing"), &[Decision::Block]);
     assert!(decisions_for("done").is_empty());
@@ -97,8 +100,14 @@ fn needs_you_lists_review_then_blocked() {
 
 #[test]
 fn decision_body_uses_the_server_action_names() {
-    assert_eq!(decision_body(Decision::Approve, None), json!({ "action": "approve" }));
-    assert_eq!(decision_body(Decision::Unblock, None), json!({ "action": "unblock" }));
+    assert_eq!(
+        decision_body(Decision::Approve, None),
+        json!({ "action": "approve" })
+    );
+    assert_eq!(
+        decision_body(Decision::Unblock, None),
+        json!({ "action": "unblock" })
+    );
     assert_eq!(
         decision_body(Decision::RequestChanges, Some("tambah tes")),
         json!({ "action": "request_changes", "reason": "tambah tes" })
@@ -106,7 +115,10 @@ fn decision_body_uses_the_server_action_names() {
     assert!(Decision::RequestChanges.needs_note());
     assert!(Decision::Block.needs_note());
     assert!(!Decision::Approve.needs_note());
-    assert_eq!(decision_body(Decision::Block, Some("tunggu API")), json!({ "action": "block", "reason": "tunggu API" }));
+    assert_eq!(
+        decision_body(Decision::Block, Some("tunggu API")),
+        json!({ "action": "block", "reason": "tunggu API" })
+    );
     assert_eq!(Decision::Block.note_prompt().1, "Kirim alasan");
     assert_eq!(Decision::Approve.label(), "Setujui");
 }
@@ -129,8 +141,26 @@ fn topic_progress_counts_done_and_blocked_and_skips_archive() {
     ];
     let progress = topic_progress(&rows);
     assert_eq!(progress.len(), 2);
-    assert_eq!(progress[0], TopicProgress { topic: "auth".to_owned(), total: 3, done: 1, blocked: 1, percent: 33 });
-    assert_eq!(progress[1], TopicProgress { topic: "billing".to_owned(), total: 1, done: 0, blocked: 0, percent: 0 });
+    assert_eq!(
+        progress[0],
+        TopicProgress {
+            topic: "auth".to_owned(),
+            total: 3,
+            done: 1,
+            blocked: 1,
+            percent: 33
+        }
+    );
+    assert_eq!(
+        progress[1],
+        TopicProgress {
+            topic: "billing".to_owned(),
+            total: 1,
+            done: 0,
+            blocked: 0,
+            percent: 0
+        }
+    );
 }
 
 #[test]
@@ -141,4 +171,3 @@ fn topic_progress_is_empty_for_no_tasks_and_full_for_all_done() {
     let only_archive = topic_progress(&[row_in("y", "archive", "a")]);
     assert!(only_archive.is_empty());
 }
-

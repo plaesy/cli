@@ -55,6 +55,8 @@ impl Class {
 #[error("{message}")]
 pub struct DelegateError {
     pub class: Class,
+    /// HTTP status for provider responses; `None` for local and transport failures.
+    pub status: Option<u16>,
     pub retry_after: Option<Duration>,
     pub message: String,
 }
@@ -65,6 +67,7 @@ impl DelegateError {
     pub fn transient(message: impl Into<String>) -> Self {
         Self {
             class: Class::Transient,
+            status: None,
             retry_after: None,
             message: message.into(),
         }
@@ -75,6 +78,7 @@ impl DelegateError {
     pub fn terminal(message: impl Into<String>) -> Self {
         Self {
             class: Class::Terminal,
+            status: None,
             retry_after: None,
             message: message.into(),
         }

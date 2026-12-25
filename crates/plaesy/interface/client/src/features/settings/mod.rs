@@ -50,7 +50,13 @@ pub fn decode(body: &Value) -> Result<SettingsView, String> {
 
 /// Body `PUT /v1/settings`. Kunci kosong tidak dikirim, sehingga kunci yang tersimpan tetap dipakai.
 #[must_use]
-pub fn update_body(provider: &str, model: &str, endpoint: &str, api_key: &str, thinking: bool) -> Value {
+pub fn update_body(
+    provider: &str,
+    model: &str,
+    endpoint: &str,
+    api_key: &str,
+    thinking: bool,
+) -> Value {
     let mut body = json!({
         "provider": provider,
         "model": model,
@@ -156,7 +162,10 @@ mod retention_tests {
     #[test]
     fn personality_body_and_response_round_trip() {
         assert_eq!(personality_body("Santai"), json!({ "text": "Santai" }));
-        assert_eq!(parse_personality(&json!({ "text": "Santai" })), Some("Santai".to_owned()));
+        assert_eq!(
+            parse_personality(&json!({ "text": "Santai" })),
+            Some("Santai".to_owned())
+        );
         assert_eq!(parse_personality(&json!({})), None);
         assert_eq!(PERSONALITY_MAX, 2000);
     }
@@ -164,7 +173,10 @@ mod retention_tests {
     #[test]
     fn context_body_and_response_round_trip() {
         assert_eq!(context_body("AGENTS.md"), json!({ "path": "AGENTS.md" }));
-        assert_eq!(parse_context(&json!({ "path": "AGENTS.md" })), Some("AGENTS.md".to_owned()));
+        assert_eq!(
+            parse_context(&json!({ "path": "AGENTS.md" })),
+            Some("AGENTS.md".to_owned())
+        );
         assert_eq!(parse_context(&json!({})), None);
         assert_eq!(CONTEXT_PATH_MAX, 260);
     }

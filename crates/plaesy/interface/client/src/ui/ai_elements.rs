@@ -2,9 +2,9 @@
 //! dibangun dari komponen shadcn yang sudah ada (`dioxus_shadcn`) dan palet di [`super::palette`].
 //! Modul ini tidak tahu protokol: data dan callback dikirim dari pemanggil.
 
-use crate::adapter::ws::rpc::{ChecklistItem, ContextUsage, TurnCheckpoint};
 use super::ai_elements_tree::{FileTree, Sources};
 use super::test_results::{parse_summary, TestResults};
+use crate::adapter::ws::rpc::{ChecklistItem, ContextUsage, TurnCheckpoint};
 use crate::features::chat::state::{Message, Status, Step};
 use dioxus::prelude::*;
 use dioxus_shadcn::{
@@ -268,7 +268,10 @@ pub fn ToolCall(step: Step, on_decide: EventHandler<(String, bool)>) -> Element 
     let awaiting = step.awaiting_approval.clone();
     let failed = step.result.as_ref().is_some_and(|result| !result.ok);
     // Hasil tes juga dibuka otomatis, supaya ringkasannya langsung terlihat.
-    let has_tests = step.result.as_ref().is_some_and(|result| result.ok && parse_summary(&result.output).is_some());
+    let has_tests = step
+        .result
+        .as_ref()
+        .is_some_and(|result| result.ok && parse_summary(&result.output).is_some());
     rsx! {
         // Terbuka saat menunggu persetujuan (supaya tombolnya terlihat) dan saat gagal (supaya galatnya terlihat).
         details { class: "{super::components::PANEL} text-sm", open: awaiting.is_some() || failed || has_tests,
@@ -470,13 +473,28 @@ mod tests {
     #[test]
     fn step_status_follows_the_result() {
         assert_eq!(step_status(&step(None)), "berjalan");
-        assert_eq!(step_status(&step(Some(StepResult { ok: true, output: String::new() }))), "selesai");
-        assert_eq!(step_status(&step(Some(StepResult { ok: false, output: String::new() }))), "gagal");
+        assert_eq!(
+            step_status(&step(Some(StepResult {
+                ok: true,
+                output: String::new()
+            }))),
+            "selesai"
+        );
+        assert_eq!(
+            step_status(&step(Some(StepResult {
+                ok: false,
+                output: String::new()
+            }))),
+            "gagal"
+        );
     }
 
     #[test]
     fn failed_status_shows_the_reason() {
-        assert_eq!(status_label(&Status::Failed("kuota habis".into())), "Gagal: kuota habis");
+        assert_eq!(
+            status_label(&Status::Failed("kuota habis".into())),
+            "Gagal: kuota habis"
+        );
     }
     #[test]
     fn task_state_shows_a_pending_approval_before_the_result() {
@@ -484,7 +502,13 @@ mod tests {
         waiting.awaiting_approval = Some("ap-1".into());
         assert_eq!(task_state(&waiting), "Menunggu persetujuan");
         assert_eq!(task_state(&step(None)), "berjalan");
-        assert_eq!(task_state(&step(Some(StepResult { ok: true, output: String::new() }))), "selesai");
+        assert_eq!(
+            task_state(&step(Some(StepResult {
+                ok: true,
+                output: String::new()
+            }))),
+            "selesai"
+        );
     }
 
     #[test]

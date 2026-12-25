@@ -173,6 +173,73 @@ async fn model_reply_calls_the_configured_endpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ordinary_provider_reply_includes_configured_workspace_context() {
+    use std::sync::{Arc, Mutex};
+
+    let captured = Arc::new(Mutex::new(None));
+    let body = Arc::clone(&captured);
+    let app = axum::Router::new().route(
+        "/v1/messages",
+        axum::routing::post(move |axum::Json(request): axum::Json<serde_json::Value>| {
+            let body = Arc::clone(&body);
+            async move {
+                *body.lock().expect("captured body lock") = Some(request);
+                axum::Json(serde_json::json!({
+                    "content": [{ "type": "text", "text": "reply" }],
+                    "usage": { "input_tokens": 1, "output_tokens": 1 }
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let (_data, store) = store();
+    store
+        .update(ChatSettingsUpdate {
+            thinking: false,
+            provider: "anthropic".to_owned(),
+            model: "claude-test".to_owned(),
+            endpoint: format!("http://{address}"),
+            api_key: Some("sk-test-123".to_owned()),
+        })
+        .expect("settings");
+    store.save_context_file("AGENTS.md").expect("context file");
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::write(
+        workspace.path().join("AGENTS.md"),
+        "WORKSPACE_CONTEXT_SENTINEL\npassword=supersecret-context-value",
+    )
+    .expect("context content");
+    let reply = ModelReply::new(store);
+    let workspace_path = workspace.path().to_path_buf();
+    let answer = tokio::task::spawn_blocking(move || {
+        reply.reply_with_options_in_workspace(
+            "user prompt",
+            &ReplyOptions::default(),
+            Some(&workspace_path),
+        )
+    })
+    .await
+    .expect("join");
+    assert_eq!(answer, Ok("reply".to_owned()));
+    let prompt = captured
+        .lock()
+        .expect("captured body lock")
+        .as_ref()
+        .and_then(|value| value["messages"][0]["content"].as_str())
+        .expect("provider prompt")
+        .to_owned();
+    assert!(prompt.contains("WORKSPACE_CONTEXT_SENTINEL"), "{prompt}");
+    assert!(prompt.contains("user prompt"), "{prompt}");
+    assert!(prompt.contains("password=[REDACTED:password]"), "{prompt}");
+    assert!(!prompt.contains("supersecret-context-value"), "{prompt}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn model_reply_reports_an_unreachable_endpoint_as_an_error() {
     let (_dir, store) = store();
     store
@@ -407,4 +474,24 @@ fn context_block_reads_inside_the_workspace_only() {
         read_context_block(&sandbox, "../rahasia.txt").is_none(),
         "leaving the workspace is refused"
     );
+}
+
+#[test]
+fn model_reply_instructions_include_configured_context() {
+    let (_data, store) = store();
+    store
+        .save_context_file("AGENTS.md")
+        .expect("configure context");
+    let workspace = tempfile::tempdir().expect("workspace");
+    let sandbox = Sandbox::new(workspace.path()).expect("sandbox");
+    std::fs::write(
+        workspace.path().join("AGENTS.md"),
+        "PROJECT_CONTEXT_SENTINEL",
+    )
+    .expect("workspace context");
+    let reply = ModelReply::new(store);
+    assert!(reply
+        .instructions(Some(&sandbox))
+        .expect("instructions")
+        .contains("PROJECT_CONTEXT_SENTINEL"));
 }

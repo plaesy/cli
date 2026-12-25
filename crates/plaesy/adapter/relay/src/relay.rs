@@ -86,6 +86,13 @@ pub struct TaskView {
     pub prompt: Option<String>,
 }
 
+/// Durable task snapshot recorded whenever its externally visible state changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskEvent {
+    pub seq: i64,
+    pub view: TaskView,
+}
+
 #[derive(Debug, Error)]
 pub enum MessageError {
     #[error("invalid message: {0}")]
@@ -183,6 +190,14 @@ impl MessageStore {
                created_at TEXT NOT NULL,
                updated_at TEXT NOT NULL,
                PRIMARY KEY(sender, id)
+             );
+             CREATE TABLE IF NOT EXISTS relay_task_events (
+               sender TEXT NOT NULL,
+               task_id TEXT NOT NULL,
+               seq INTEGER NOT NULL,
+               state TEXT NOT NULL,
+               prompt TEXT,
+               PRIMARY KEY(sender, task_id, seq)
              );",
         )?;
         migrate_columns(&mut connection)?;
@@ -202,11 +217,14 @@ impl MessageStore {
         validate_agent(sender)?;
         validate_agent(recipient)?;
         let now = chrono::Utc::now().to_rfc3339();
-        self.connection.execute(
+        let tx = self.connection.transaction()?;
+        tx.execute(
             "INSERT INTO relay_tasks (id, sender, recipient, state, created_at, updated_at)
              VALUES (?1, ?2, ?3, 'submitted', ?4, ?4)",
             rusqlite::params![id, sender, recipient, now],
         )?;
+        append_task_event(&tx, sender, id, TaskState::Submitted, None)?;
+        tx.commit()?;
         Ok(TaskState::Submitted)
     }
 
@@ -273,6 +291,7 @@ impl MessageStore {
             "INSERT INTO relay_messages(id,sender,recipient,body,created_at) VALUES (?1,?2,?3,?4,?5)",
             params![id, sender, recipient, body, now_text],
         )?;
+        append_task_event(&tx, sender, id, TaskState::Submitted, None)?;
         tx.commit()?;
         Ok(TaskState::Submitted)
     }
@@ -324,6 +343,7 @@ impl MessageStore {
                 chrono::Utc::now().timestamp_millis(),
             )?;
         }
+        append_task_event(&tx, sender, id, target, None)?;
         tx.commit()?;
         Ok(target)
     }
@@ -381,6 +401,7 @@ impl MessageStore {
             "UPDATE relay_tasks SET state='input-required', updated_at=?1 WHERE sender=?2 AND id=?3",
             params![chrono::Utc::now().to_rfc3339(), sender, id],
         )?;
+        append_task_event(&tx, sender, id, TaskState::InputRequired, Some(question))?;
         tx.commit()?;
         Ok(())
     }
@@ -422,8 +443,76 @@ impl MessageStore {
             "UPDATE relay_tasks SET state='working', updated_at=?1 WHERE sender=?2 AND id=?3",
             params![chrono::Utc::now().to_rfc3339(), sender, id],
         )?;
+        append_task_event(&tx, sender, id, TaskState::Working, None)?;
         tx.commit()?;
         Ok(TaskState::Working)
+    }
+
+    /// First retained task event sequence. Returns `None` if task has no event history.
+    pub fn task_event_first_seq(
+        &self,
+        sender: &str,
+        id: &str,
+    ) -> Result<Option<i64>, MessageError> {
+        Ok(self.connection.query_row(
+            "SELECT MIN(seq) FROM relay_task_events WHERE sender=?1 AND task_id=?2",
+            params![sender, id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Removes old events per task, retaining at most `keep` newest entries. Returns count removed.
+    pub fn prune_task_events(&mut self, keep: usize) -> Result<usize, MessageError> {
+        let keep = i64::try_from(keep).unwrap_or(i64::MAX);
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let deleted = tx.execute(
+            "DELETE FROM relay_task_events
+             WHERE rowid IN (
+                 SELECT rowid FROM (
+                     SELECT rowid, ROW_NUMBER() OVER (
+                         PARTITION BY sender, task_id ORDER BY seq DESC
+                     ) AS position
+                     FROM relay_task_events
+                 ) WHERE position > ?1
+             )",
+            params![keep],
+        )?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
+    pub fn task_events_after(
+        &self,
+        sender: &str,
+        id: &str,
+        after_seq: i64,
+    ) -> Result<Vec<TaskEvent>, MessageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT seq, state, prompt FROM relay_task_events
+             WHERE sender=?1 AND task_id=?2 AND seq>?3 ORDER BY seq",
+        )?;
+        let rows = statement.query_map(params![sender, id, after_seq], |row| {
+            let state: String = row.get(1)?;
+            Ok(TaskEvent {
+                seq: row.get(0)?,
+                view: TaskView {
+                    state: TaskState::parse(&state).ok_or_else(|| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            1,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "unknown task state",
+                            )),
+                        )
+                    })?,
+                    prompt: row.get(2)?,
+                },
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     /// State of task `(sender, id)`, with the question when it is `input-required`.
@@ -562,6 +651,7 @@ impl MessageStore {
         let tx = self
             .connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        fail_expired_final_tasks(&tx, now_ms)?;
         // A message whose task is canceled, failed, completed, or waiting for input is skipped.
         // A message with no task row (from `send`) is still claimable.
         let next: Option<(String, String)> = tx
@@ -914,6 +1004,22 @@ fn validate_message(
     Ok(())
 }
 
+fn append_task_event(
+    connection: &Connection,
+    sender: &str,
+    id: &str,
+    state: TaskState,
+    prompt: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    connection.execute(
+        "INSERT INTO relay_task_events(sender, task_id, seq, state, prompt)
+         VALUES (?1, ?2, COALESCE((SELECT MAX(seq) + 1 FROM relay_task_events
+                                   WHERE sender=?1 AND task_id=?2), 0), ?3, ?4)",
+        params![sender, id, state.as_str(), prompt],
+    )?;
+    Ok(())
+}
+
 /// Reads the state of task `(sender, id)` through `conn`, which may be a transaction.
 fn task_state_in(
     conn: &Connection,
@@ -928,6 +1034,35 @@ fn task_state_in(
         )
         .optional()?;
     Ok(text.and_then(|value| TaskState::parse(&value)))
+}
+
+/// Reconciles task rows when their final message lease expires. Message failure is materialized by
+/// claim; the task transition and event remain inside the same database transaction.
+fn fail_expired_final_tasks(conn: &Connection, now_ms: i64) -> Result<(), rusqlite::Error> {
+    let expired: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT sender,id FROM relay_messages WHERE acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND attempts>=?1 AND lease_expiry_epoch_ms IS NOT NULL AND lease_expiry_epoch_ms<=?2",
+        )?
+        .query_map(params![MAX_ATTEMPTS, now_ms], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    for (sender, id) in expired {
+        conn.execute(
+            "UPDATE relay_messages SET failed_at_epoch_ms=?1 WHERE sender=?2 AND id=?3 AND acknowledged_at IS NULL AND failed_at_epoch_ms IS NULL AND attempts>=?4 AND lease_expiry_epoch_ms<=?1",
+            params![now_ms, sender, id, MAX_ATTEMPTS],
+        )?;
+        advance_task(
+            conn,
+            &sender,
+            &id,
+            TaskState::Failed,
+            &chrono::DateTime::from_timestamp_millis(now_ms)
+                .unwrap_or_else(chrono::Utc::now)
+                .to_rfc3339(),
+        )?;
+    }
+    Ok(())
 }
 
 /// Moves task `(sender, id)` to `next` when the state machine allows it, inside the caller's
@@ -955,6 +1090,7 @@ fn advance_task(
         "UPDATE relay_tasks SET state=?1, updated_at=?2 WHERE sender=?3 AND id=?4",
         params![target.as_str(), now, sender, id],
     )?;
+    append_task_event(conn, sender, id, target, None)?;
     Ok(())
 }
 

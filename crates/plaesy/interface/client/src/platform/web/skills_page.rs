@@ -4,7 +4,9 @@
 use dioxus::prelude::*;
 
 use crate::adapter::http::web::read_json_response;
-use crate::features::skills::{parse_content, parse_list, save_body, valid_name, SkillRow, MAX_BYTES};
+use crate::features::skills::{
+    parse_content, parse_list, save_body, valid_name, SkillRow, MAX_BYTES,
+};
 use crate::ui::components::{MUTED_SM, MUTED_XS};
 use dioxus_shadcn::button::{Button, ButtonVariant};
 
@@ -59,7 +61,9 @@ pub fn SkillsPage() -> Element {
 
     let list_view: Element = match &*skills.read() {
         None => rsx! { p { class: MUTED_SM, "Memuat skill..." } },
-        Some(Err(error)) => rsx! { p { class: MUTED_SM, role: "alert", "Gagal memuat skill: {error}" } },
+        Some(Err(error)) => {
+            rsx! { p { class: MUTED_SM, role: "alert", "Gagal memuat skill: {error}" } }
+        }
         Some(Ok(items)) if items.is_empty() => rsx! {
             p { class: "py-6 text-center text-sm text-muted-foreground", "Belum ada skill. Buat yang baru di atas." }
         },
@@ -173,45 +177,45 @@ pub fn SkillsPage() -> Element {
     };
 
     rsx! {
-        main { class: "mx-auto flex w-full max-w-5xl flex-col gap-6 p-6",
-            header { class: "grid gap-1",
-                h1 { class: "text-2xl font-semibold tracking-tight", "Skills" }
-                p { class: MUTED_SM, "Instruksi tetap yang disimpan sebagai SKILL.md. Nama dan deskripsinya ikut dalam setiap balasan chat." }
-            }
-            div { class: "grid gap-6 md:grid-cols-[16rem_1fr]",
-                section { class: "grid content-start gap-3 rounded-xl border border-border bg-card p-4 shadow-sm",
-                    div { class: "flex gap-2",
-                        input {
-                            id: "skill-new-name",
-                            r#type: "text",
-                            placeholder: "nama-skill",
-                            "aria-label": "Nama skill baru",
-                            class: "h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            value: "{new_name}",
-                            oninput: move |event| new_name.set(event.value()),
-                        }
-                        Button {
-    variant: ButtonVariant::Primary,
-    class: "h-9 shrink-0 rounded-lg px-4 font-medium",
-    onclick: move |_| {
-                                let name = new_name().trim().to_owned();
-                                if !valid_name(&name) {
-                                    status.set("Nama hanya huruf kecil, angka, - dan _ (maks 64 karakter).".to_owned());
-                                    return;
-                                }
-                                selected.set(Some(name.clone()));
-                                draft.set(String::new());
-                                armed.set(false);
-                                new_name.set(String::new());
-                                status.set(format!("Skill baru {name}: isi lalu simpan."));
-                            },
-    "Buat"
-}
-                    }
-                    {list_view}
+            main { class: "mx-auto flex w-full max-w-5xl flex-col gap-6 p-6",
+                header { class: "grid gap-1",
+                    h1 { class: "text-2xl font-semibold tracking-tight", "Skills" }
+                    p { class: MUTED_SM, "Instruksi tetap yang disimpan sebagai SKILL.md. Nama dan deskripsinya ikut dalam setiap balasan chat." }
                 }
-                section { class: "grid content-start gap-3 rounded-xl border border-border bg-card p-5 shadow-sm", {editor} }
+                div { class: "grid gap-6 md:grid-cols-[16rem_1fr]",
+                    section { class: "grid content-start gap-3 rounded-xl border border-border bg-card p-4 shadow-sm",
+                        div { class: "flex gap-2",
+                            input {
+                                id: "skill-new-name",
+                                r#type: "text",
+                                placeholder: "nama-skill",
+                                "aria-label": "Nama skill baru",
+                                class: "h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                value: "{new_name}",
+                                oninput: move |event| new_name.set(event.value()),
+                            }
+                            Button {
+        variant: ButtonVariant::Primary,
+        class: "h-9 shrink-0 rounded-lg px-4 font-medium",
+        onclick: move |_| {
+                                    let name = new_name().trim().to_owned();
+                                    if !valid_name(&name) {
+                                        status.set("Nama hanya huruf kecil, angka, - dan _ (maks 64 karakter).".to_owned());
+                                        return;
+                                    }
+                                    selected.set(Some(name.clone()));
+                                    draft.set(String::new());
+                                    armed.set(false);
+                                    new_name.set(String::new());
+                                    status.set(format!("Skill baru {name}: isi lalu simpan."));
+                                },
+        "Buat"
+    }
+                        }
+                        {list_view}
+                    }
+                    section { class: "grid content-start gap-3 rounded-xl border border-border bg-card p-5 shadow-sm", {editor} }
+                }
             }
         }
-    }
 }

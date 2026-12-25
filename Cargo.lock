@@ -7036,6 +7036,7 @@ dependencies = [
  "plaesy-mdlint",
  "plaesy-tasks",
  "ratatui",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -7048,6 +7049,7 @@ dependencies = [
  "tower-http",
  "ureq 3.5.0",
  "url",
+ "walkdir",
 ]
 
 [[package]]

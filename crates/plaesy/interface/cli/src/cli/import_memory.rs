@@ -50,7 +50,10 @@ pub fn parse(kind: &'static str, text: &str) -> Vec<Entry> {
         .split(SEPARATOR)
         .map(|part| part.trim().trim_start_matches('§').trim())
         .filter(|part| !part.is_empty())
-        .map(|part| Entry { kind, text: redact(part) })
+        .map(|part| Entry {
+            kind,
+            text: redact(part),
+        })
         .collect()
 }
 
@@ -87,9 +90,14 @@ pub fn write_entry(entry: &Entry) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let title = format!("Hermes {} {}", entry.kind, entry.key());
     let output = Command::new(exe)
-        .args(["memory", "remember", "--folder", "inbox", "--tier", "semantic"])
+        .args([
+            "memory", "remember", "--folder", "inbox", "--tier", "semantic",
+        ])
         .arg(&title)
-        .arg(format!("Sumber: memori Hermes ({}).\n\n{}", entry.kind, entry.text))
+        .arg(format!(
+            "Sumber: memori Hermes ({}).\n\n{}",
+            entry.kind, entry.text
+        ))
         .output()
         .map_err(|e| e.to_string())?;
     if output.status.success() {
@@ -125,7 +133,10 @@ pub fn run_import(home: &Path, write: bool) -> Result<usize, String> {
         }
     }
     if !write {
-        println!("{} entri. Jalankan dengan --write untuk menulis ke memori.", entries.len());
+        println!(
+            "{} entri. Jalankan dengan --write untuk menulis ke memori.",
+            entries.len()
+        );
     }
     Ok(written)
 }

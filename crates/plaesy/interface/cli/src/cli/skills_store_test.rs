@@ -21,7 +21,12 @@ fn names_must_be_plain_lowercase_identifiers() {
 #[test]
 fn save_then_read_then_list_round_trips() {
     let dir = store();
-    save(dir.path(), "tinjau", "---\ndescription: Tinjau perubahan kode\n---\n# Tinjau\nIsi.").expect("save");
+    save(
+        dir.path(),
+        "tinjau",
+        "---\ndescription: Tinjau perubahan kode\n---\n# Tinjau\nIsi.",
+    )
+    .expect("save");
     assert!(read(dir.path(), "tinjau").expect("read").contains("Isi."));
     let items = list(dir.path()).expect("list");
     assert_eq!(items.len(), 1);
@@ -37,9 +42,15 @@ fn description_falls_back_to_the_first_text_line() {
 #[test]
 fn blank_and_oversized_content_is_refused_and_nothing_is_written() {
     let dir = store();
-    assert!(matches!(save(dir.path(), "kosong", "   \n"), Err(SkillError::Invalid(_))));
+    assert!(matches!(
+        save(dir.path(), "kosong", "   \n"),
+        Err(SkillError::Invalid(_))
+    ));
     let big = "x".repeat(MAX_SKILL_BYTES + 1);
-    assert!(matches!(save(dir.path(), "besar", &big), Err(SkillError::Invalid(_))));
+    assert!(matches!(
+        save(dir.path(), "besar", &big),
+        Err(SkillError::Invalid(_))
+    ));
     assert!(list(dir.path()).expect("list").is_empty());
 }
 
@@ -48,9 +59,18 @@ fn traversal_and_bad_names_never_touch_the_disk() {
     let dir = store();
     let inner = dir.path().join("toko");
     fs::create_dir_all(&inner).expect("mkdir");
-    assert!(matches!(save(&inner, "../luar", "isi"), Err(SkillError::Invalid(_))));
-    assert!(matches!(read(&inner, "../luar"), Err(SkillError::Invalid(_))));
-    assert!(matches!(delete(&inner, "../toko"), Err(SkillError::Invalid(_))));
+    assert!(matches!(
+        save(&inner, "../luar", "isi"),
+        Err(SkillError::Invalid(_))
+    ));
+    assert!(matches!(
+        read(&inner, "../luar"),
+        Err(SkillError::Invalid(_))
+    ));
+    assert!(matches!(
+        delete(&inner, "../toko"),
+        Err(SkillError::Invalid(_))
+    ));
     assert!(!dir.path().join("luar").exists());
 }
 
@@ -69,7 +89,11 @@ fn folders_without_skill_md_are_not_listed() {
     let dir = store();
     fs::create_dir_all(dir.path().join("kosong")).expect("mkdir");
     save(dir.path(), "ada", "isi").expect("save");
-    let names: Vec<String> = list(dir.path()).expect("list").into_iter().map(|s| s.name).collect();
+    let names: Vec<String> = list(dir.path())
+        .expect("list")
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
     assert_eq!(names, vec!["ada".to_owned()]);
 }
 
@@ -84,10 +108,18 @@ fn a_missing_store_lists_nothing_and_has_no_index_block() {
 #[test]
 fn index_block_names_each_skill_without_its_body() {
     let dir = store();
-    save(dir.path(), "satu", "---\ndescription: Pertama\n---\nRahasia isi.").expect("save");
+    save(
+        dir.path(),
+        "satu",
+        "---\ndescription: Pertama\n---\nRahasia isi.",
+    )
+    .expect("save");
     let block = index_block(dir.path()).expect("block");
     assert!(block.contains("- satu: Pertama"));
-    assert!(!block.contains("Rahasia isi."), "bodies stay out of the prompt");
+    assert!(
+        !block.contains("Rahasia isi."),
+        "bodies stay out of the prompt"
+    );
 }
 
 #[cfg(unix)]
@@ -98,6 +130,9 @@ fn symlinked_skills_are_skipped_and_never_deleted() {
     fs::write(outside.path().join("SKILL.md"), "rahasia").expect("write");
     std::os::unix::fs::symlink(outside.path(), dir.path().join("tautan")).expect("link");
     assert!(list(dir.path()).expect("list").is_empty());
-    assert!(matches!(delete(dir.path(), "tautan"), Err(SkillError::Invalid(_))));
+    assert!(matches!(
+        delete(dir.path(), "tautan"),
+        Err(SkillError::Invalid(_))
+    ));
     assert!(outside.path().join("SKILL.md").exists());
 }

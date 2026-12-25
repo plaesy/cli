@@ -31,7 +31,10 @@ fn update_body_sends_a_typed_key_trimmed() {
 
 #[test]
 fn key_status_matches_the_provider_and_the_stored_state() {
-    assert_eq!(key_status("ollama", false), "Ollama lokal tidak memakai API key.");
+    assert_eq!(
+        key_status("ollama", false),
+        "Ollama lokal tidak memakai API key."
+    );
     assert_eq!(
         key_status("anthropic", true),
         "API key sudah tersimpan. Kosongkan kolom ini untuk memakainya."
@@ -50,7 +53,10 @@ fn thinking_flag_is_decoded_and_sent() {
     assert!(decode(&body).expect("decode").thinking);
     let missing = json!({ "provider": "anthropic", "model": "m" });
     assert!(!decode(&missing).expect("decode").thinking);
-    assert_eq!(update_body("anthropic", "m", "", "", true)["thinking"], true);
+    assert_eq!(
+        update_body("anthropic", "m", "", "", true)["thinking"],
+        true
+    );
 }
 
 #[test]

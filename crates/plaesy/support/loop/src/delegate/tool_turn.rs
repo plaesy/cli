@@ -33,7 +33,10 @@ pub enum Block {
         is_error: bool,
     },
     /// The model's reasoning. `signature` must go back unchanged on the next call.
-    Thinking { text: String, signature: String },
+    Thinking {
+        text: String,
+        signature: String,
+    },
 }
 
 /// One message in a tool conversation. `role` is `user`, `assistant`, or `system`.
@@ -199,7 +202,9 @@ fn anthropic_block(block: &Block) -> Value {
 
 fn parse_anthropic_block(part: &Value) -> Option<Block> {
     match part["type"].as_str()? {
-        "text" => Some(Block::Text(part["text"].as_str().unwrap_or_default().to_owned())),
+        "text" => Some(Block::Text(
+            part["text"].as_str().unwrap_or_default().to_owned(),
+        )),
         "thinking" => Some(Block::Thinking {
             text: part["thinking"].as_str().unwrap_or_default().to_owned(),
             signature: part["signature"].as_str().unwrap_or_default().to_owned(),

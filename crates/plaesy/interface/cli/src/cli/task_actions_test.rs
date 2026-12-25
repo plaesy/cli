@@ -6,7 +6,10 @@ const ORIGIN: &str = "http://127.0.0.1:8802";
 #[test]
 fn only_the_four_decisions_are_accepted() {
     assert_eq!(parse_action("approve"), Some(Action::Approve));
-    assert_eq!(parse_action("request_changes"), Some(Action::RequestChanges));
+    assert_eq!(
+        parse_action("request_changes"),
+        Some(Action::RequestChanges)
+    );
     assert_eq!(parse_action("block"), Some(Action::Block));
     assert_eq!(parse_action("unblock"), Some(Action::Unblock));
     assert_eq!(parse_action("delete"), None);
@@ -27,7 +30,10 @@ fn task_names_stay_inside_the_tasks_folder() {
 
 #[test]
 fn block_reason_is_trimmed_and_required() {
-    assert_eq!(clean_reason("  tunggu API  "), Some("tunggu API".to_owned()));
+    assert_eq!(
+        clean_reason("  tunggu API  "),
+        Some("tunggu API".to_owned())
+    );
     assert_eq!(clean_reason("   "), None);
     assert_eq!(clean_reason(&"x".repeat(MAX_REASON_CHARS + 1)), None);
 }
@@ -49,14 +55,9 @@ async fn post(origin: Option<&str>, name: &str, body: &str) -> StatusCode {
         headers.insert(header::ORIGIN, origin.parse().expect("origin"));
     }
     let body: ActionBody = serde_json::from_str(body).expect("body");
-    apply_action(
-        State(api),
-        Path(name.to_owned()),
-        headers,
-        Json(body),
-    )
-    .await
-    .status()
+    apply_action(State(api), Path(name.to_owned()), headers, Json(body))
+        .await
+        .status()
 }
 
 #[tokio::test]
@@ -89,7 +90,10 @@ async fn bad_names_and_unknown_actions_are_refused_from_the_local_origin() {
 
 #[test]
 fn request_changes_needs_a_note_like_block_needs_a_reason() {
-    assert_eq!(clean_note("  perbaiki tes  "), Some("perbaiki tes".to_owned()));
+    assert_eq!(
+        clean_note("  perbaiki tes  "),
+        Some("perbaiki tes".to_owned())
+    );
     assert_eq!(clean_note("   "), None);
     assert_eq!(clean_note(&"x".repeat(MAX_NOTE_CHARS + 1)), None);
 }
@@ -97,7 +101,12 @@ fn request_changes_needs_a_note_like_block_needs_a_reason() {
 #[tokio::test]
 async fn request_changes_without_a_note_is_refused_before_touching_the_vault() {
     assert_eq!(
-        post(Some(ORIGIN), "001_ok", r#"{"action":"request_changes","reason":" "}"#).await,
+        post(
+            Some(ORIGIN),
+            "001_ok",
+            r#"{"action":"request_changes","reason":" "}"#
+        )
+        .await,
         StatusCode::BAD_REQUEST
     );
 }

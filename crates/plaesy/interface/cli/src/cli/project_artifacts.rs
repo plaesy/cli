@@ -48,14 +48,23 @@ pub struct Artifacts {
 pub fn parse_adr(file: &str, text: &str) -> Option<Decision> {
     // Nama ADR: `NNNN-` lalu huruf. `2026-12-02-...` ditolak karena karakter ke-6 angka.
     let bytes = file.as_bytes();
-    if bytes.len() < 6 || !bytes[..4].iter().all(u8::is_ascii_digit) || bytes[4] != b'-' || !bytes[5].is_ascii_alphabetic() {
+    if bytes.len() < 6
+        || !bytes[..4].iter().all(u8::is_ascii_digit)
+        || bytes[4] != b'-'
+        || !bytes[5].is_ascii_alphabetic()
+    {
         return None;
     }
     let number = file[..4].to_owned();
     let title = text
         .lines()
         .find_map(|line| line.strip_prefix("# ADR "))
-        .map(|rest| rest.split_once(':').map_or(rest, |(_, title)| title).trim().to_owned())?;
+        .map(|rest| {
+            rest.split_once(':')
+                .map_or(rest, |(_, title)| title)
+                .trim()
+                .to_owned()
+        })?;
     let status = text
         .lines()
         .find_map(|line| line.strip_prefix("- Status:"))
@@ -192,7 +201,8 @@ mod tests {
 
     #[test]
     fn parses_adr_title_and_plain_status() {
-        let text = "# ADR 0010: Design IR\n\n- Status: diterima lewat delegasi owner (2026-11-21). x\n";
+        let text =
+            "# ADR 0010: Design IR\n\n- Status: diterima lewat delegasi owner (2026-11-21). x\n";
         let d = parse_adr("0010-design-ir.md", text).unwrap();
         assert_eq!(d.number, "0010");
         assert_eq!(d.title, "Design IR");
@@ -202,7 +212,10 @@ mod tests {
     #[test]
     fn strips_markup_from_status() {
         let text = "# ADR 0012: Tenant\n- Status: **diterima** (keputusan)\n";
-        assert_eq!(parse_adr("0012-tenant.md", text).unwrap().status, "diterima");
+        assert_eq!(
+            parse_adr("0012-tenant.md", text).unwrap().status,
+            "diterima"
+        );
     }
 
     #[test]

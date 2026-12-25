@@ -26,6 +26,60 @@ const MAX_ERROR_BODY: usize = 300;
 /// Environment lookup, injected so tests never read the real environment.
 pub type Getenv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+fn key_envs(primary: &str, additional: &[String], default: &str) -> Vec<String> {
+    let names = std::iter::once(if primary.is_empty() { default } else { primary })
+        .chain(additional.iter().map(String::as_str));
+    let mut unique = Vec::new();
+    for name in names {
+        if !name.is_empty() && !unique.iter().any(|seen| seen == name) {
+            unique.push(name.to_owned());
+        }
+    }
+    unique
+}
+
+fn find_api_key(getenv: &Getenv, names: &[String]) -> Option<(String, String)> {
+    names.iter().find_map(|name| {
+        getenv(name)
+            .filter(|key| !key.is_empty())
+            .map(|key| (name.clone(), key))
+    })
+}
+
+fn try_api_keys<T>(
+    provider: &str,
+    getenv: &Getenv,
+    names: &[String],
+    mut call: impl FnMut(&str) -> Result<T, DelegateError>,
+) -> Result<T, DelegateError> {
+    let keys: Vec<String> = names
+        .iter()
+        .filter_map(|name| getenv(name).filter(|key| !key.is_empty()))
+        .collect();
+    if keys.is_empty() {
+        return Err(missing_api_key(provider, names));
+    }
+
+    let mut last = None;
+    for (index, key) in keys.iter().enumerate() {
+        match call(key) {
+            Ok(value) => return Ok(value),
+            Err(error) if error.status == Some(401) && index + 1 < keys.len() => {
+                last = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last.expect("non-empty key list always makes at least one call"))
+}
+
+fn missing_api_key(provider: &str, names: &[String]) -> DelegateError {
+    DelegateError::terminal(format!(
+        "provider {provider:?}: no API key environment variable is set ({})",
+        names.join(", ")
+    ))
+}
+
 /// Builds a provider from its config entry. With `fallback_models`, the result tries
 /// `model` first and then each fallback model on the same endpoint.
 ///
@@ -92,7 +146,24 @@ impl Provider for ModelFallback {
         req: &Request,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<ProviderReply, DelegateError> {
-        self.try_each(|provider| provider.complete_messages_streaming(messages, req, on_text))
+        let mut emitted_text = false;
+        self.try_each(|provider| {
+            emitted_text = false;
+            let result = provider.complete_messages_streaming(messages, req, &mut |chunk| {
+                if !chunk.is_empty() {
+                    emitted_text = true;
+                }
+                on_text(chunk);
+            });
+            if emitted_text {
+                if let Err(mut error) = result {
+                    // Once text reached the caller, another model would duplicate a partial answer.
+                    error.class = Class::Terminal;
+                    return Err(error);
+                }
+            }
+            result
+        })
     }
 }
 
@@ -107,7 +178,13 @@ impl ModelFallback {
         for provider in &self.models {
             match call(provider.as_ref()) {
                 Ok(reply) => return Ok(reply),
-                Err(e) if e.class == Class::Terminal => return Err(e),
+                Err(e)
+                    if e.class == Class::Terminal
+                        || e.class == Class::RateLimited
+                        || e.status == Some(401) =>
+                {
+                    return Err(e);
+                }
                 Err(e) => {
                     if let Some(prev) = last.replace(e) {
                         earlier.push(prev.message);
@@ -152,11 +229,7 @@ fn build_one(
         }
         "anthropic" => {
             require_model(entry)?;
-            let key_env = if entry.api_key_env.is_empty() {
-                "ANTHROPIC_API_KEY".to_owned()
-            } else {
-                entry.api_key_env.clone()
-            };
+            let key_envs = key_envs(&entry.api_key_env, &entry.api_key_envs, "ANTHROPIC_API_KEY");
             let endpoint = if entry.endpoint.is_empty() {
                 "https://api.anthropic.com".to_owned()
             } else {
@@ -166,7 +239,7 @@ fn build_one(
                 name: entry.name.clone(),
                 model: entry.model.clone(),
                 endpoint,
-                key_env,
+                key_envs,
                 getenv,
             }))
         }
@@ -195,7 +268,7 @@ fn build_one(
                 name: entry.name.clone(),
                 model: entry.model.clone(),
                 endpoint: entry.endpoint.clone(),
-                key_env: entry.api_key_env.clone(),
+                key_envs: key_envs(&entry.api_key_env, &entry.api_key_envs, ""),
                 getenv,
             }))
         }
@@ -473,7 +546,7 @@ pub struct AnthropicProvider {
     name: String,
     model: String,
     endpoint: String,
-    key_env: String,
+    key_envs: Vec<String>,
     getenv: Getenv,
 }
 
@@ -505,23 +578,16 @@ impl Provider for AnthropicProvider {
         messages: &[Message],
         req: &Request,
     ) -> Result<ProviderReply, DelegateError> {
-        let key = (self.getenv)(&self.key_env)
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| {
-                // A missing key is configuration. Another provider will not fix it.
-                DelegateError::terminal(format!(
-                    "provider {:?}: environment variable {} is not set",
-                    self.name, self.key_env
-                ))
-            })?;
         let body = anthropic_body(&self.model, max_tokens(req), messages);
         let url = format!("{}/v1/messages", self.endpoint.trim_end_matches('/'));
-        let headers = [
-            ("content-type", "application/json".to_owned()),
-            ("anthropic-version", "2023-06-01".to_owned()),
-            ("x-api-key", key),
-        ];
-        let reply = post_json(&self.name, &url, &headers, &body, req.timeout)?;
+        let reply = try_api_keys(&self.name, &self.getenv, &self.key_envs, |key| {
+            let headers = [
+                ("content-type", "application/json".to_owned()),
+                ("anthropic-version", "2023-06-01".to_owned()),
+                ("x-api-key", key.to_owned()),
+            ];
+            post_json(&self.name, &url, &headers, &body, req.timeout)
+        })?;
         Ok(anthropic_reply(&reply))
     }
 
@@ -532,22 +598,22 @@ impl Provider for AnthropicProvider {
         req: &Request,
         thinking_budget: Option<u32>,
     ) -> Result<super::tool_turn::TurnReply, DelegateError> {
-        let key = (self.getenv)(&self.key_env)
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| {
-                DelegateError::terminal(format!(
-                    "provider {:?}: environment variable {} is not set",
-                    self.name, self.key_env
-                ))
-            })?;
-        let body = super::tool_turn::anthropic_turn_body(&self.model, max_tokens(req), messages, tools, thinking_budget);
+        let body = super::tool_turn::anthropic_turn_body(
+            &self.model,
+            max_tokens(req),
+            messages,
+            tools,
+            thinking_budget,
+        );
         let url = format!("{}/v1/messages", self.endpoint.trim_end_matches('/'));
-        let headers = [
-            ("content-type", "application/json".to_owned()),
-            ("anthropic-version", "2023-06-01".to_owned()),
-            ("x-api-key", key),
-        ];
-        let reply = post_json(&self.name, &url, &headers, &body, req.timeout)?;
+        let reply = try_api_keys(&self.name, &self.getenv, &self.key_envs, |key| {
+            let headers = [
+                ("content-type", "application/json".to_owned()),
+                ("anthropic-version", "2023-06-01".to_owned()),
+                ("x-api-key", key.to_owned()),
+            ];
+            post_json(&self.name, &url, &headers, &body, req.timeout)
+        })?;
         Ok(super::tool_turn::anthropic_turn_reply(&reply))
     }
 
@@ -557,14 +623,8 @@ impl Provider for AnthropicProvider {
         req: &Request,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<ProviderReply, DelegateError> {
-        let key = (self.getenv)(&self.key_env)
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| {
-                DelegateError::terminal(format!(
-                    "provider {:?}: environment variable {} is not set",
-                    self.name, self.key_env
-                ))
-            })?;
+        let (_, key) = find_api_key(&self.getenv, &self.key_envs)
+            .ok_or_else(|| missing_api_key(&self.name, &self.key_envs))?;
         let mut body = anthropic_body(&self.model, max_tokens(req), messages);
         body["stream"] = json!(true);
         let url = format!("{}/v1/messages", self.endpoint.trim_end_matches('/'));
@@ -736,7 +796,7 @@ pub struct OpenAiProvider {
     name: String,
     model: String,
     endpoint: String,
-    key_env: String,
+    key_envs: Vec<String>,
     getenv: Getenv,
 }
 
@@ -768,21 +828,25 @@ impl Provider for OpenAiProvider {
         messages: &[Message],
         req: &Request,
     ) -> Result<ProviderReply, DelegateError> {
-        let mut headers = vec![("content-type", "application/json".to_owned())];
-        if !self.key_env.is_empty() {
-            let key = (self.getenv)(&self.key_env)
-                .filter(|k| !k.is_empty())
-                .ok_or_else(|| {
-                    DelegateError::terminal(format!(
-                        "provider {:?}: environment variable {} is not set",
-                        self.name, self.key_env
-                    ))
-                })?;
-            headers.push(("authorization", format!("Bearer {key}")));
-        }
         let body = openai_body(&self.model, req.max_output_tokens, messages);
         let url = format!("{}/chat/completions", self.endpoint.trim_end_matches('/'));
-        let reply = post_json(&self.name, &url, &headers, &body, req.timeout)?;
+        let reply = if self.key_envs.is_empty() {
+            post_json(
+                &self.name,
+                &url,
+                &[("content-type", "application/json".to_owned())],
+                &body,
+                req.timeout,
+            )?
+        } else {
+            try_api_keys(&self.name, &self.getenv, &self.key_envs, |key| {
+                let headers = [
+                    ("content-type", "application/json".to_owned()),
+                    ("authorization", format!("Bearer {key}")),
+                ];
+                post_json(&self.name, &url, &headers, &body, req.timeout)
+            })?
+        };
         openai_reply(&self.name, &reply)
     }
 
@@ -793,16 +857,10 @@ impl Provider for OpenAiProvider {
         on_text: &mut dyn FnMut(&str),
     ) -> Result<ProviderReply, DelegateError> {
         let mut headers = vec![("content-type", "application/json".to_owned())];
-        if !self.key_env.is_empty() {
-            let key = (self.getenv)(&self.key_env)
-                .filter(|k| !k.is_empty())
-                .ok_or_else(|| {
-                    DelegateError::terminal(format!(
-                        "provider {:?}: environment variable {} is not set",
-                        self.name, self.key_env
-                    ))
-                })?;
+        if let Some((_, key)) = find_api_key(&self.getenv, &self.key_envs) {
             headers.push(("authorization", format!("Bearer {key}")));
+        } else if !self.key_envs.is_empty() {
+            return Err(missing_api_key(&self.name, &self.key_envs));
         }
         let mut body = openai_body(&self.model, req.max_output_tokens, messages);
         body["stream"] = json!(true);
@@ -1140,15 +1198,18 @@ pub fn http_error(
     body: &str,
 ) -> DelegateError {
     let message = format!("provider {provider:?}: HTTP {status}: {}", truncate(body));
-    match status {
+    let mut error = match status {
         429 => DelegateError {
             class: Class::RateLimited,
+            status: None,
             retry_after: retry_after.and_then(parse_retry_after),
             message,
         },
         500..=599 => DelegateError::transient(message),
         _ => DelegateError::terminal(message),
-    }
+    };
+    error.status = Some(status);
+    error
 }
 
 /// Reads `Retry-After` as seconds, or as an HTTP date. `None` when absent or unusable.

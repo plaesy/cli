@@ -25,7 +25,9 @@ async fn open(path: &str) -> Option<Session> {
         return None;
     };
     let url = format!("{}{path}", base.trim_end_matches('/'));
-    let playwright = Playwright::launch().await.expect("launch playwright driver");
+    let playwright = Playwright::launch()
+        .await
+        .expect("launch playwright driver");
     let browser = playwright
         .chromium()
         .launch_with_options(
@@ -61,7 +63,11 @@ async fn finish(session: Session) {
 async fn wait_connected(page: &Page) {
     let status = page.locator("[role=\"status\"]").first();
     for _ in 0..60 {
-        let text = status.text_content().await.expect("status").unwrap_or_default();
+        let text = status
+            .text_content()
+            .await
+            .expect("status")
+            .unwrap_or_default();
         if text.contains("Terhubung.") {
             break;
         }
@@ -91,7 +97,11 @@ async fn wait_log(page: &Page, needles: &[&str]) -> String {
     let log = page.locator("[role=\"log\"]").first();
     let mut text = String::new();
     for _ in 0..120 {
-        text = log.text_content().await.expect("log text").unwrap_or_default();
+        text = log
+            .text_content()
+            .await
+            .expect("log text")
+            .unwrap_or_default();
         if needles.iter().all(|needle| text.contains(needle)) {
             break;
         }
@@ -124,7 +134,10 @@ async fn web_flow_renders_real_document() {
     })
     .await
     .expect("viewport");
-    page.locator("h1").wait_for(None).await.expect("heading muncul");
+    page.locator("h1")
+        .wait_for(None)
+        .await
+        .expect("heading muncul");
 
     let heading = page
         .locator("h1")
@@ -152,7 +165,10 @@ async fn web_tasks_page_shows_the_board() {
         return;
     };
     let page = &session.page;
-    page.locator("h1").wait_for(None).await.expect("heading muncul");
+    page.locator("h1")
+        .wait_for(None)
+        .await
+        .expect("heading muncul");
     page.locator("section[aria-label=\"backlog\"]")
         .wait_for(None)
         .await
@@ -239,7 +255,10 @@ async fn web_chat_send_shows_the_model_reply() {
     send_in_new_thread(&session.page, "pertanyaan e2e").await;
     let log = wait_log(&session.page, &["Jawaban dari model uji."]).await;
     assert!(log.contains("pertanyaan e2e"), "message not shown: {log}");
-    assert!(log.contains("Jawaban dari model uji."), "model reply not shown: {log}");
+    assert!(
+        log.contains("Jawaban dari model uji."),
+        "model reply not shown: {log}"
+    );
     finish(session).await;
 }
 
@@ -262,9 +281,20 @@ async fn web_chat_thinking_level_has_one_active_choice() {
         .click(None)
         .await
         .expect("pick Tinggi");
-    let active = session.page.locator(r#"[role="radio"][aria-checked="true"]"#);
-    assert_eq!(active.count().await.expect("count active"), 1, "exactly one level must be active");
-    let label = active.first().text_content().await.expect("label").unwrap_or_default();
+    let active = session
+        .page
+        .locator(r#"[role="radio"][aria-checked="true"]"#);
+    assert_eq!(
+        active.count().await.expect("count active"),
+        1,
+        "exactly one level must be active"
+    );
+    let label = active
+        .first()
+        .text_content()
+        .await
+        .expect("label")
+        .unwrap_or_default();
     assert_eq!(label.trim(), "Tinggi");
     finish(session).await;
 }
@@ -290,9 +320,17 @@ async fn web_chat_model_picker_opens_with_search() {
         .expect("open model picker");
     let list = session.page.locator(r#"[role="listbox"]"#);
     wait_for_present(&list).await;
-    assert_eq!(list.count().await.expect("count listbox"), 1, "model list must open");
+    assert_eq!(
+        list.count().await.expect("count listbox"),
+        1,
+        "model list must open"
+    );
     let search = session.page.locator(r#"input[aria-label="Cari model"]"#);
-    assert_eq!(search.count().await.expect("count search"), 1, "search field missing");
+    assert_eq!(
+        search.count().await.expect("count search"),
+        1,
+        "search field missing"
+    );
     finish(session).await;
 }
 
@@ -308,7 +346,11 @@ async fn web_chat_shows_inline_citation() {
     send_in_new_thread(page, "apa isi notas.txt?").await;
     let log = wait_log(page, &["adalah kode-rahasia-42."]).await;
     assert!(!log.contains("[["), "citation marker shown raw: {log}");
-    let cites = page.locator("[role=\"tooltip\"]").count().await.expect("count");
+    let cites = page
+        .locator("[role=\"tooltip\"]")
+        .count()
+        .await
+        .expect("count");
     assert!(cites >= 1, "no inline citation rendered: {log}");
     let tip = page
         .locator("[role=\"tooltip\"]")
@@ -317,7 +359,10 @@ async fn web_chat_shows_inline_citation() {
         .await
         .expect("tooltip")
         .unwrap_or_default();
-    assert_eq!(tip, "Dibaca: notas.txt", "citation points at the wrong source");
+    assert_eq!(
+        tip, "Dibaca: notas.txt",
+        "citation points at the wrong source"
+    );
     finish(session).await;
 }
 
@@ -335,9 +380,15 @@ async fn web_chat_shows_tool_steps() {
         &["Isi notas.txt: kode-rahasia-42", "Tool: read_file"],
     )
     .await;
-    assert!(steps.contains("Tool: read_file"), "tool step not shown: {steps}");
+    assert!(
+        steps.contains("Tool: read_file"),
+        "tool step not shown: {steps}"
+    );
     assert!(steps.contains("selesai"), "tool status not shown: {steps}");
-    assert!(steps.contains("kode-rahasia-42"), "tool output not shown: {steps}");
+    assert!(
+        steps.contains("kode-rahasia-42"),
+        "tool output not shown: {steps}"
+    );
     finish(session).await;
 }
 
@@ -356,9 +407,18 @@ async fn web_chat_shows_reasoning_and_tool_steps() {
     )
     .await;
     assert!(text.contains("Penalaran"), "reasoning card missing: {text}");
-    assert!(text.contains("Saya baca notas dulu."), "reasoning text missing: {text}");
-    assert!(text.contains("Tool: read_file"), "tool step missing: {text}");
-    assert!(text.contains("Isi notas.txt: kode-rahasia-42"), "final answer missing: {text}");
+    assert!(
+        text.contains("Saya baca notas dulu."),
+        "reasoning text missing: {text}"
+    );
+    assert!(
+        text.contains("Tool: read_file"),
+        "tool step missing: {text}"
+    );
+    assert!(
+        text.contains("Isi notas.txt: kode-rahasia-42"),
+        "final answer missing: {text}"
+    );
     finish(session).await;
 }
 
@@ -379,11 +439,23 @@ async fn web_chat_approves_a_write_tool() {
     approve.click(None).await.expect("press Izinkan");
 
     let text = wait_log(page, &["Selesai menulis."]).await;
-    assert!(text.contains("Tool: write_file"), "tool step missing: {text}");
+    assert!(
+        text.contains("Tool: write_file"),
+        "tool step missing: {text}"
+    );
     assert!(text.contains("selesai"), "tool not marked done: {text}");
-    assert!(text.contains("Selesai menulis."), "final answer missing: {text}");
-    assert!(!text.contains("Izinkan"), "approval buttons still shown: {text}");
-    assert!(text.contains("Perubahan file"), "file change card missing: {text}");
+    assert!(
+        text.contains("Selesai menulis."),
+        "final answer missing: {text}"
+    );
+    assert!(
+        !text.contains("Izinkan"),
+        "approval buttons still shown: {text}"
+    );
+    assert!(
+        text.contains("Perubahan file"),
+        "file change card missing: {text}"
+    );
     assert!(text.contains("catatan.txt"), "changed file missing: {text}");
     finish(session).await;
 }
@@ -404,13 +476,22 @@ async fn web_chat_runs_an_approved_terminal_command() {
     let request = page
         .locator("text=Jalankan perintah: echo baris-uji-terminal")
         .first();
-    assert!(request.count().await.unwrap_or(0) > 0, "command not shown before approval");
+    assert!(
+        request.count().await.unwrap_or(0) > 0,
+        "command not shown before approval"
+    );
     approve.click(None).await.expect("press Izinkan");
 
     let text = wait_log(page, &["Terminal selesai."]).await;
     assert!(text.contains("Tool: terminal"), "tool step missing: {text}");
-    assert!(text.contains("baris-uji-terminal"), "terminal output missing: {text}");
-    assert!(text.contains("Terminal selesai."), "final answer missing: {text}");
+    assert!(
+        text.contains("baris-uji-terminal"),
+        "terminal output missing: {text}"
+    );
+    assert!(
+        text.contains("Terminal selesai."),
+        "final answer missing: {text}"
+    );
     finish(session).await;
 }
 
@@ -427,14 +508,23 @@ async fn web_chat_new_threads_after_reload_do_not_collide() {
     wait_connected(page).await;
     send_in_new_thread(page, "pertanyaan pertama").await;
     let first = wait_log(page, &["Jawaban dari model uji."]).await;
-    assert!(first.contains("Jawaban dari model uji."), "first reply missing: {first}");
+    assert!(
+        first.contains("Jawaban dari model uji."),
+        "first reply missing: {first}"
+    );
 
     page.reload(None).await.expect("reload");
     wait_connected(page).await;
     send_in_new_thread(page, "pertanyaan kedua").await;
     let second = wait_log(page, &["Jawaban dari model uji."]).await;
-    assert!(!second.contains("sedang dipakai"), "thread collided: {second}");
-    assert!(second.contains("Jawaban dari model uji."), "second reply missing: {second}");
+    assert!(
+        !second.contains("sedang dipakai"),
+        "thread collided: {second}"
+    );
+    assert!(
+        second.contains("Jawaban dari model uji."),
+        "second reply missing: {second}"
+    );
     finish(session).await;
 }
 
@@ -450,11 +540,20 @@ async fn web_chat_shows_plan_and_queue() {
     let text = wait_log(&session.page, &["Rencana dan antrean sudah dicatat."]).await;
     assert!(text.contains("Rencana"), "plan card missing: {text}");
     assert!(text.contains("Baca file"), "plan item missing: {text}");
-    assert!(text.contains("Tulis ringkasan"), "plan item missing: {text}");
+    assert!(
+        text.contains("Tulis ringkasan"),
+        "plan item missing: {text}"
+    );
     assert!(text.contains("Antrean"), "queue card missing: {text}");
     assert!(text.contains("Tersisa (1)"), "queue split missing: {text}");
-    assert!(!text.contains("Tool: update_plan"), "plan must not appear as a tool step: {text}");
-    assert!(text.contains("Konteks: 3 token"), "context usage missing: {text}");
+    assert!(
+        !text.contains("Tool: update_plan"),
+        "plan must not appear as a tool step: {text}"
+    );
+    assert!(
+        text.contains("Konteks: 3 token"),
+        "context usage missing: {text}"
+    );
     finish(session).await;
 }
 
@@ -474,8 +573,14 @@ async fn web_chat_shows_test_results() {
     approve.click(None).await.expect("press Izinkan");
 
     let text = wait_log(page, &["Tes selesai."]).await;
-    assert!(text.contains("Hasil tes"), "test results card missing: {text}");
-    assert!(text.contains("4 lulus, 0 gagal, 0 dilewati"), "test totals missing: {text}");
+    assert!(
+        text.contains("Hasil tes"),
+        "test results card missing: {text}"
+    );
+    assert!(
+        text.contains("4 lulus, 0 gagal, 0 dilewati"),
+        "test totals missing: {text}"
+    );
     finish(session).await;
 }
 
@@ -502,7 +607,11 @@ async fn web_chat_restores_a_checkpoint() {
     let status = page.locator("[role=\"status\"]").last();
     let mut text = String::new();
     for _ in 0..120 {
-        text = status.text_content().await.expect("status text").unwrap_or_default();
+        text = status
+            .text_content()
+            .await
+            .expect("status text")
+            .unwrap_or_default();
         if text.contains("dikembalikan.") {
             break;
         }
@@ -531,17 +640,26 @@ async fn web_chat_history_survives_reload() {
     let question = format!("riwayat uji {stamp}");
     send_in_new_thread(page, &question).await;
     let before = wait_log(page, &["Jawaban dari model uji."]).await;
-    assert!(before.contains("Jawaban dari model uji."), "reply missing before reload: {before}");
+    assert!(
+        before.contains("Jawaban dari model uji."),
+        "reply missing before reload: {before}"
+    );
 
     page.reload(None).await.expect("reload");
     wait_connected(page).await;
     let row = page.locator(format!("text={question}")).first();
     wait_for_present(&row).await;
-    assert!(row.count().await.expect("count") > 0, "thread missing from history after reload");
+    assert!(
+        row.count().await.expect("count") > 0,
+        "thread missing from history after reload"
+    );
     row.click(None).await.expect("open the stored thread");
     let after = wait_log(page, &["Jawaban dari model uji."]).await;
     assert!(after.contains(&question), "question not restored: {after}");
-    assert!(after.contains("Jawaban dari model uji."), "answer not restored: {after}");
+    assert!(
+        after.contains("Jawaban dari model uji."),
+        "answer not restored: {after}"
+    );
     finish(session).await;
 }
 
@@ -597,19 +715,29 @@ async fn web_chat_history_delete_removes_the_thread() {
     wait_connected(page).await;
     let row_text = page.locator(format!("aside >> text={question}")).first();
     wait_for_present(&row_text).await;
-    assert!(row_text.count().await.expect("count") > 0, "thread missing from history before delete");
+    assert!(
+        row_text.count().await.expect("count") > 0,
+        "thread missing from history before delete"
+    );
 
     let delete = format!(
         "aside div.items-center.gap-1:has-text(\"{question}\") >> button[aria-label=\"Hapus thread dari riwayat\"]"
     );
-    page.locator(&delete).first().click(None).await.expect("press hapus");
+    page.locator(&delete)
+        .first()
+        .click(None)
+        .await
+        .expect("press hapus");
     assert_gone(page, &question).await;
 
     page.reload(None).await.expect("reload after delete");
     wait_connected(page).await;
     tokio::time::sleep(POLL * 4).await;
     assert_eq!(
-        page.locator(format!("aside >> text={question}")).count().await.expect("count after reload"),
+        page.locator(format!("aside >> text={question}"))
+            .count()
+            .await
+            .expect("count after reload"),
         0,
         "thread came back after reload"
     );
@@ -645,7 +773,11 @@ async fn web_settings_retention_is_saved_and_kept() {
     let status = page.locator("#retention-days >> xpath=../span[@role=\"status\"]");
     let mut text = String::new();
     for _ in 0..60 {
-        text = status.text_content().await.expect("status").unwrap_or_default();
+        text = status
+            .text_content()
+            .await
+            .expect("status")
+            .unwrap_or_default();
         if text.contains("Disimpan: 30") {
             break;
         }
@@ -685,7 +817,10 @@ async fn web_settings_personality_is_saved_and_kept() {
 
     wait_for_present(&field).await;
 
-    field.fill("Jawab singkat.", None).await.expect("type personality");
+    field
+        .fill("Jawab singkat.", None)
+        .await
+        .expect("type personality");
 
     page.locator("#personality-text ~ div > button")
         .click(None)
@@ -694,14 +829,20 @@ async fn web_settings_personality_is_saved_and_kept() {
     let status = page.locator("#personality-text ~ div > span[role=\"status\"]");
     let mut text = String::new();
     for _ in 0..60 {
-        text = status.text_content().await.expect("status").unwrap_or_default();
+        text = status
+            .text_content()
+            .await
+            .expect("status")
+            .unwrap_or_default();
         if text.contains("Personality disimpan") {
             break;
         }
         tokio::time::sleep(POLL).await;
     }
-    assert!(text.contains("Personality disimpan"), "save not confirmed: {text}");
-
+    assert!(
+        text.contains("Personality disimpan"),
+        "save not confirmed: {text}"
+    );
 
     page.reload(None).await.expect("reload");
     let field = page.locator("#personality-text");
@@ -717,7 +858,6 @@ async fn web_settings_personality_is_saved_and_kept() {
         tokio::time::sleep(POLL).await;
     }
     assert_eq!(value, "Jawab singkat.", "personality not kept after reload");
-
 
     field.fill("", None).await.expect("clear");
 
@@ -746,13 +886,20 @@ async fn web_settings_context_file_is_saved_and_kept() {
     let status = page.locator("#context-path ~ span[role=\"status\"]");
     let mut text = String::new();
     for _ in 0..60 {
-        text = status.text_content().await.expect("status").unwrap_or_default();
+        text = status
+            .text_content()
+            .await
+            .expect("status")
+            .unwrap_or_default();
         if text.contains("Konteks disimpan: AGENTS.md") {
             break;
         }
         tokio::time::sleep(POLL).await;
     }
-    assert!(text.contains("Konteks disimpan: AGENTS.md"), "save not confirmed: {text}");
+    assert!(
+        text.contains("Konteks disimpan: AGENTS.md"),
+        "save not confirmed: {text}"
+    );
 
     page.reload(None).await.expect("reload");
     let field = page.locator("#context-path");
@@ -789,25 +936,41 @@ async fn web_skills_create_edit_and_delete() {
     let input = page.locator("#skill-new-name");
     wait_for_present(&input).await;
     input.fill(&name, None).await.expect("type name");
-    page.locator("#skill-new-name ~ button").click(None).await.expect("press Buat");
+    page.locator("#skill-new-name ~ button")
+        .click(None)
+        .await
+        .expect("press Buat");
 
     let content = page.locator("#skill-content");
     wait_for_present(&content).await;
     content
-        .fill("---\ndescription: Skill uji otomatis\n---\n# Uji\nIsi uji.", None)
+        .fill(
+            "---\ndescription: Skill uji otomatis\n---\n# Uji\nIsi uji.",
+            None,
+        )
         .await
         .expect("type content");
-    page.locator("#skill-save").click(None).await.expect("press Simpan");
+    page.locator("#skill-save")
+        .click(None)
+        .await
+        .expect("press Simpan");
     let status = page.locator("#skill-save ~ span[role=\"status\"]");
     let mut text = String::new();
     for _ in 0..60 {
-        text = status.text_content().await.expect("status").unwrap_or_default();
+        text = status
+            .text_content()
+            .await
+            .expect("status")
+            .unwrap_or_default();
         if text.contains("Tersimpan") {
             break;
         }
         tokio::time::sleep(POLL).await;
     }
-    assert!(text.contains(&format!("Tersimpan: {name}")), "save not confirmed: {text}");
+    assert!(
+        text.contains(&format!("Tersimpan: {name}")),
+        "save not confirmed: {text}"
+    );
 
     page.reload(None).await.expect("reload");
     let row = page.locator(format!("button:has-text(\"{name}\")")).first();
@@ -823,13 +986,28 @@ async fn web_skills_create_edit_and_delete() {
         }
         tokio::time::sleep(POLL).await;
     }
-    assert!(value.contains("Isi uji."), "content not restored after reload: {value}");
+    assert!(
+        value.contains("Isi uji."),
+        "content not restored after reload: {value}"
+    );
 
-    page.locator("#skill-delete").click(None).await.expect("first hapus click");
-    page.locator("#skill-delete").click(None).await.expect("confirm hapus");
+    page.locator("#skill-delete")
+        .click(None)
+        .await
+        .expect("first hapus click");
+    page.locator("#skill-delete")
+        .click(None)
+        .await
+        .expect("confirm hapus");
     let mut gone = false;
     for _ in 0..60 {
-        if page.locator(format!("button:has-text(\"{name}\")")).count().await.unwrap_or(1) == 0 {
+        if page
+            .locator(format!("button:has-text(\"{name}\")"))
+            .count()
+            .await
+            .unwrap_or(1)
+            == 0
+        {
             gone = true;
             break;
         }

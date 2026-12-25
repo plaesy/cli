@@ -89,12 +89,11 @@ pub fn system_text(role: &Role, skills_dir: &Path) -> (Option<String>, Vec<Strin
         parts.push(system.clone());
     }
     for skill in &role.skills {
-        if !valid_skill_name(skill) {
-            warnings.push(format!("skill name {skill:?} is not valid"));
-            continue;
-        }
-        match std::fs::read_to_string(skills_dir.join(skill).join("SKILL.md")) {
-            Ok(text) => parts.push(format!("# Skill: {skill}\n\n{}", text.trim())),
+        match load_skill(skills_dir, skill) {
+            Ok(text) => parts.push(text),
+            Err(_) if !valid_skill_name(skill) => {
+                warnings.push(format!("skill name {skill:?} is not valid"));
+            }
             Err(_) => warnings.push(format!(
                 "skill {skill} not found in {}",
                 skills_dir.display()
@@ -126,7 +125,13 @@ pub fn load_skill(skills_dir: &Path, name: &str) -> Result<String, String> {
     if !valid_skill_name(name) {
         return Err(format!("nama skill tidak valid: {name}"));
     }
-    std::fs::read_to_string(skills_dir.join(name).join("SKILL.md"))
-        .map(|text| format!("# Skill: {name}\n\n{}", text.trim()))
-        .map_err(|_| format!("skill {name} tidak ditemukan di {}", skills_dir.display()))
+    let root = crate::memory::fs_safety::DirHandle::open_nofollow(skills_dir)
+        .map_err(|_| format!("skill {name} tidak ditemukan di {}", skills_dir.display()))?;
+    let mut file = root
+        .open_file_read_relative_nofollow(Path::new(name).join("SKILL.md").as_path())
+        .map_err(|_| format!("skill {name} tidak ditemukan di {}", skills_dir.display()))?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text)
+        .map_err(|_| format!("skill {name} tidak ditemukan di {}", skills_dir.display()))?;
+    Ok(format!("# Skill: {name}\n\n{}", text.trim()))
 }

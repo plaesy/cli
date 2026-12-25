@@ -58,10 +58,11 @@ fn model_fallback_moves_past_a_retryable_error() {
 }
 
 #[test]
-fn model_fallback_moves_past_a_rate_limit() {
+fn model_fallback_stops_on_a_rate_limit() {
     let calls = Arc::new(AtomicUsize::new(0));
     let limited = DelegateError {
         class: Class::RateLimited,
+        status: Some(429),
         retry_after: None,
         message: "HTTP 429".into(),
     };
@@ -69,7 +70,9 @@ fn model_fallback_moves_past_a_rate_limit() {
         stub(Err(limited), &calls),
         stub(Ok(answer("second")), &calls),
     ]);
-    assert_eq!(chain.complete(&Request::default()).unwrap().text, "second");
+    let err = chain.complete(&Request::default()).unwrap_err();
+    assert_eq!(err.class, Class::RateLimited);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -91,18 +94,13 @@ fn model_fallback_stops_on_a_terminal_error() {
 #[test]
 fn model_fallback_reports_every_retryable_failure_when_none_answers() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let limited = DelegateError {
-        class: Class::RateLimited,
-        retry_after: None,
-        message: "HTTP 429".into(),
-    };
     let chain = model_fallback(vec![
-        stub(Err(limited), &calls),
+        stub(Err(DelegateError::transient("HTTP 502")), &calls),
         stub(Err(DelegateError::transient("HTTP 503")), &calls),
     ]);
     let err = chain.complete(&Request::default()).unwrap_err();
     assert_eq!(err.class, Class::Transient);
-    assert!(err.message.contains("HTTP 429"), "{}", err.message);
+    assert!(err.message.contains("HTTP 502"), "{}", err.message);
     assert!(err.message.contains("HTTP 503"), "{}", err.message);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
@@ -142,6 +140,9 @@ fn status_classes_match_the_chain_rules() {
         http_error("p", 429, Some("7"), "").class,
         Class::RateLimited
     );
+    assert_eq!(http_error("p", 429, Some("7"), "").status, Some(429));
+    assert_eq!(http_error("p", 401, None, "").status, Some(401));
+    assert_eq!(DelegateError::transient("network").status, None);
     assert_eq!(
         http_error("p", 429, Some("7"), "").retry_after,
         Some(Duration::from_secs(7))
@@ -161,6 +162,132 @@ fn retry_after_accepts_seconds_and_rejects_nonsense() {
 fn error_bodies_are_capped() {
     let long = "x".repeat(500);
     assert!(http_error("p", 400, None, &long).message.len() < 400);
+}
+
+#[test]
+fn credential_rotation_advances_only_after_unauthorized_response() {
+    let names = vec!["KEY_A".to_owned(), "KEY_B".to_owned(), "KEY_C".to_owned()];
+    let getenv: Getenv = Arc::new(|name| Some(name.to_owned()));
+    let mut seen = Vec::new();
+    let result = try_api_keys("p", &getenv, &names, |key| {
+        seen.push(key.to_owned());
+        if key == "KEY_C" {
+            Ok("success")
+        } else {
+            Err(http_error("p", 401, None, "unauthorized"))
+        }
+    });
+    assert_eq!(result, Ok("success"));
+    assert_eq!(seen, ["KEY_A", "KEY_B", "KEY_C"]);
+}
+
+#[test]
+fn credential_rotation_stops_on_non_auth_and_transport_errors() {
+    let names = vec!["KEY_A".to_owned(), "KEY_B".to_owned()];
+    let getenv: Getenv = Arc::new(|name| Some(name.to_owned()));
+    for error in [
+        http_error("p", 403, None, "forbidden"),
+        http_error("p", 429, None, "rate limited"),
+        DelegateError::transient("connection reset"),
+    ] {
+        let mut calls = 0;
+        let result = try_api_keys("p", &getenv, &names, |_| {
+            calls += 1;
+            Err::<(), _>(error.clone())
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+fn provider_key_envs_preserve_order_deduplicate_and_pick_first_set_key() {
+    let names = key_envs(
+        "PRIMARY_KEY",
+        &["PRIMARY_KEY".into(), "SECONDARY_KEY".into(), "".into()],
+        "DEFAULT_KEY",
+    );
+    assert_eq!(names, ["PRIMARY_KEY", "SECONDARY_KEY"]);
+
+    let getenv: Getenv = Arc::new(|name| match name {
+        "PRIMARY_KEY" => Some(String::new()),
+        "SECONDARY_KEY" => Some("secondary-secret".into()),
+        _ => None,
+    });
+    let (source, key) = find_api_key(&getenv, &names).expect("secondary key");
+    assert_eq!(source, "SECONDARY_KEY");
+    assert_eq!(key, "secondary-secret");
+}
+
+#[test]
+fn anthropic_key_pool_uses_first_available_key_on_request() {
+    use std::io::{Read as _, Write as _};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let server = std::thread::spawn(move || {
+        for attempt in 0..2 {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            let body_start = loop {
+                if let Some(at) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break at + 4;
+                }
+                let n = stream.read(&mut chunk).expect("read headers");
+                assert!(n > 0, "client closed before headers ended");
+                request.extend_from_slice(&chunk[..n]);
+            };
+            let head = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
+            let length: usize = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse().ok())
+                .unwrap_or(0);
+            while request.len() < body_start + length {
+                let n = stream.read(&mut chunk).expect("read body");
+                assert!(n > 0, "client closed before body ended");
+                request.extend_from_slice(&chunk[..n]);
+            }
+            let expected_key = if attempt == 0 {
+                "primary-secret"
+            } else {
+                "secondary-secret"
+            };
+            assert!(head.contains(&format!("x-api-key: {expected_key}")));
+            let (status, body) = if attempt == 0 {
+                ("401 Unauthorized", "unauthorized")
+            } else {
+                (
+                    "200 OK",
+                    r#"{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}"#,
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write reply");
+        }
+    });
+    let entry = DelegateProviderConfig {
+        name: "anthropic".into(),
+        kind: "anthropic".into(),
+        model: "claude-test".into(),
+        api_key_env: "PRIMARY_KEY".into(),
+        api_key_envs: vec!["SECONDARY_KEY".into()],
+        endpoint: format!("http://{addr}"),
+        ..Default::default()
+    };
+    let getenv: Getenv = Arc::new(|name| match name {
+        "PRIMARY_KEY" => Some("primary-secret".to_owned()),
+        "SECONDARY_KEY" => Some("secondary-secret".to_owned()),
+        _ => None,
+    });
+    let provider = build(&entry, getenv).expect("provider builds");
+    let reply = provider.complete(&Request::default()).expect("complete");
+    server.join().expect("server thread");
+    assert_eq!(reply.text, "ok");
 }
 
 #[test]
@@ -511,6 +638,7 @@ fn a_cli_provider_streams_only_when_asked_for_stream_json() {
 struct StreamingStub {
     fail: bool,
     text: &'static str,
+    emit_before_failure: bool,
 }
 
 impl Provider for StreamingStub {
@@ -529,6 +657,9 @@ impl Provider for StreamingStub {
         on_text: &mut dyn FnMut(&str),
     ) -> Result<ProviderReply, DelegateError> {
         if self.fail {
+            if self.emit_before_failure {
+                on_text(self.text);
+            }
             return Err(DelegateError::transient("HTTP 503"));
         }
         on_text(self.text);
@@ -542,10 +673,12 @@ fn model_fallback_streams_through_the_models_it_wraps() {
         Box::new(StreamingStub {
             fail: true,
             text: "",
+            emit_before_failure: false,
         }),
         Box::new(StreamingStub {
             fail: false,
             text: "streamed",
+            emit_before_failure: false,
         }),
     ]);
     let mut seen = String::new();
@@ -558,6 +691,32 @@ fn model_fallback_streams_through_the_models_it_wraps() {
         .unwrap();
     assert_eq!(reply.text, "streamed");
     assert_eq!(seen, "streamed");
+}
+
+#[test]
+fn model_fallback_stops_after_streaming_partial_text() {
+    let chain = model_fallback(vec![
+        Box::new(StreamingStub {
+            fail: true,
+            text: "partial",
+            emit_before_failure: true,
+        }),
+        Box::new(StreamingStub {
+            fail: false,
+            text: "duplicate",
+            emit_before_failure: false,
+        }),
+    ]);
+    let mut seen = String::new();
+    let err = chain
+        .complete_messages_streaming(
+            &[Message::user("halo")],
+            &Request::default(),
+            &mut |chunk| seen.push_str(chunk),
+        )
+        .unwrap_err();
+    assert_eq!(err.class, Class::Terminal);
+    assert_eq!(seen, "partial");
 }
 
 #[test]

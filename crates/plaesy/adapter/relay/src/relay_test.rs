@@ -5,6 +5,158 @@ use super::*;
 use tempfile::tempdir;
 
 #[test]
+fn task_event_history_is_durable_ordered_and_cursor_filtered() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("events.sqlite");
+    {
+        let mut store = MessageStore::open(&path).unwrap();
+        store.send_task("event-1", "a", "b", "work").unwrap();
+        let claimed = store.claim_next("b", 60).unwrap().unwrap();
+        let token = claimed.lease_owner.unwrap();
+        store
+            .release_claim("a", "event-1", "b", &token, "retry")
+            .unwrap();
+        let reclaimed = store.claim_next("b", 60).unwrap().unwrap();
+        store
+            .acknowledge_claim(
+                "a",
+                "event-1",
+                "b",
+                reclaimed.lease_owner.as_deref().unwrap(),
+            )
+            .unwrap();
+        store.send_task("event-2", "a", "b", "work").unwrap();
+        let claimed = store.claim_next("b", 60).unwrap().unwrap();
+        store
+            .request_input("a", "event-2", "b", &claimed.lease_owner.unwrap(), "which?")
+            .unwrap();
+        store.provide_input("a", "event-2", "branch A").unwrap();
+        store
+            .set_task_state("a", "event-2", TaskState::Completed)
+            .unwrap();
+        store.send_task("event-3", "a", "b", "work").unwrap();
+        let claimed = store.claim_next("b", 60).unwrap().unwrap();
+        store
+            .release_claim(
+                "a",
+                "event-3",
+                "b",
+                claimed.lease_owner.as_deref().unwrap(),
+                "bad",
+            )
+            .unwrap();
+        let failed: i64 = store.connection.query_row(
+            "SELECT COUNT(*) FROM relay_task_events WHERE sender='a' AND task_id='event-3' AND state='failed'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(failed, 0); // a non-final release does not transition task
+    }
+    let store = MessageStore::open(path).unwrap();
+    let events = store.task_events_after("a", "event-1", -1).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.view.state)
+            .collect::<Vec<_>>(),
+        [
+            TaskState::Submitted,
+            TaskState::Working,
+            TaskState::Completed,
+        ]
+    );
+    let events = store.task_events_after("a", "event-2", -1).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.view.state)
+            .collect::<Vec<_>>(),
+        [
+            TaskState::Submitted,
+            TaskState::Working,
+            TaskState::InputRequired,
+            TaskState::Working,
+            TaskState::Completed,
+        ]
+    );
+    assert_eq!(events[2].view.prompt.as_deref(), Some("which?"));
+    assert_eq!(
+        store.task_events_after("a", "event-2", 2).unwrap(),
+        events[3..]
+    );
+    assert_eq!(
+        store.task_events_after("a", "event-1", -1).unwrap().len(),
+        3
+    );
+    let events = store.task_events_after("a", "event-3", -1).unwrap();
+    assert_eq!(events.last().unwrap().view.state, TaskState::Working);
+    assert_eq!(events.len(), 2); // non-final release does not add an event
+}
+
+#[test]
+fn task_event_pruning_retains_latest_events_per_task() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send_task("prune-1", "a", "b", "work").unwrap();
+    store
+        .set_task_state("a", "prune-1", TaskState::Canceled)
+        .unwrap();
+    store.send_task("prune-2", "a", "b", "work").unwrap();
+    // Prune one older event while retaining each task's newest snapshot.
+    assert_eq!(store.prune_task_events(1).unwrap(), 1);
+    let first = store.task_events_after("a", "prune-1", -1).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].seq, 1);
+    assert_eq!(first[0].view.state, TaskState::Canceled);
+    let second = store.task_events_after("a", "prune-2", -1).unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].seq, 0);
+    assert_eq!(second[0].view.state, TaskState::Submitted);
+}
+
+#[test]
+fn final_failed_release_is_recorded_in_task_event_history() {
+    let mut store = MessageStore::in_memory().unwrap();
+    store.send_task("event-fail", "a", "b", "work").unwrap();
+    for attempt in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("b", 60).unwrap().unwrap();
+        store
+            .release_claim(
+                "a",
+                "event-fail",
+                "b",
+                claimed.lease_owner.as_deref().unwrap(),
+                "bad",
+            )
+            .unwrap();
+        if attempt + 1 < MAX_ATTEMPTS {
+            let events = store.task_events_after("a", "event-fail", -1).unwrap();
+            assert!(events
+                .iter()
+                .all(|event| event.view.state != TaskState::Failed));
+        }
+    }
+    let events = store.task_events_after("a", "event-fail", -1).unwrap();
+    assert_eq!(events.last().unwrap().view.state, TaskState::Failed);
+    store.send_task("expired-final", "a", "b", "work").unwrap();
+    for _ in 0..MAX_ATTEMPTS {
+        let claimed = store.claim_next("b", 60).unwrap();
+        if claimed.is_none() {
+            break;
+        }
+        store
+            .connection
+            .execute(
+                "UPDATE relay_messages SET lease_expiry_epoch_ms=?1 WHERE sender='a' AND id='expired-final'",
+                params![chrono::Utc::now().timestamp_millis() - 1],
+            )
+            .unwrap();
+    }
+    assert!(store.claim_next("b", 60).unwrap().is_none());
+    let events = store.task_events_after("a", "expired-final", -1).unwrap();
+    assert_eq!(events.last().unwrap().view.state, TaskState::Failed);
+}
+
+#[test]
 fn idempotent_send_and_explicit_ack_preserve_queue_semantics() {
     let mut store = MessageStore::in_memory().unwrap();
     let first = store.send("m-1", "agent-a", "agent-b", "hello").unwrap();
@@ -327,7 +479,7 @@ fn stale_release_token_is_ignored_and_oversized_error_is_rejected() {
 #[test]
 fn expired_final_attempt_becomes_failed_without_release() {
     let mut store = MessageStore::in_memory().unwrap();
-    store.send("expire-1", "a", "b", "payload").unwrap();
+    store.send_task("expire-1", "a", "b", "payload").unwrap();
     for attempt in 1..=MAX_ATTEMPTS {
         let claimed = store.claim_next("b", 60).unwrap().unwrap();
         assert_eq!(claimed.attempts, attempt);
@@ -344,6 +496,8 @@ fn expired_final_attempt_becomes_failed_without_release() {
     }
     assert!(store.claim_next("b", 60).unwrap().is_none());
     assert!(store.inbox("b", 10).unwrap().is_empty());
+    let events = store.task_events_after("a", "expire-1", -1).unwrap();
+    assert_eq!(events.last().unwrap().view.state, TaskState::Failed);
 }
 
 #[test]

@@ -5,7 +5,6 @@
 //! penyimpanan sesi di `features::store`. Penyimpanan bisa dari HTTP server (lewat /v1/documents)
 //! atau fallback ke MemoryStore.
 
-use crate::ui::components::{MUTED_SM, MUTED_XS, PANEL};
 use crate::adapter::http::document_path;
 use crate::adapter::http::web::{
     configured_api_base_url, get_json, is_server_available, put_json, validate_document,
@@ -26,16 +25,17 @@ use crate::features::flow::reducer::{apply as apply_action, selection_after, Act
 use crate::features::flow::services::{self, generate_rust, list_flows, load_request, FLOW_KIND};
 use crate::features::store::MemoryStore;
 use crate::features::tasks::{
-    board, decision_body, decisions_for, decode_tasks, needs_you, summary_line, topic_progress, Decision,
-    TaskRow,
+    board, decision_body, decisions_for, decode_tasks, needs_you, summary_line, topic_progress,
+    Decision, TaskRow,
 };
 use crate::features::ApiClient;
 use crate::shared::canvas::viewport::Viewport;
 use crate::shell::{breadcrumb, nav, path_for, route, start_page, Guard, Page};
+use crate::ui::components::{MUTED_SM, MUTED_XS, PANEL};
 use crate::ui::editor_style::{EXTRA_STYLE, STYLE};
 use crate::ui::palette::PALETTE;
-mod skills_page;
 mod project_page;
+mod skills_page;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
     badge::{Badge, BadgeVariant},
@@ -321,10 +321,17 @@ fn TaskBoard() -> Element {
             let columns = board(rows);
             let shown: Vec<_> = columns
                 .iter()
-                .filter(|column| only().as_deref().is_none_or(|status| status == column.status))
+                .filter(|column| {
+                    only()
+                        .as_deref()
+                        .is_none_or(|status| status == column.status)
+                })
                 .cloned()
                 .collect();
-            let counts: Vec<(String, usize)> = columns.iter().map(|c| (c.status.clone(), c.tasks.len())).collect();
+            let counts: Vec<(String, usize)> = columns
+                .iter()
+                .map(|c| (c.status.clone(), c.tasks.len()))
+                .collect();
             rsx! {
                 div { class: "flex gap-6",
                     aside { class: "flex w-56 shrink-0 flex-col gap-1", "aria-label": "Filter status",
@@ -487,7 +494,8 @@ fn PersonalityField() -> Element {
     // Dimuat sekali. Tanpa penanda ini, nilai kosong (default) membuat efek terus menulis ulang dan
     // membekukan halaman.
     let mut hydrated = use_signal(|| false);
-    let loaded = use_resource(|| async move { crate::platform::web_chat::fetch_personality().await });
+    let loaded =
+        use_resource(|| async move { crate::platform::web_chat::fetch_personality().await });
     use_effect(move || {
         if !hydrated() {
             if let Some(Ok(value)) = &*loaded.read() {
@@ -610,7 +618,10 @@ fn SettingsPage() -> Element {
     let mut notice = use_signal(String::new);
 
     use_future(move || async move {
-        match crate::platform::web_chat::fetch_settings().await.and_then(|body| decode(&body)) {
+        match crate::platform::web_chat::fetch_settings()
+            .await
+            .and_then(|body| decode(&body))
+        {
             Ok(view) => {
                 provider.set(view.provider);
                 model.set(view.model);
@@ -626,7 +637,10 @@ fn SettingsPage() -> Element {
     let save = move |_| {
         spawn(async move {
             let body = update_body(&provider(), &model(), &endpoint(), &api_key(), thinking());
-            match crate::platform::web_chat::save_settings(body).await.and_then(|body| decode(&body)) {
+            match crate::platform::web_chat::save_settings(body)
+                .await
+                .and_then(|body| decode(&body))
+            {
                 Ok(view) => {
                     key_set.set(view.api_key_set);
                     api_key.set(String::new());
@@ -832,7 +846,11 @@ fn DecisionButtons(
 
 /// Mengirim keputusan ke server lokal, lalu mengembalikan status baru task. Rute ini hanya ada di
 /// mode lokal; lewat sesi masuk server menjawab galat, dan galat itu yang ditampilkan.
-async fn post_decision(name: &str, decision: Decision, note: Option<&str>) -> Result<String, String> {
+async fn post_decision(
+    name: &str,
+    decision: Decision,
+    note: Option<&str>,
+) -> Result<String, String> {
     let response = gloo_net::http::Request::post(&format!("/v1/tasks/{name}/action"))
         .json(&decision_body(decision, note))
         .map_err(|error| error.to_string())?

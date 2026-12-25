@@ -62,6 +62,57 @@ fn token_file_token_authenticates_its_own_label() {
 }
 
 #[test]
+fn malformed_token_file_keeps_last_valid_tokens() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("agent-tokens.toml");
+    let mut initial = TokenFile::default();
+    let token = initial.add("worker-a", tokens::now_unix()).expect("add");
+    tokens::save(&path, &initial).expect("save initial");
+    let auth = AgentAuth::open(None, Some(path.clone()), &dir.path().join("vault"))
+        .expect("open")
+        .expect("auth");
+
+    std::fs::write(&path, "not valid token data").expect("write invalid file");
+    let later = Instant::now() + Duration::from_secs(3);
+    assert_eq!(
+        auth.authorize_at(&token, tokens::now_unix(), later)
+            .as_deref(),
+        Some("worker-a")
+    );
+}
+
+#[test]
+fn changed_token_file_replaces_active_tokens_after_reload_interval() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("agent-tokens.toml");
+    let mut initial = TokenFile::default();
+    let old_token = initial
+        .add("worker-a", tokens::now_unix())
+        .expect("add old");
+    tokens::save(&path, &initial).expect("save initial");
+    let auth = AgentAuth::open(None, Some(path.clone()), &dir.path().join("vault"))
+        .expect("open")
+        .expect("auth");
+    assert_eq!(auth.authorize(&old_token).as_deref(), Some("worker-a"));
+
+    let mut replacement = TokenFile::default();
+    let new_token = replacement
+        .add("worker-b", tokens::now_unix())
+        .expect("add new");
+    tokens::save(&path, &replacement).expect("save replacement");
+    let later = Instant::now() + Duration::from_secs(3);
+    assert_eq!(
+        auth.authorize_at(&old_token, tokens::now_unix(), later),
+        None
+    );
+    assert_eq!(
+        auth.authorize_at(&new_token, tokens::now_unix(), later)
+            .as_deref(),
+        Some("worker-b")
+    );
+}
+
+#[test]
 fn removed_token_file_denies_its_tokens_and_keeps_the_environment_token() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("agent-tokens.toml");

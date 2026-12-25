@@ -324,7 +324,15 @@ pub fn block_task(tasks_dir: &Path, task: &str, reason: &str) -> Result<(), Task
     } else {
         reason
     };
-    append_section_and_move(tasks_dir, task, "block", "Blocked Reason", reason, Status::Doing, Status::Blocked)
+    append_section_and_move(
+        tasks_dir,
+        task,
+        "block",
+        "Blocked Reason",
+        reason,
+        Status::Doing,
+        Status::Blocked,
+    )
 }
 
 /// `review` → `todo` dengan catatan untuk agen. Catatan wajib diisi dan ditulis ke `task.md` di
@@ -346,10 +354,21 @@ pub fn request_changes_task(tasks_dir: &Path, task: &str, note: &str) -> Result<
     if path_has_symlink_component(tasks_dir) {
         return Err(TasksError::io(
             format!("refusing symlinked tasks root {}", tasks_dir.display()),
-            io::Error::new(io::ErrorKind::InvalidInput, "tasks root has a symlink component"),
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "tasks root has a symlink component",
+            ),
         ));
     }
-    append_section_and_move(tasks_dir, task, "request changes", "Review Feedback", note, Status::Review, Status::Todo)
+    append_section_and_move(
+        tasks_dir,
+        task,
+        "request changes",
+        "Review Feedback",
+        note,
+        Status::Review,
+        Status::Todo,
+    )
 }
 
 /// Menambah satu bagian ke `task.md` lalu memindahkan task dari `from` ke `to`, dengan lock graf
@@ -433,7 +452,6 @@ fn append_section_and_move(
     }
     Ok(())
 }
-
 
 /// `blocked` → `todo`.
 ///

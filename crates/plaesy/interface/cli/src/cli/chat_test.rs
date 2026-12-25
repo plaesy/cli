@@ -145,6 +145,152 @@ fn run_session(first: Box<dyn Provider>, open: &ProviderOpener<'_>, script: &str
 }
 
 #[test]
+fn session_skills_become_system_messages_in_order() {
+    let skills = vec![
+        ("first".to_owned(), "first skill context".to_owned()),
+        ("bundle:review".to_owned(), "bundle context".to_owned()),
+    ];
+    let messages = session_skill_messages(&skills);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, "system");
+    assert_eq!(messages[0].content, "first skill context");
+    assert_eq!(messages[1].role, "system");
+    assert_eq!(messages[1].content, "bundle context");
+}
+
+#[test]
+fn bundle_command_reaches_live_provider_with_loaded_skill_context() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let skills_dir = root.join("skills");
+    std::fs::create_dir_all(skills_dir.join("review")).expect("skills dir");
+    std::fs::write(
+        skills_dir.join("review/SKILL.md"),
+        "review skill reaches provider",
+    )
+    .expect("skill file");
+    crate::cli::skill_bundles::save(
+        &skills_dir,
+        &crate::cli::skill_bundles::Bundle {
+            name: "review-pack".into(),
+            description: String::new(),
+            instruction: "bundle instruction reaches provider".into(),
+            skills: vec!["review".into()],
+        },
+        false,
+    )
+    .expect("save bundle");
+    let settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        user_dir: root.to_path_buf(),
+        session_id: "bundle-e2e".to_owned(),
+        repo: root.to_path_buf(),
+        interactive: false,
+        hooks: Vec::new(),
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: "default".to_owned(),
+        skills_dir,
+        tools: None,
+        chats_dir: None,
+        checkpoint_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    let (provider, seen) = fake("bundle-fake", "ok");
+    let mut out = Vec::new();
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("/bundle review-pack\nhello\n/exit\n"),
+        &mut out,
+    )
+    .expect("converse");
+    let output = String::from_utf8(out).expect("utf8");
+    assert!(
+        output.contains("bundle dimuat: review-pack (review)"),
+        "{output}"
+    );
+    let prompt = seen.lock().expect("seen lock").join("\\n");
+    assert!(
+        prompt.contains("bundle instruction reaches provider"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("review skill reaches provider"), "{prompt}");
+}
+
+#[test]
+fn skill_command_reaches_live_provider_with_loaded_skill_context() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let skills_dir = root.join("skills");
+    std::fs::create_dir_all(skills_dir.join("review")).expect("skills dir");
+    std::fs::write(
+        skills_dir.join("review/SKILL.md"),
+        "review skill reaches provider",
+    )
+    .expect("skill file");
+    let settings = ChatSettings {
+        timeout: Duration::from_secs(5),
+        max_tokens: 0,
+        lang: Lang::En,
+        user_dir: root.to_path_buf(),
+        session_id: "skill-e2e".to_owned(),
+        repo: root.to_path_buf(),
+        interactive: false,
+        hooks: Vec::new(),
+        approved: Vec::new(),
+        mcp_servers: Vec::new(),
+        roles: Vec::new(),
+        role: "default".to_owned(),
+        skills_dir,
+        tools: None,
+        chats_dir: None,
+        checkpoint_dir: None,
+        resume: None,
+        learn: false,
+        plugins: Vec::new(),
+        agent_name: "chat".to_owned(),
+        peers: Vec::new(),
+        advisor: None,
+        council: Vec::new(),
+        lsp_servers: Vec::new(),
+        turn_marks: false,
+        providers: Vec::new(),
+    };
+    let (provider, seen) = fake("skill-fake", "ok");
+    let mut out = Vec::new();
+    converse(
+        provider,
+        &no_open,
+        &|_| Ok("saved".to_owned()),
+        &MemoryStore::default(),
+        settings,
+        Cursor::new("/skill review\nhello\n/exit\n"),
+        &mut out,
+    )
+    .expect("converse");
+    let output = String::from_utf8(out).expect("utf8");
+    assert!(output.contains("skill dimuat: review"), "{output}");
+    let prompt = seen.lock().expect("seen lock").join("\\n");
+    assert!(prompt.contains("review skill reaches provider"), "{prompt}");
+}
+
+#[test]
 fn repository_agents_context_reaches_provider_prompt() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(dir.path().join(".git")).expect("git dir");
@@ -577,6 +723,89 @@ fn reload_mcp_config_failure_keeps_existing_servers() {
     let result = reload_mcp_servers(&mut active, repo.path(), user.path());
     assert!(result.is_err());
     assert_eq!(active[0].name, "existing");
+}
+
+#[test]
+fn split_stacked_skills_loads_leading_run_only() {
+    let known = ["a", "b", "c", "d", "e", "f"];
+    let load = |name: &str| known.contains(&name).then(|| format!("body-{name}"));
+    let (stack, rest) = split_stacked_skills("/a /b do it /c", load);
+    let names: Vec<&str> = stack.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(rest, "do it /c");
+
+    let (stack, rest) = split_stacked_skills("/a /a again", load);
+    assert_eq!(stack.len(), 1);
+    assert_eq!(rest, "/a again");
+
+    let (stack, rest) = split_stacked_skills("/nope hi", load);
+    assert!(stack.is_empty());
+    assert_eq!(rest, "/nope hi");
+
+    let six = "/a /b /c /d /e /f tail";
+    let (stack, rest) = split_stacked_skills(six, load);
+    assert_eq!(stack.len(), MAX_STACKED_SKILLS);
+    assert_eq!(rest, "/f tail");
+}
+
+#[test]
+fn context_categories_reports_each_part_including_zero() {
+    let rows = context_categories(&[("system", "abcdefgh".to_owned()), ("skills", String::new())]);
+    assert_eq!(
+        rows,
+        vec![("system".to_owned(), 2), ("skills".to_owned(), 0)]
+    );
+}
+
+#[test]
+fn transcript_keeps_stamps_aligned_across_edits() {
+    let mut t = Transcript::default();
+    t.push(Role::User, "a");
+    t.push(Role::Assistant, "b");
+    t.push(Role::User, "c");
+    t.push(Role::Assistant, "d");
+    assert_eq!(t.at.len(), t.turns.len());
+    assert!(t.timestamp(0) > 0);
+
+    assert!(t.micro_compact_oldest_exchange("sum"));
+    assert_eq!(t.at.len(), t.turns.len());
+    assert!(t.timestamp(1) > 0, "summary keeps the replaced turn's time");
+
+    assert!(t.pop_last_exchange());
+    assert_eq!(t.at.len(), t.turns.len());
+
+    t.replace_head(1, "ringkas");
+    assert_eq!(t.at.len(), t.turns.len());
+    assert_eq!(t.timestamp(0), 0, "placeholder has no time");
+    assert_eq!(t.timestamp(1), 0, "summary has no time");
+
+    t.clear();
+    assert_eq!(t.at.len(), 0);
+}
+
+#[test]
+fn hhmm_stamp_formats_local_time_and_skips_unknown() {
+    assert_eq!(hhmm_stamp(0), "");
+    let stamp = hhmm_stamp(now_unix_secs());
+    assert_eq!(stamp.len(), 8, "got {stamp:?}");
+    assert!(stamp.starts_with('[') && stamp.ends_with("] "));
+}
+
+#[test]
+fn timestamps_command_parses_with_optional_argument() {
+    assert!(matches!(parse_input("/timestamps"), Input::Timestamps(a) if a.is_empty()));
+    assert!(matches!(parse_input("/timestamps on"), Input::Timestamps(a) if a == "on"));
+}
+
+#[test]
+fn skill_stack_caps_at_five_but_allows_reload() {
+    let mut stack: Vec<(String, String)> = Vec::new();
+    for i in 0..MAX_STACKED_SKILLS {
+        assert!(skill_stack_accepts(&stack, &format!("s{i}")));
+        stack.push((format!("s{i}"), String::new()));
+    }
+    assert!(!skill_stack_accepts(&stack, "extra"));
+    assert!(skill_stack_accepts(&stack, "s0"));
 }
 
 #[test]
@@ -1909,7 +2138,10 @@ fn context_command_reports_the_estimated_size() {
     let (provider, seen) = fake("a", "tidak dipanggil");
     let out = run_session(provider, &no_open, "/context\n/exit\n");
 
-    assert!(out.contains("context ~0 of 32000 tokens (0%)"), "{out}");
+    assert!(
+        out.contains("context ~0 of 32000 tokens (0%, fallback)"),
+        "{out}"
+    );
     assert!(seen.lock().expect("seen").is_empty());
 }
 
@@ -1984,6 +2216,24 @@ fn context_command_warns_about_injection_phrases_in_soul_file() {
 }
 
 #[test]
+fn context_window_value_and_source_share_one_resolved_snapshot() {
+    assert_eq!(context_window_from(Some("64000")), (64_000, "pinned"));
+    assert_eq!(context_window_from(Some(" 8192 ")), (8_192, "pinned"));
+    assert_eq!(
+        context_window_from(Some("0")),
+        (CONTEXT_WINDOW_TOKENS, "fallback")
+    );
+    assert_eq!(
+        context_window_from(Some("broken")),
+        (CONTEXT_WINDOW_TOKENS, "fallback")
+    );
+    assert_eq!(
+        context_window_from(None),
+        (CONTEXT_WINDOW_TOKENS, "fallback")
+    );
+}
+
+#[test]
 fn estimate_is_about_four_characters_per_token() {
     assert_eq!(estimate_tokens(""), 0);
     assert_eq!(estimate_tokens("abcd"), 1);
@@ -1992,7 +2242,7 @@ fn estimate_is_about_four_characters_per_token() {
 
 #[test]
 fn history_is_compacted_before_a_turn_that_would_overflow_the_window() {
-    // 110 000 characters is about 27 500 tokens, which is over the 80% limit of a 32 000 window.
+    // 110 000 characters is about 27 500 tokens, over 80% of the pinned 32 000 token window.
     let big = "x".repeat(110_000);
     let (provider, seen) = fake("a", "ringkasan singkat");
     let out = run_session(provider, &no_open, &format!("{big}\nkedua\n/exit\n"));
@@ -2008,6 +2258,26 @@ fn history_is_compacted_before_a_turn_that_would_overflow_the_window() {
     assert!(
         prompts[2].len() < 1_000,
         "after compaction the big message is gone"
+    );
+}
+
+#[test]
+fn history_helpers_clamp_count_to_available_turns() {
+    let mut transcript = Transcript::from_pairs(vec![
+        ("user".to_owned(), "question".to_owned()),
+        ("assistant".to_owned(), "answer".to_owned()),
+    ]);
+    assert_eq!(transcript.head_history(usize::MAX).len(), 2);
+    transcript.replace_head(usize::MAX, "summary");
+    assert_eq!(
+        transcript.pairs(),
+        vec![
+            (
+                "user".to_owned(),
+                "Ringkasan percakapan sebelumnya:".to_owned()
+            ),
+            ("assistant".to_owned(), "summary".to_owned()),
+        ]
     );
 }
 

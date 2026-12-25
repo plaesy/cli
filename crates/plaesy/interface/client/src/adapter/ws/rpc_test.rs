@@ -325,8 +325,14 @@ fn plan_event_parses_its_items() {
             client_msg_id: "m-1".into(),
             kind: StreamEvent::Plan {
                 items: vec![
-                    ChecklistItem { text: "Baca".into(), status: "done".into() },
-                    ChecklistItem { text: "Tulis".into(), status: "in_progress".into() },
+                    ChecklistItem {
+                        text: "Baca".into(),
+                        status: "done".into()
+                    },
+                    ChecklistItem {
+                        text: "Tulis".into(),
+                        status: "in_progress".into()
+                    },
                 ],
             },
         })
@@ -352,7 +358,10 @@ fn context_event_parses_input_and_optional_output_tokens() {
             thread_id: "t1".into(),
             seq: 1,
             client_msg_id: "m-1".into(),
-            kind: StreamEvent::Context(ContextUsage { input_tokens: 120, output_tokens: None }),
+            kind: StreamEvent::Context(ContextUsage {
+                input_tokens: 120,
+                output_tokens: None
+            }),
         })
     );
 }

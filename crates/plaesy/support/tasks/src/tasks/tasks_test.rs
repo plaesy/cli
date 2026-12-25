@@ -840,7 +840,10 @@ fn request_changes_appends_the_note_and_returns_the_task_to_todo() {
 
     assert!(tasks.join("todo").join(&name).is_dir());
     let body = fs::read_to_string(tasks.join("todo").join(&name).join(TASK_FILE)).unwrap();
-    assert!(body.contains("## Review Feedback\nTambah tes untuk kasus kosong\n"), "{body}");
+    assert!(
+        body.contains("## Review Feedback\nTambah tes untuk kasus kosong\n"),
+        "{body}"
+    );
     assert!(!body.contains("## Blocked Reason"));
 }
 
@@ -849,7 +852,10 @@ fn request_changes_refuses_an_empty_note_and_a_task_outside_review() {
     let (_dir, tasks) = project();
     let name = task_in_review(&tasks);
     assert!(request_changes_task(&tasks, &name, "   ").is_err());
-    assert!(tasks.join("review").join(&name).is_dir(), "task must stay in review");
+    assert!(
+        tasks.join("review").join(&name).is_dir(),
+        "task must stay in review"
+    );
 
     let other = add_task(&tasks, "auth", "low", "not-review", "Not review").unwrap();
     assert!(request_changes_task(&tasks, &other, "catatan").is_err());
@@ -869,4 +875,3 @@ fn block_still_records_its_reason_under_blocked_reason() {
     let body = fs::read_to_string(tasks.join("blocked").join(&name).join(TASK_FILE)).unwrap();
     assert!(body.contains("## Blocked Reason\ntunggu API\n"), "{body}");
 }
-

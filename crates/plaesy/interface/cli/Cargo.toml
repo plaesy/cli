@@ -8,6 +8,8 @@ publish = false
 description = "Antarmuka baris perintah (ADR 0003: interface/cli)."
 
 [dependencies]
+regex = { workspace = true }
+walkdir = { workspace = true }
 libc = { workspace = true }
 plaesy-adapter-sqlite = { path = "../../adapter/sqlite" }
 plaesy-adapter-design-ir = { path = "../../adapter/design-ir" }

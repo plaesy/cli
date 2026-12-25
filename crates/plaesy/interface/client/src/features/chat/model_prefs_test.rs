@@ -15,7 +15,10 @@ fn recent_puts_the_latest_first_without_duplicates_and_is_capped() {
     for name in ["m1", "m2", "m3", "m1"] {
         remember_recent(&mut recent, name);
     }
-    assert_eq!(recent, vec!["m1".to_owned(), "m3".to_owned(), "m2".to_owned()]);
+    assert_eq!(
+        recent,
+        vec!["m1".to_owned(), "m3".to_owned(), "m2".to_owned()]
+    );
 
     for index in 0..10 {
         remember_recent(&mut recent, &format!("x{index}"));
@@ -45,8 +48,15 @@ fn prefs_read_and_write_the_server_json_shape() {
     let body = serde_json::json!({ "favorites": ["claude-a", "", "a
 b"], "recent": ["claude-b"] });
     let prefs = prefs_from_json(&body);
-    assert_eq!(prefs.favorites, vec!["claude-a".to_owned()], "invalid names are dropped");
+    assert_eq!(
+        prefs.favorites,
+        vec!["claude-a".to_owned()],
+        "invalid names are dropped"
+    );
     assert_eq!(prefs.recent, vec!["claude-b".to_owned()]);
-    assert_eq!(prefs_from_json(&serde_json::json!({})), ModelPrefs::default());
+    assert_eq!(
+        prefs_from_json(&serde_json::json!({})),
+        ModelPrefs::default()
+    );
     assert_eq!(prefs_from_json(&prefs_to_json(&prefs)), prefs);
 }

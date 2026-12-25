@@ -38,6 +38,10 @@ pub fn save(skills: &Path, bundle: &Bundle, overwrite: bool) -> Result<(), Strin
     if bundle.skills.is_empty() {
         return Err("bundle harus memiliki minimal satu skill".into());
     }
+    let mut unique = std::collections::BTreeSet::new();
+    if bundle.skills.iter().any(|name| !unique.insert(name)) {
+        return Err("skill bundle tidak boleh duplikat".into());
+    }
     if bundle.skills.iter().any(|n| !valid_name(n)) {
         return Err("nama skill bundle tidak valid".into());
     }
@@ -66,14 +70,21 @@ pub fn load(skills: &Path, name: &str) -> Result<Bundle, String> {
     let text = fs::read_to_string(&file).map_err(|_| format!("bundle tidak ditemukan: {name}"))?;
     let bundle: Bundle =
         serde_yaml::from_str(&text).map_err(|e| format!("bundle tidak valid: {e}"))?;
-    if file.is_symlink()
-        || bundle.name != name
-        || bundle.skills.is_empty()
-        || bundle.skills.iter().any(|n| !valid_name(n))
-    {
+    if file.is_symlink() || !valid_bundle(&bundle, name) {
         return Err(format!("bundle tidak valid: {name}"));
     }
     Ok(bundle)
+}
+
+fn valid_bundle(bundle: &Bundle, name: &str) -> bool {
+    if bundle.name != name || !valid_name(name) || bundle.skills.is_empty() {
+        return false;
+    }
+    let mut unique = std::collections::BTreeSet::new();
+    bundle
+        .skills
+        .iter()
+        .all(|skill| valid_name(skill) && unique.insert(skill))
 }
 
 pub fn list(skills: &Path) -> Result<Vec<Bundle>, String> {
@@ -94,7 +105,7 @@ pub fn list(skills: &Path) -> Result<Vec<Bundle>, String> {
         if entry.path().extension().is_some_and(|ext| ext == "yaml") {
             let text = fs::read_to_string(entry.path()).map_err(|e| e.to_string())?;
             if let Ok(bundle) = serde_yaml::from_str::<Bundle>(&text) {
-                if valid_name(&bundle.name) && !bundle.skills.is_empty() {
+                if valid_bundle(&bundle, &bundle.name) {
                     result.push(bundle);
                 }
             }
@@ -184,6 +195,26 @@ mod tests {
             fs::read_to_string(outside).unwrap().lines().next(),
             Some("name: review")
         );
+    }
+
+    #[test]
+    fn refuses_duplicate_members_on_save_and_load() {
+        let temp = tempfile::tempdir().unwrap();
+        let bundle = Bundle {
+            name: "duplicate".into(),
+            description: String::new(),
+            instruction: String::new(),
+            skills: vec!["review".into(), "review".into()],
+        };
+        assert!(save(temp.path(), &bundle, false).is_err());
+        fs::create_dir_all(dir(temp.path())).unwrap();
+        fs::write(
+            path(temp.path(), "duplicate").unwrap(),
+            "name: duplicate\ndescription: ''\ninstruction: ''\nskills:\n  - review\n  - review\n",
+        )
+        .unwrap();
+        assert!(load(temp.path(), "duplicate").is_err());
+        assert!(list(temp.path()).unwrap().is_empty());
     }
 
     #[test]

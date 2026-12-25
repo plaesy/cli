@@ -78,6 +78,12 @@ pub enum SkillsCommand {
     },
 }
 
+fn missing_member<'a>(skills: &Path, members: &'a [String]) -> Option<&'a String> {
+    members
+        .iter()
+        .find(|member| super::chat_roles::load_skill(skills, member).is_err())
+}
+
 pub fn run(args: &Args) -> CliResult {
     let Some(command) = &args.command else {
         return super::print_group_help("skills");
@@ -101,10 +107,7 @@ pub fn run(args: &Args) -> CliResult {
                     instruction,
                     overwrite,
                 } => {
-                    if let Some(missing) = members
-                        .iter()
-                        .find(|member| !skills.join(member).join("SKILL.md").is_file())
-                    {
+                    if let Some(missing) = missing_member(&skills, members) {
                         return Err(format!("skill tidak ditemukan: {missing}").into());
                     }
                     super::skill_bundles::save(

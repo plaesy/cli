@@ -16,11 +16,16 @@ async fn fetch_artifacts() -> Result<Value, String> {
 
 /// Ambil array dari kunci JSON; kosong bila kunci tidak ada.
 fn rows<'a>(body: &'a Value, key: &str) -> &'a [Value] {
-    body.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    body.get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 fn text(item: &Value, key: &str) -> String {
-    item.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
+    item.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

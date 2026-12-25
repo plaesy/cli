@@ -167,9 +167,8 @@ fn anthropic_complete_turn_sends_tools_and_returns_the_tool_call() {
         api_key_env: "TEST_ANTHROPIC_KEY".to_owned(),
         ..Default::default()
     };
-    let getenv: Getenv = Arc::new(|name: &str| {
-        (name == "TEST_ANTHROPIC_KEY").then(|| "sk-test-dummy".to_owned())
-    });
+    let getenv: Getenv =
+        Arc::new(|name: &str| (name == "TEST_ANTHROPIC_KEY").then(|| "sk-test-dummy".to_owned()));
     let provider = build(&entry, getenv).expect("provider");
     let request = crate::delegate::Request {
         prompt: String::new(),
@@ -221,7 +220,10 @@ fn providers_without_tool_support_refuse_with_a_terminal_error() {
     let error = provider
         .complete_turn(&[TurnMessage::user_text("hi")], &[], &request, None)
         .expect_err("ollama has no tool support yet");
-    assert!(error.to_string().contains("does not support tool calls"), "{error}");
+    assert!(
+        error.to_string().contains("does not support tool calls"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -286,9 +288,8 @@ fn anthropic_complete_turn_sends_the_thinking_budget_over_http() {
         api_key_env: "TEST_ANTHROPIC_KEY".to_owned(),
         ..Default::default()
     };
-    let getenv: Getenv = Arc::new(|name: &str| {
-        (name == "TEST_ANTHROPIC_KEY").then(|| "sk-test-dummy".to_owned())
-    });
+    let getenv: Getenv =
+        Arc::new(|name: &str| (name == "TEST_ANTHROPIC_KEY").then(|| "sk-test-dummy".to_owned()));
     let provider = build(&entry, getenv).expect("provider");
     let request = crate::delegate::Request {
         prompt: String::new(),

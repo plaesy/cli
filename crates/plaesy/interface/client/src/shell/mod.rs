@@ -131,10 +131,17 @@ impl Guard {
 /// layar kerja: `DataList` belum punya layar, jadi tab Data disembunyikan (UX-UI-002).
 #[must_use]
 pub fn nav(guard: &Guard) -> Vec<Page> {
-    [Page::FlowList, Page::Chat, Page::Skills, Page::Project, Page::TaskList, Page::Settings]
-        .into_iter()
-        .filter(|page| guard.allows(page))
-        .collect()
+    [
+        Page::FlowList,
+        Page::Chat,
+        Page::Skills,
+        Page::Project,
+        Page::TaskList,
+        Page::Settings,
+    ]
+    .into_iter()
+    .filter(|page| guard.allows(page))
+    .collect()
 }
 
 /// Halaman awal dari path URL saat aplikasi dimuat. Reload dan tombol kembali memakai path yang

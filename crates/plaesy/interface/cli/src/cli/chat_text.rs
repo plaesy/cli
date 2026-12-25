@@ -177,11 +177,11 @@ pub fn auto_compacting(lang: Lang) -> &'static str {
     )
 }
 
-pub fn context_usage(lang: Lang, used: usize, window: usize) -> String {
-    let percent = used * 100 / window.max(1);
+pub fn context_usage(lang: Lang, used: usize, window: usize, source: &str) -> String {
+    let percent = used.saturating_mul(100) / window.max(1);
     match lang {
-        Lang::En => format!("context ~{used} of {window} tokens ({percent}%)"),
-        Lang::Id => format!("konteks ~{used} dari {window} token ({percent}%)"),
+        Lang::En => format!("context ~{used} of {window} tokens ({percent}%, {source})"),
+        Lang::Id => format!("konteks ~{used} dari {window} token ({percent}%, {source})"),
     }
 }
 

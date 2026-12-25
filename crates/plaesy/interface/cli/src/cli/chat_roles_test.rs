@@ -72,6 +72,30 @@ fn skill_names_that_escape_the_store_are_refused() {
     assert_eq!(warnings.len(), 2);
 }
 
+#[cfg(unix)]
+#[test]
+fn load_skill_refuses_symlinked_directory_and_skill_file() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let outside = temp.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside dir");
+    std::fs::write(outside.join("SKILL.md"), "outside secret").expect("outside skill");
+    let skills = temp.path().join("skills");
+    std::fs::create_dir(&skills).expect("skills root");
+    symlink(&outside, skills.join("linked-dir")).expect("directory symlink");
+    assert!(load_skill(&skills, "linked-dir").is_err());
+
+    let local = skills.join("linked-file");
+    std::fs::create_dir(&local).expect("local skill dir");
+    symlink(outside.join("SKILL.md"), local.join("SKILL.md")).expect("file symlink");
+    assert!(load_skill(&skills, "linked-file").is_err());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("SKILL.md")).unwrap(),
+        "outside secret"
+    );
+}
+
 #[test]
 fn tool_list_narrows_only_when_present() {
     assert!(tool_allowed(&role("x", None), "anything"));

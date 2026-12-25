@@ -20,7 +20,10 @@ not json"##,
     let out = convert_claude(&transcript);
     assert_eq!(
         out.turns,
-        vec![("user".to_owned(), "halo".to_owned()), ("assistant".to_owned(), "Jawab.".to_owned())]
+        vec![
+            ("user".to_owned(), "halo".to_owned()),
+            ("assistant".to_owned(), "Jawab.".to_owned())
+        ]
     );
     assert_eq!(out.project.as_deref(), Some("C:/proj"));
 }
@@ -38,17 +41,33 @@ fn codex_keeps_user_and_assistant_text_and_drops_injected_context() {
     let out = convert_codex(&transcript);
     assert_eq!(
         out.turns,
-        vec![("user".to_owned(), "perbaiki bug".to_owned()), ("assistant".to_owned(), "Sudah.".to_owned())]
+        vec![
+            ("user".to_owned(), "perbaiki bug".to_owned()),
+            ("assistant".to_owned(), "Sudah.".to_owned())
+        ]
     );
     assert_eq!(out.project.as_deref(), Some("C:/repo"));
 }
 
 #[test]
 fn redaction_masks_token_shapes_and_secret_assignments() {
-    assert_eq!(redact("pakai sk-abcdefghijklmnop1234 sekarang"), "pakai [REDACTED] sekarang");
-    assert_eq!(redact("token ghp_abcdefghijklmnopqrst."), "token [REDACTED].");
-    assert_eq!(redact("API_KEY=supersecretvalue ok"), "API_KEY=[REDACTED] ok");
-    assert_eq!(redact("password=abc"), "password=abc", "short values are left alone");
+    assert_eq!(
+        redact("pakai sk-abcdefghijklmnop1234 sekarang"),
+        "pakai [REDACTED] sekarang"
+    );
+    assert_eq!(
+        redact("token ghp_abcdefghijklmnopqrst."),
+        "token [REDACTED]."
+    );
+    assert_eq!(
+        redact("API_KEY=supersecretvalue ok"),
+        "API_KEY=[REDACTED] ok"
+    );
+    assert_eq!(
+        redact("password=abc"),
+        "password=abc",
+        "short values are left alone"
+    );
     assert_eq!(redact("satu\nsk-abcdefghijklmnop1234"), "satu\n[REDACTED]");
     assert_eq!(redact("biasa saja"), "biasa saja");
 }
@@ -86,19 +105,35 @@ fn scan_lists_both_sources_and_import_writes_a_resumable_chat() {
 
     let found = scan(&claude, &codex);
     let ids: Vec<(Source, String)> = found.iter().map(|f| (f.source, f.id.clone())).collect();
-    assert_eq!(found.len(), 2, "a session with no user text is not listed: {ids:?}");
+    assert_eq!(
+        found.len(),
+        2,
+        "a session with no user text is not listed: {ids:?}"
+    );
     assert!(ids.contains(&(Source::Claude, "sess-a".to_owned())));
-    assert!(found.iter().any(|f| f.source == Source::Codex && f.preview == "jelaskan kode"));
+    assert!(found
+        .iter()
+        .any(|f| f.source == Source::Codex && f.preview == "jelaskan kode"));
 
     let path = import(Source::Claude, "sess-a", &claude, &codex, &chats).expect("import");
-    assert_eq!(path.file_name().expect("name").to_string_lossy(), "import-claude-sess-a.jsonl");
+    assert_eq!(
+        path.file_name().expect("name").to_string_lossy(),
+        "import-claude-sess-a.jsonl"
+    );
     let turns = chat_history::load(&path).expect("load");
     assert_eq!(
         turns,
-        vec![("user".to_owned(), "tulis tes".to_owned()), ("assistant".to_owned(), "Baik.".to_owned())]
+        vec![
+            ("user".to_owned(), "tulis tes".to_owned()),
+            ("assistant".to_owned(), "Baik.".to_owned())
+        ]
     );
     // The source file is untouched.
-    assert!(fs::read_to_string(claude.join("C--proj").join("sess-a.jsonl")).expect("read").contains("tulis tes"));
+    assert!(
+        fs::read_to_string(claude.join("C--proj").join("sess-a.jsonl"))
+            .expect("read")
+            .contains("tulis tes")
+    );
 }
 
 #[test]
@@ -107,9 +142,13 @@ fn importing_an_unknown_or_empty_session_is_refused() {
     let claude = home.path().join("claude");
     let codex = home.path().join("codex");
     let chats = home.path().join("chats");
-    write(&claude.join("p").join("kosong.jsonl"), "{\"type\":\"queue-operation\"}\n");
+    write(
+        &claude.join("p").join("kosong.jsonl"),
+        "{\"type\":\"queue-operation\"}\n",
+    );
 
-    let missing = import(Source::Claude, "tidak-ada", &claude, &codex, &chats).expect_err("unknown");
+    let missing =
+        import(Source::Claude, "tidak-ada", &claude, &codex, &chats).expect_err("unknown");
     assert!(missing.contains("tidak ditemukan"), "{missing}");
     assert!(!chats.exists(), "a refused import writes nothing");
 }

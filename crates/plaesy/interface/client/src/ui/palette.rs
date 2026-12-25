@@ -26,10 +26,23 @@ mod tests {
     #[test]
     fn every_variable_the_css_uses_is_defined_in_the_palette() {
         for name in [
-            "--bg", "--surface", "--surface-2", "--surface-3", "--line", "--line-strong", "--text",
-            "--text-soft", "--text-muted", "--text-strong", "--accent", "--blue",
+            "--bg",
+            "--surface",
+            "--surface-2",
+            "--surface-3",
+            "--line",
+            "--line-strong",
+            "--text",
+            "--text-soft",
+            "--text-muted",
+            "--text-strong",
+            "--accent",
+            "--blue",
         ] {
-            assert!(PALETTE.contains(&format!("{name}:")), "{name} tidak didefinisikan");
+            assert!(
+                PALETTE.contains(&format!("{name}:")),
+                "{name} tidak didefinisikan"
+            );
         }
     }
 }

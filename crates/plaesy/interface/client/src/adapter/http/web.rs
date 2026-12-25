@@ -82,7 +82,12 @@ pub async fn read_json_response(response: gloo_net::http::Response) -> Result<Va
             .json::<Value>()
             .await
             .ok()
-            .and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_owned))
+            .and_then(|value| {
+                value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .unwrap_or_else(|| format!("server menjawab HTTP {status}"));
         return Err(message);
     }

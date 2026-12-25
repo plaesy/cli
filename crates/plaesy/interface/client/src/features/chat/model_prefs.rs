@@ -28,7 +28,10 @@ pub fn prefs_from_json(body: &serde_json::Value) -> ModelPrefs {
             })
             .unwrap_or_default()
     };
-    ModelPrefs { favorites: list("favorites"), recent: list("recent") }
+    ModelPrefs {
+        favorites: list("favorites"),
+        recent: list("recent"),
+    }
 }
 
 /// Bentuk JSON untuk `PUT /v1/chat/models`.

@@ -220,8 +220,7 @@ fn install_web_bundle(src: &Path, dst: &Path) -> Result<(), InstallerError> {
     }
     let target = dst_dir.join("web");
     if target.exists() {
-        fs::remove_dir_all(&target)
-            .map_err(|e| InstallerError::io("replace the web bundle", e))?;
+        fs::remove_dir_all(&target).map_err(|e| InstallerError::io("replace the web bundle", e))?;
     }
     copy_dir(&bundle, &target)
 }
@@ -239,7 +238,8 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), InstallerError> {
         if kind.is_dir() {
             copy_dir(&path, &destination)?;
         } else {
-            fs::copy(&path, &destination).map_err(|e| InstallerError::io("copy the web bundle", e))?;
+            fs::copy(&path, &destination)
+                .map_err(|e| InstallerError::io("copy the web bundle", e))?;
         }
     }
     Ok(())

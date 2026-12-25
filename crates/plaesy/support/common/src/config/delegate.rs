@@ -49,6 +49,9 @@ pub struct DelegateProviderConfig {
     /// anthropic, openai: name of the environment variable that holds the key.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub api_key_env: String,
+    /// Additional key environment variables, tried in order when earlier entries are unset.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub api_key_envs: Vec<String>,
     /// Daily input plus output token cap for a billable provider. `0` means no cap.
     #[serde(skip_serializing_if = "is_zero")]
     pub daily_token_budget: i64,

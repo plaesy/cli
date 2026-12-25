@@ -750,6 +750,40 @@ fn delegate_subagent(
     if task.trim().is_empty() {
         return Err("task delegasi kosong".to_owned());
     }
+    delegate_subagent_with(
+        root,
+        task,
+        provider,
+        allow_writes,
+        require_approval,
+        web,
+        |command, root| {
+            let output = command.output().map_err(|e| e.to_string())?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+            }
+            let started = String::from_utf8_lossy(&output.stdout);
+            let name = started
+                .trim()
+                .strip_prefix("queued ")
+                .ok_or_else(|| format!("unexpected subagent start response: {}", started.trim()))?;
+            super::chat_subagent::wait_for_result(root, name, std::time::Duration::from_secs(55))
+        },
+    )
+}
+
+fn delegate_subagent_with(
+    root: &Path,
+    task: &str,
+    provider: &str,
+    allow_writes: bool,
+    require_approval: bool,
+    web: bool,
+    run: impl FnOnce(
+        &mut std::process::Command,
+        &Path,
+    ) -> Result<super::chat_subagent::RunResult, String>,
+) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = std::process::Command::new(exe);
     command
@@ -768,11 +802,11 @@ fn delegate_subagent(
     if web {
         command.arg("--web");
     }
-    let output = command.output().map_err(|e| e.to_string())?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    let result = run(&mut command, root)?;
+    if result.status == "completed" {
+        Ok(result.text)
     } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        Err(result.text)
     }
 }
 

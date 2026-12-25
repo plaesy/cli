@@ -90,7 +90,10 @@ pub struct Conversion {
 #[must_use]
 pub fn roots() -> Option<(PathBuf, PathBuf)> {
     let home = dirs::home_dir()?;
-    Some((home.join(".claude").join("projects"), home.join(".codex").join("sessions")))
+    Some((
+        home.join(".claude").join("projects"),
+        home.join(".codex").join("sessions"),
+    ))
 }
 
 /// Keeps the text turns of Claude Code JSONL lines.
@@ -109,7 +112,12 @@ pub fn convert_claude(lines: &[String]) -> Conversion {
             Some("assistant") => "assistant",
             _ => continue,
         };
-        let flag = |key: &str| value.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false);
+        let flag = |key: &str| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+        };
         if flag("isSidechain") || flag("isMeta") {
             continue;
         }
@@ -136,8 +144,13 @@ pub fn convert_codex(lines: &[String]) -> Conversion {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        if value.get("type").and_then(|v| v.as_str()) == Some("session_meta") && out.project.is_none() {
-            out.project = value.pointer("/payload/cwd").and_then(|v| v.as_str()).map(str::to_owned);
+        if value.get("type").and_then(|v| v.as_str()) == Some("session_meta")
+            && out.project.is_none()
+        {
+            out.project = value
+                .pointer("/payload/cwd")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
             continue;
         }
         if value.get("type").and_then(|v| v.as_str()) != Some("response_item")
@@ -156,7 +169,12 @@ pub fn convert_codex(lines: &[String]) -> Conversion {
             .map(|parts| {
                 parts
                     .iter()
-                    .filter(|part| matches!(part.get("type").and_then(|t| t.as_str()), Some("input_text" | "output_text")))
+                    .filter(|part| {
+                        matches!(
+                            part.get("type").and_then(|t| t.as_str()),
+                            Some("input_text" | "output_text")
+                        )
+                    })
                     .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -179,7 +197,11 @@ const SYSTEM_PREFIXES: [&str; 6] = [
 
 fn push_turn(turns: &mut Vec<(String, String)>, role: &str, text: &str) {
     let text = text.trim();
-    if text.is_empty() || SYSTEM_PREFIXES.iter().any(|prefix| text.starts_with(prefix)) {
+    if text.is_empty()
+        || SYSTEM_PREFIXES
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
+    {
         return;
     }
     turns.push((role.to_owned(), redact(text)));
@@ -190,7 +212,12 @@ fn push_turn(turns: &mut Vec<(String, String)>, role: &str, text: &str) {
 #[must_use]
 pub fn redact(text: &str) -> String {
     text.lines()
-        .map(|line| line.split(' ').map(redact_token).collect::<Vec<_>>().join(" "))
+        .map(|line| {
+            line.split(' ')
+                .map(redact_token)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -203,7 +230,9 @@ fn redact_token(token: &str) -> String {
     }
     if let Some((key, value)) = token.split_once('=') {
         let lower = key.to_ascii_lowercase();
-        let secret_key = ["key", "token", "secret", "password"].iter().any(|word| lower.contains(word));
+        let secret_key = ["key", "token", "secret", "password"]
+            .iter()
+            .any(|word| lower.contains(word));
         if secret_key && value.len() >= 8 {
             return format!("{key}=[REDACTED]");
         }
@@ -245,7 +274,9 @@ fn collect_codex(dir: &Path, found: &mut Vec<Found>) {
         if path.is_dir() {
             collect_codex(&path, found);
         } else if path.extension().is_some_and(|ext| ext == "jsonl")
-            && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("rollout-"))
+            && path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("rollout-"))
         {
             found.extend(summary(Source::Codex, path));
         }
@@ -255,8 +286,15 @@ fn collect_codex(dir: &Path, found: &mut Vec<Found>) {
 /// The listing entry for one file, or `None` when it has no user text.
 fn summary(source: Source, path: PathBuf) -> Option<Found> {
     let file = fs::File::open(&path).ok()?;
-    let modified = fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
-    let id: String = path.file_stem()?.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let modified = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .unwrap_or(UNIX_EPOCH);
+    let id: String = path
+        .file_stem()?
+        .to_string_lossy()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
     let mut project = None;
     let mut preview = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
@@ -268,16 +306,33 @@ fn summary(source: Source, path: PathBuf) -> Option<Found> {
             project = one.project.clone();
         }
         if let Some((_, text)) = one.turns.iter().find(|(role, _)| role == "user") {
-            preview = Some(text.lines().next().unwrap_or("").chars().take(80).collect::<String>());
+            preview = Some(
+                text.lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(80)
+                    .collect::<String>(),
+            );
             break;
         }
     }
     let preview = preview?;
     // Background tasks that an agent runs for itself (titles, suggestions) are not the person's chats.
-    if project.as_deref().is_some_and(|dir| dir.contains("background-tasks")) {
+    if project
+        .as_deref()
+        .is_some_and(|dir| dir.contains("background-tasks"))
+    {
         return None;
     }
-    Some(Found { source, id, path, project, modified, preview })
+    Some(Found {
+        source,
+        id,
+        path,
+        project,
+        modified,
+        preview,
+    })
 }
 
 /// Imports one chat into `chats_dir` as `import-<source>-<id>.jsonl`. A chat imported before is replaced.
@@ -285,7 +340,13 @@ fn summary(source: Source, path: PathBuf) -> Option<Found> {
 /// # Errors
 ///
 /// The chat is not found, has no text turns, or cannot be written.
-pub fn import(source: Source, id: &str, claude_root: &Path, codex_root: &Path, chats_dir: &Path) -> Result<PathBuf, String> {
+pub fn import(
+    source: Source,
+    id: &str,
+    claude_root: &Path,
+    codex_root: &Path,
+    chats_dir: &Path,
+) -> Result<PathBuf, String> {
     let item = scan(claude_root, codex_root)
         .into_iter()
         .find(|item| item.source == source && item.id == id)
@@ -313,11 +374,16 @@ pub fn run(args: &Args) -> CliResult {
     match &args.action {
         Action::List { from } => {
             let filter = match from {
-                Some(text) => Some(Source::parse(text).ok_or_else(|| format!("sumber tidak dikenal: {text}"))?),
+                Some(text) => Some(
+                    Source::parse(text).ok_or_else(|| format!("sumber tidak dikenal: {text}"))?,
+                ),
                 None => None,
             };
             let mut shown = 0;
-            for item in scan(&claude, &codex).iter().filter(|item| filter.is_none_or(|s| s == item.source)) {
+            for item in scan(&claude, &codex)
+                .iter()
+                .filter(|item| filter.is_none_or(|s| s == item.source))
+            {
                 println!(
                     "{}\t{}\t{}\t{}",
                     item.source.label(),
@@ -333,12 +399,16 @@ pub fn run(args: &Args) -> CliResult {
         }
         Action::Memory { write } => super::import_memory::run(*write)?,
         Action::Import { source, id } => {
-            let source = Source::parse(source).ok_or_else(|| format!("sumber tidak dikenal: {source}"))?;
+            let source =
+                Source::parse(source).ok_or_else(|| format!("sumber tidak dikenal: {source}"))?;
             let chats = chat_history::dir(&std::env::current_dir()?);
             let path = import(source, id, &claude, &codex, &chats)?;
             println!("diimpor: {}", path.display());
             if let Some(name) = path.file_name() {
-                println!("lanjutkan di plaesy chat dengan: /resume {}", name.to_string_lossy());
+                println!(
+                    "lanjutkan di plaesy chat dengan: /resume {}",
+                    name.to_string_lossy()
+                );
             }
         }
     }

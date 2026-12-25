@@ -237,19 +237,26 @@ fn transform_hook_timeout_kills_descendants_that_keep_pipes_open() {
         .expect("descendant pid file")
         .parse::<libc::pid_t>()
         .expect("descendant pid");
-    let status = unsafe { libc::kill(pid, 0) };
-    if status == 0 {
+    let deadline = Instant::now() + Duration::from_millis(250);
+    loop {
+        let status = unsafe { libc::kill(pid, 0) };
+        if status != 0 {
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH)
+            );
+            break;
+        }
         let proc_stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .expect("live descendant proc stat");
+        if proc_stat.contains(") Z ") {
+            break;
+        }
         assert!(
-            proc_stat.contains(") Z "),
+            Instant::now() < deadline,
             "descendant {pid} still runs: {proc_stat}"
         );
-    } else {
-        assert_eq!(
-            std::io::Error::last_os_error().raw_os_error(),
-            Some(libc::ESRCH)
-        );
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

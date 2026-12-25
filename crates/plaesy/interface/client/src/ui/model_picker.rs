@@ -8,9 +8,15 @@ use dioxus::prelude::*;
 /// Tombol-tombol di composer. Tanpa label panjang supaya bilah bawah tetap ringkas.
 const TRIGGER: &str = "inline-flex h-8 max-w-[16rem] items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50";
 /// Tingkat penalaran dan labelnya. Nilainya sama dengan yang diterima server di `chat.send`.
-pub const THINKING_LEVELS: [(&str, &str); 4] = [("off", "Tidak"), ("low", "Rendah"), ("medium", "Sedang"), ("high", "Tinggi")];
+pub const THINKING_LEVELS: [(&str, &str); 4] = [
+    ("off", "Tidak"),
+    ("low", "Rendah"),
+    ("medium", "Sedang"),
+    ("high", "Tinggi"),
+];
 const PICKER_STYLE: &str = ".pk-level{height:2rem;border-radius:0.5rem;padding:0 0.625rem;font-size:0.875rem;line-height:1.25rem;color:var(--text-muted);background:transparent;}.pk-level:hover{color:var(--text);background:var(--surface-2);}.pk-level:disabled{opacity:0.5;}.pk-level-on,.pk-level-on:hover{color:#07141c;background:var(--brand);font-weight:500;}";
-const ROW: &str = "flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent";
+const ROW: &str =
+    "flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent";
 
 #[component]
 pub fn ModelPicker(
@@ -25,12 +31,20 @@ pub fn ModelPicker(
 ) -> Element {
     let mut open = use_signal(|| false);
     let mut query = use_signal(String::new);
-    let label = if model.trim().is_empty() { "Pilih model".to_owned() } else { model.clone() };
+    let label = if model.trim().is_empty() {
+        "Pilih model".to_owned()
+    } else {
+        model.clone()
+    };
     let needle = query();
     let trimmed = needle.trim().to_owned();
     let typed = trimmed.clone();
     let exact = favorites.iter().chain(recent.iter()).any(|m| *m == trimmed) || model == trimmed;
-    let shown_favorites: Vec<String> = favorites.iter().filter(|m| model_prefs::matches(m, &needle)).cloned().collect();
+    let shown_favorites: Vec<String> = favorites
+        .iter()
+        .filter(|m| model_prefs::matches(m, &needle))
+        .cloned()
+        .collect();
     let shown_recent: Vec<String> = recent
         .iter()
         .filter(|m| !favorites.contains(m) && model_prefs::matches(m, &needle))

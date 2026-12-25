@@ -9,6 +9,88 @@ use serde_json::json;
 use super::*;
 use crate::delegate::{ProviderReply, Request};
 
+#[test]
+fn delegate_subagent_builds_expected_start_command_and_surfaces_start_errors() {
+    let temp = repo();
+    let error = delegate_subagent_with(
+        temp.path(),
+        "do task",
+        "provider-x",
+        true,
+        true,
+        true,
+        |cmd, _| {
+            let args: Vec<_> = cmd
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            assert!(args
+                .windows(2)
+                .any(|pair| pair == ["--provider", "provider-x"]));
+            assert!(args.contains(&"--allow-writes".to_owned()));
+            assert!(args.contains(&"--supervised".to_owned()));
+            assert!(args.contains(&"--web".to_owned()));
+            Err("start failed".to_owned())
+        },
+    )
+    .expect_err("failed child startup");
+    assert_eq!(error, "start failed");
+}
+
+#[test]
+fn delegate_subagent_returns_durable_completed_result_after_queued_start() {
+    let temp = repo();
+    let mut waited = false;
+    let result = delegate_subagent_with(
+        temp.path(),
+        "do task",
+        "provider-x",
+        false,
+        false,
+        false,
+        |_, root| {
+            assert_eq!(root, temp.path());
+            waited = true;
+            Ok(crate::cli::chat_subagent::RunResult {
+                status: "completed".to_owned(),
+                text: "worker answer".to_owned(),
+            })
+        },
+    )
+    .expect("durable worker result");
+    assert!(waited);
+    assert_eq!(result, "worker answer");
+}
+
+#[test]
+fn delegate_subagent_surfaces_durable_failed_result() {
+    let temp = repo();
+    let error = delegate_subagent_with(
+        temp.path(),
+        "do task",
+        "provider-x",
+        false,
+        false,
+        false,
+        |_, _| {
+            Ok(crate::cli::chat_subagent::RunResult {
+                status: "failed".to_owned(),
+                text: "worker failed".to_owned(),
+            })
+        },
+    )
+    .expect_err("worker failure");
+    assert_eq!(error, "worker failed");
+}
+
+#[test]
+fn delegate_subagent_rejects_blank_task_before_spawning() {
+    let temp = repo();
+    let error = delegate_subagent(temp.path(), "  ", "", false, false, false)
+        .expect_err("blank delegated task");
+    assert_eq!(error, "task delegasi kosong");
+}
+
 /// Provider that answers from a script and records each prompt it was sent.
 struct Scripted {
     replies: Mutex<VecDeque<String>>,
@@ -656,13 +738,11 @@ fn unknown_tools_and_missing_files_come_back_as_text() {
         execute(&tools(temp.path(), false), &json!({"tool":"hapus_semua"})),
         "error: alat tidak dikenal: hapus_semua"
     );
-    assert!(
-        execute(
-            &tools(temp.path(), false),
-            &json!({"tool":"read_file","path":"tidak_ada.txt"})
-        )
-        .starts_with("error:")
-    );
+    assert!(execute(
+        &tools(temp.path(), false),
+        &json!({"tool":"read_file","path":"tidak_ada.txt"})
+    )
+    .starts_with("error:"));
 }
 
 #[test]
@@ -888,11 +968,9 @@ fn undo_restores_the_previous_bytes_or_removes_a_new_file() {
         &mut undo,
     );
     assert_eq!(undo.len(), 2);
-    assert!(
-        undo_last(&mut undo)
-            .expect("undo")
-            .starts_with("dibatalkan")
-    );
+    assert!(undo_last(&mut undo)
+        .expect("undo")
+        .starts_with("dibatalkan"));
     assert!(!temp.path().join("baru.txt").exists());
     undo_last(&mut undo).expect("undo");
     assert_eq!(

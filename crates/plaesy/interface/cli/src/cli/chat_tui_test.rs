@@ -190,7 +190,15 @@ fn typing_a_slash_lists_matching_commands_and_nothing_else() {
     ] {
         assert_eq!(suggestions(name)[0].0, name);
     }
-    assert_eq!(suggestions("/undo")[0].0, "/undo");
+    assert_eq!(
+        suggestions("/undo")
+            .iter()
+            .filter(|(name, _, _)| *name == "/undo")
+            .count(),
+        1
+    );
+    assert_eq!(suggestions("/bundle")[0].0, "/bundle");
+    assert_eq!(suggestions("/bund")[0].0, "/bundle");
     assert_eq!(suggestions("/history")[0].0, "/history");
     assert_eq!(
         suggestions("/context")
@@ -506,7 +514,7 @@ fn status_shows_a_busy_indicator_while_a_reply_is_pending() {
 }
 
 #[test]
-fn status_shows_context_percent_from_chat_state_mark() {
+fn status_shows_context_tokens_from_chat_state_mark() {
     let mut screen = screen_with_history(&[]);
     assert!(!screen.status_text().contains("ctx"));
     screen.receive(&format!(
@@ -514,13 +522,13 @@ fn status_shows_context_percent_from_chat_state_mark() {
         char::from(STATE_MARK),
         char::from(STATE_MARK)
     ));
-    assert!(screen.status_text().contains("ctx 5%"));
+    assert!(screen.status_text().contains("ctx 1600 ·"));
     screen.receive(&format!(
         "{}not a context count{}",
         char::from(STATE_MARK),
         char::from(STATE_MARK)
     ));
-    assert!(screen.status_text().contains("ctx 5%"));
+    assert!(screen.status_text().contains("ctx 1600 ·"));
 }
 
 #[test]

@@ -12,6 +12,8 @@ use super::agent_tools::{approval_summary, checklist, tool_specs_with_web, Sandb
 
 /// Most model calls in one turn. The turn fails after this many tool rounds.
 pub const MAX_ROUNDS: usize = 8;
+/// Maximum tool calls accepted from one provider reply.
+const MAX_CALLS_PER_REPLY: usize = 10;
 /// Longest tool output copied into an event. The model still gets the full result.
 const PREVIEW_CHARS: usize = 2000;
 /// Bagian awal dan akhir keluaran terminal yang ikut dalam pratinjau.
@@ -148,65 +150,104 @@ pub fn run_with_snapshots(
             return Ok(text);
         }
 
+        if calls.len() > MAX_CALLS_PER_REPLY {
+            return Err(format!(
+                "balasan memuat lebih dari {MAX_CALLS_PER_REPLY} panggilan tool; tidak ada yang dijalankan"
+            ));
+        }
+        let mut ids = std::collections::HashSet::with_capacity(calls.len());
+        if calls.iter().any(|(id, _, _)| id.trim().is_empty()) {
+            return Err(
+                "balasan memuat ID panggilan tool kosong; tidak ada yang dijalankan".to_owned(),
+            );
+        }
+        if calls.iter().any(|(id, _, _)| !ids.insert(id)) {
+            return Err(
+                "balasan memuat ID panggilan tool duplikat; tidak ada yang dijalankan".to_owned(),
+            );
+        }
         messages.push(TurnMessage {
             role: "assistant",
             blocks: reply.blocks.clone(),
         });
+        let parallel_reads = can_parallelize_reads(&calls, sandbox);
+        if parallel_reads {
+            for (id, name, input) in &calls {
+                emit(
+                    "chat.tool_call",
+                    json!({ "call_id": id, "name": name, "input": input }),
+                );
+            }
+        }
+        let parallel_outcomes = parallel_reads.then(|| {
+            let sandbox = sandbox.expect("parallel reads require sandbox");
+            run_parallel_reads(&calls, |name, input| sandbox.run(name, input))
+        });
         let mut results = Vec::with_capacity(calls.len());
-        for (id, name, input) in calls {
-            emit(
-                "chat.tool_call",
-                json!({ "call_id": id, "name": name, "input": input }),
-            );
-            let needs_approval = specs
-                .iter()
-                .any(|spec| spec.name == name && spec.requires_approval);
-            let approved = !needs_approval
-                || approve(json!({
-                    "call_id": id,
-                    "name": name,
-                    "input": input,
-                    "summary": approval_summary(&name, &input),
-                }));
-            let outcome = match (approved, sandbox) {
-                (false, _) => Err("ditolak pengguna".to_owned()),
-                (true, _) if name == "update_plan" || name == "update_queue" => {
-                    match checklist(&input) {
-                        Ok(items) => {
-                            let (kind, label) = if name == "update_plan" {
-                                ("chat.plan", "Rencana")
-                            } else {
-                                ("chat.queue", "Antrean")
-                            };
-                            let count = items.len();
-                            emit(kind, json!({ "items": items }));
-                            Ok(format!("{label} diperbarui: {count} item."))
+        for (index, (id, name, input)) in calls.into_iter().enumerate() {
+            if !parallel_reads {
+                emit(
+                    "chat.tool_call",
+                    json!({ "call_id": id, "name": name, "input": input }),
+                );
+            }
+            let parallel_outcome = parallel_outcomes
+                .as_ref()
+                .and_then(|outcomes| outcomes.get(index))
+                .cloned();
+            let outcome = if let Some(outcome) = parallel_outcome {
+                outcome
+            } else {
+                let needs_approval = specs
+                    .iter()
+                    .any(|spec| spec.name == name && spec.requires_approval);
+                let approved = !needs_approval
+                    || approve(json!({
+                        "call_id": id,
+                        "name": name,
+                        "input": input,
+                        "summary": approval_summary(&name, &input),
+                    }));
+                match (approved, sandbox) {
+                    (false, _) => Err("ditolak pengguna".to_owned()),
+                    (true, _) if name == "update_plan" || name == "update_queue" => {
+                        match checklist(&input) {
+                            Ok(items) => {
+                                let (kind, label) = if name == "update_plan" {
+                                    ("chat.plan", "Rencana")
+                                } else {
+                                    ("chat.queue", "Antrean")
+                                };
+                                let count = items.len();
+                                emit(kind, json!({ "items": items }));
+                                Ok(format!("{label} diperbarui: {count} item."))
+                            }
+                            Err(reason) => Err(reason),
                         }
-                        Err(reason) => Err(reason),
                     }
-                }
-                (true, Some(sandbox)) if name == "terminal" => {
-                    sandbox.run_terminal(&input, &mut |line| {
-                        emit(
-                            "chat.terminal_output",
-                            json!({ "call_id": id, "line": line }),
-                        );
-                    })
-                }
-                (true, Some(sandbox)) => {
-                    if name == "write_file" {
-                        if let Ok(snapshot) = sandbox.snapshot(&input) {
-                            if !snapshots
-                                .iter()
-                                .any(|known| known.relative == snapshot.relative)
-                            {
-                                snapshots.push(snapshot);
+                    (true, Some(sandbox)) if name == "terminal" => {
+                        sandbox.run_terminal(&input, &mut |line| {
+                            emit(
+                                "chat.terminal_output",
+                                json!({ "call_id": id, "line": line }),
+                            );
+                        })
+                    }
+                    (true, Some(sandbox)) => {
+                        if name == "write_file" {
+                            if let Ok(snapshot) = sandbox.snapshot(&input) {
+                                if !snapshots
+                                    .iter()
+                                    .any(|known| known.relative == snapshot.relative)
+                                {
+                                    snapshots.push(snapshot);
+                                }
                             }
                         }
+                        sandbox.run(&name, &input)
                     }
-                    sandbox.run(&name, &input)
+                    (true, None) => Err("tool tidak tersedia di sesi ini".to_owned()),
                 }
-                (true, None) => Err("tool tidak tersedia di sesi ini".to_owned()),
             };
             let (content, is_error) = match outcome {
                 Ok(text) => (text, false),
@@ -242,6 +283,35 @@ pub fn run_with_snapshots(
         });
     }
     Err(format!("batas {MAX_ROUNDS} langkah tool tercapai"))
+}
+
+fn can_parallelize_reads(calls: &[(String, String, Value)], sandbox: Option<&Sandbox>) -> bool {
+    sandbox.is_some_and(|sandbox| {
+        calls.iter().all(|(_, name, _)| {
+            matches!(name.as_str(), "read_file" | "list_dir")
+                || (sandbox.web_enabled() && matches!(name.as_str(), "web_fetch" | "web_search"))
+        })
+    })
+}
+
+fn run_parallel_reads<F>(calls: &[(String, String, Value)], run: F) -> Vec<Result<String, String>>
+where
+    F: Fn(&str, &Value) -> Result<String, String> + Sync,
+{
+    std::thread::scope(|scope| {
+        let workers = calls
+            .iter()
+            .map(|(_, name, input)| scope.spawn(|| run(name, input)))
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|_| Err("tool read worker panicked".to_owned()))
+            })
+            .collect()
+    })
 }
 
 /// Menambahkan path sebuah tool yang berhasil ke `list` bila belum ada, lalu mengirim daftar lengkap.

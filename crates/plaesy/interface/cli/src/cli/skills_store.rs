@@ -77,7 +77,12 @@ fn describe(content: &str) -> String {
                 break;
             }
             if let Some(value) = line.strip_prefix("description:") {
-                desc = Some(value.trim().trim_matches(|c| c == '"' || c == '\'').to_owned());
+                desc = Some(
+                    value
+                        .trim()
+                        .trim_matches(|c| c == '"' || c == '\'')
+                        .to_owned(),
+                );
             }
         }
         desc
@@ -121,7 +126,11 @@ pub fn list(store: &Path) -> Result<Vec<SkillSummary>, SkillError> {
         let description = fs::read_to_string(&file)
             .map(|text| describe(&text))
             .unwrap_or_default();
-        out.push(SkillSummary { name, description, bytes });
+        out.push(SkillSummary {
+            name,
+            description,
+            bytes,
+        });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
@@ -139,7 +148,9 @@ pub fn read(store: &Path, name: &str) -> Result<String, SkillError> {
     }
     let meta = fs::metadata(&file).map_err(|e| SkillError::Storage(e.to_string()))?;
     if meta.len() > MAX_SKILL_BYTES as u64 {
-        return Err(SkillError::Invalid("SKILL.md terlalu besar untuk dibuka di web".to_owned()));
+        return Err(SkillError::Invalid(
+            "SKILL.md terlalu besar untuk dibuka di web".to_owned(),
+        ));
     }
     fs::read_to_string(&file).map_err(|e| SkillError::Storage(e.to_string()))
 }
@@ -153,18 +164,26 @@ pub fn read(store: &Path, name: &str) -> Result<String, SkillError> {
 pub fn save(store: &Path, name: &str, content: &str) -> Result<(), SkillError> {
     let dir = skill_dir(store, name)?;
     if content.trim().is_empty() {
-        return Err(SkillError::Invalid("isi skill tidak boleh kosong".to_owned()));
+        return Err(SkillError::Invalid(
+            "isi skill tidak boleh kosong".to_owned(),
+        ));
     }
     if content.len() > MAX_SKILL_BYTES {
-        return Err(SkillError::Invalid(format!("isi skill maksimal {MAX_SKILL_BYTES} byte")));
+        return Err(SkillError::Invalid(format!(
+            "isi skill maksimal {MAX_SKILL_BYTES} byte"
+        )));
     }
     if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(SkillError::Invalid("nama itu dipakai symlink dan tidak diubah".to_owned()));
+        return Err(SkillError::Invalid(
+            "nama itu dipakai symlink dan tidak diubah".to_owned(),
+        ));
     }
     fs::create_dir_all(&dir).map_err(|e| SkillError::Storage(e.to_string()))?;
     let file = dir.join("SKILL.md");
     if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(SkillError::Invalid("SKILL.md berupa symlink dan tidak diubah".to_owned()));
+        return Err(SkillError::Invalid(
+            "SKILL.md berupa symlink dan tidak diubah".to_owned(),
+        ));
     }
     fs::write(&file, content).map_err(|e| SkillError::Storage(e.to_string()))
 }
@@ -177,7 +196,9 @@ pub fn save(store: &Path, name: &str, content: &str) -> Result<(), SkillError> {
 pub fn delete(store: &Path, name: &str) -> Result<(), SkillError> {
     let dir = skill_dir(store, name)?;
     if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(SkillError::Invalid("symlink tidak dihapus dari web".to_owned()));
+        return Err(SkillError::Invalid(
+            "symlink tidak dihapus dari web".to_owned(),
+        ));
     }
     if !is_plain_dir(&dir) {
         return Err(SkillError::NotFound);

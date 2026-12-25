@@ -28,6 +28,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const STREAM_LIMIT: Duration = Duration::from_secs(600);
 /// Re-check interval for a stream when no file change arrives, in case an event was missed.
 const STREAM_FALLBACK: Duration = Duration::from_secs(1);
+/// Keep intermediaries from timing out an otherwise healthy idle event stream.
+const STREAM_KEEPALIVE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -159,7 +161,14 @@ fn handle(
                     r#"{"error":"not found","code":"not_found"}"#,
                 );
             }
-            return stream_task(&mut stream, store, &sender, &id, watch_dir);
+            return stream_task(
+                &mut stream,
+                store,
+                &sender,
+                &id,
+                watch_dir,
+                request.last_event_id,
+            );
         }
     }
     if request.content_length > MAX_BODY_BYTES {
@@ -202,6 +211,7 @@ fn stream_task(
     sender: &str,
     id: &str,
     watch_dir: &Path,
+    after_seq: Option<i64>,
 ) -> io::Result<()> {
     stream.write_all(
         b"HTTP/1.1 200 OK
@@ -221,50 +231,85 @@ Connection: close
     })
     .ok();
     let started = Instant::now();
-    // Compares the whole payload, not only the state, so a new question in the same state is sent.
-    let mut last: Option<String> = None;
+    let mut last_write = Instant::now();
+    let mut cursor = after_seq;
+    let mut send_snapshot = after_seq.is_none();
     loop {
-        let view = match store.lock() {
-            Ok(guard) => guard.task_view(sender, id),
+        let (first_seq, events) = match store.lock() {
+            Ok(guard) => {
+                let first = guard.task_event_first_seq(sender, id);
+                let events = guard.task_events_after(sender, id, cursor.unwrap_or(-1));
+                (first, events)
+            }
             Err(_) => return Ok(()),
         };
-        match view {
-            Ok(Some(view)) => {
-                let data = agent_http::task_json(id, sender, &view).to_string();
-                if last.as_deref() != Some(data.as_str()) {
-                    write!(
-                        stream,
-                        "event: task
-data: {data}
-
-"
-                    )?;
-                    stream.flush()?;
-                    last = Some(data);
-                }
-                if view.state.is_terminal() {
-                    return Ok(());
-                }
-            }
-            _ => {
+        let (Ok(first_seq), Ok(events)) = (first_seq, events) else {
+            return Ok(());
+        };
+        if !send_snapshot
+            && cursor.is_some_and(|last| first_seq.is_some_and(|first| last < first - 1))
+        {
+            write!(
+                stream,
+                "event: error\ndata: {{\"error\":\"event history gap\"}}\n\n"
+            )?;
+            stream.flush()?;
+            return Ok(());
+        }
+        if send_snapshot {
+            let view = match store.lock() {
+                Ok(guard) => guard.task_view(sender, id),
+                Err(_) => return Ok(()),
+            };
+            let Ok(Some(view)) = view else {
                 write!(
                     stream,
-                    "event: error
-data: {{\"error\":\"no such task\"}}
-
-"
+                    "event: error\ndata: {{\"error\":\"no such task\"}}\n\n"
                 )?;
                 return stream.flush();
+            };
+            if let Some(event) = events.last() {
+                cursor = Some(event.seq);
+            }
+            let data = agent_http::task_json(id, sender, &view).to_string();
+            if let Some(seq) = cursor {
+                writeln!(stream, "id: {seq}")?;
+            }
+            write!(stream, "event: task\ndata: {data}\n\n")?;
+            stream.flush()?;
+            last_write = Instant::now();
+            send_snapshot = false;
+            if view.state.is_terminal() {
+                return Ok(());
+            }
+        } else {
+            for event in events {
+                cursor = Some(event.seq);
+                let data = agent_http::task_json(id, sender, &event.view).to_string();
+                write!(stream, "id: {}\nevent: task\ndata: {data}\n\n", event.seq)?;
+                stream.flush()?;
+                last_write = Instant::now();
+                if event.view.state.is_terminal() {
+                    return Ok(());
+                }
             }
         }
         if started.elapsed() >= STREAM_LIMIT {
             return Ok(());
         }
         // If the watcher could not start, the sender is gone: sleep instead of spinning.
-        if let Err(mpsc::RecvTimeoutError::Disconnected) = wake_rx.recv_timeout(STREAM_FALLBACK) {
-            thread::sleep(STREAM_FALLBACK);
+        let timeout = STREAM_KEEPALIVE.saturating_sub(last_write.elapsed());
+        if let Err(mpsc::RecvTimeoutError::Disconnected) =
+            wake_rx.recv_timeout(timeout.min(STREAM_FALLBACK))
+        {
+            thread::sleep(timeout.min(STREAM_FALLBACK));
         }
         while wake_rx.try_recv().is_ok() {}
+        if last_write.elapsed() >= STREAM_KEEPALIVE {
+            write!(stream, ": keepalive\n\n")?;
+            stream.flush()?;
+            last_write = Instant::now();
+        }
     }
 }
 
@@ -273,6 +318,7 @@ struct Head {
     path: String,
     content_length: usize,
     authorization: Option<String>,
+    last_event_id: Option<i64>,
 }
 
 /// Reads up to the blank line that ends the head. Returns the head and any body bytes already read.
@@ -303,6 +349,7 @@ fn parse_head(head: &[u8]) -> Option<Head> {
     let path = request_line.next()?.to_owned();
     let mut content_length = 0_usize;
     let mut authorization = None;
+    let mut last_event_id = None;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             continue;
@@ -312,6 +359,8 @@ fn parse_head(head: &[u8]) -> Option<Head> {
             content_length = value.parse().ok()?;
         } else if name.eq_ignore_ascii_case("authorization") {
             authorization = Some(value.to_owned());
+        } else if name.eq_ignore_ascii_case("last-event-id") {
+            last_event_id = value.parse().ok();
         }
     }
     Some(Head {
@@ -319,6 +368,7 @@ fn parse_head(head: &[u8]) -> Option<Head> {
         path,
         content_length,
         authorization,
+        last_event_id,
     })
 }
 

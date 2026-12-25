@@ -97,3 +97,71 @@ fn resize_validates_size_before_looking_up_session() {
     );
     assert!(matches!(result, Err(PtyError::InvalidSize { .. })));
 }
+
+#[cfg(unix)]
+#[test]
+fn lifecycle_runs_command_reads_output_and_closes_session() {
+    let manager = PtyManager::new(config(1, 1024)).unwrap();
+    let mut command = CommandSpec::new("sh");
+    command.args = vec!["-c".into(), "printf pty-ready".into()];
+    let id = manager.open(&command, TermSize::default()).unwrap();
+
+    let mut output = Vec::new();
+    let mut exited = false;
+    for _ in 0..100 {
+        let chunk = manager.read_output(id).unwrap();
+        output.extend_from_slice(&chunk.data);
+        if matches!(manager.status(id).unwrap(), SessionStatus::Exited { .. }) {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert!(exited, "command did not exit");
+    for _ in 0..100 {
+        let chunk = manager.read_output(id).unwrap();
+        output.extend_from_slice(&chunk.data);
+        if chunk.closed {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(output
+        .windows(b"pty-ready".len())
+        .any(|w| w == b"pty-ready"));
+    manager.close(id).unwrap();
+    assert!(matches!(
+        manager.status(id),
+        Err(PtyError::SessionNotFound(found)) if found == id
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn closing_running_session_removes_and_terminates_it() {
+    let manager = PtyManager::new(config(1, 1024)).unwrap();
+    let mut command = CommandSpec::new("sh");
+    command.args = vec!["-c".into(), "sleep 30".into()];
+    let id = manager.open(&command, TermSize::default());
+    let id = match id {
+        Ok(id) => id,
+        Err(error) => panic!("failed to spawn test process: {error}"),
+    };
+    manager.close(id).unwrap();
+    assert!(matches!(
+        manager.status(id),
+        Err(PtyError::SessionNotFound(found)) if found == id
+    ));
+    let reopened = manager
+        .open(
+            &CommandSpec {
+                program: "true".into(),
+                args: vec![],
+                cwd: None,
+            },
+            TermSize::default(),
+        )
+        .unwrap();
+    manager.close(reopened).unwrap();
+}

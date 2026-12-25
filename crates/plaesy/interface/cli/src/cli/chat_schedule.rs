@@ -43,6 +43,15 @@ pub enum CommandKind {
         /// Require persisted approvals for mutating tools.
         #[arg(long)]
         supervised: bool,
+        /// Skip overdue runs instead of running one collapsed catch-up.
+        #[arg(long)]
+        no_catch_up: bool,
+        /// Maximum lateness in minutes before skipping a missed run.
+        #[arg(long, value_parser = clap::value_parser!(u64))]
+        grace_minutes: Option<u64>,
+        /// Treat an overdue run as catch-up regardless of grace.
+        #[arg(long, conflicts_with = "no_catch_up")]
+        catch_up: bool,
     },
     /// Execute one due goal run. Used by the installed OS timer.
     #[command(hide = true)]
@@ -66,11 +75,45 @@ pub enum CommandKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct ScheduleExecution {
+    schedule_id: String,
+    scheduled_at: u64,
+    status: String,
+    skipped_slots: u64,
+}
+
+fn execution_history_path(schedule: &Path, id: &str) -> io::Result<PathBuf> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid schedule id",
+        ));
+    }
+    let directory = schedule.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "schedule has no parent directory",
+        )
+    })?;
+    Ok(directory.join(format!("{id}.executions.jsonl")))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct ScheduleSpec {
     id: String,
     session: String,
     root: PathBuf,
     every_seconds: u64,
+    #[serde(default)]
+    catch_up: Option<bool>,
+    #[serde(default)]
+    last_run_at: Option<u64>,
+    #[serde(default)]
+    grace_minutes: Option<u64>,
     allow_writes: bool,
     supervised: bool,
 }
@@ -83,7 +126,18 @@ pub fn run(args: &Args) -> CliResult {
             path,
             allow_writes,
             supervised,
-        } => install(session, every, path, *allow_writes, *supervised),
+            no_catch_up,
+            grace_minutes,
+            catch_up,
+        } => install(
+            session,
+            every,
+            path,
+            *allow_writes,
+            *supervised,
+            *catch_up || !(*no_catch_up || grace_minutes.is_some()),
+            *grace_minutes,
+        ),
         CommandKind::RunOnce { schedule } => run_once(schedule),
         CommandKind::Uninstall { schedule } => uninstall(schedule),
         CommandKind::List { path } => list(path),
@@ -96,6 +150,8 @@ fn install(
     path: &Path,
     allow_writes: bool,
     supervised: bool,
+    catch_up: bool,
+    grace_minutes: Option<u64>,
 ) -> CliResult {
     chat_history::check_name(session)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
@@ -106,12 +162,29 @@ fn install(
     }
     let every_seconds =
         parse_interval(every).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+    if grace_minutes == Some(0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "grace-minutes must be greater than zero",
+        )
+        .into());
+    }
+    let grace_seconds = grace_minutes
+        .map(|minutes| {
+            minutes.checked_mul(60).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "grace-minutes is too large")
+            })
+        })
+        .transpose()?;
     let id = schedule_id(&root, session);
     let spec = ScheduleSpec {
         id: id.clone(),
         session: session.to_owned(),
         root: root.clone(),
         every_seconds,
+        catch_up: Some(catch_up),
+        last_run_at: None,
+        grace_minutes: grace_seconds,
         allow_writes,
         supervised,
     };
@@ -128,10 +201,18 @@ fn install(
 }
 
 fn run_once(schedule: &Path) -> CliResult {
-    let spec: ScheduleSpec = read_json(schedule)?;
+    run_once_with(schedule, || Ok(SystemTime::now()), launch_chat)
+}
+
+fn run_once_with(
+    schedule: &Path,
+    now: impl FnOnce() -> Result<SystemTime, io::Error>,
+    launch: impl FnOnce(&ScheduleSpec) -> CliResult,
+) -> CliResult {
     let _lock = match RunLock::acquire(&schedule.with_extension("lock"))? {
         Some(lock) => lock,
         None => {
+            let spec: ScheduleSpec = read_json(schedule)?;
             println!(
                 "goal schedule {} skipped: previous run is still active",
                 spec.id
@@ -139,6 +220,81 @@ fn run_once(schedule: &Path) -> CliResult {
             return Ok(());
         }
     };
+    let mut spec: ScheduleSpec = read_json(schedule)?;
+    let now = now()?
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_secs();
+    if let Some(due) = spec
+        .last_run_at
+        .and_then(|last| last.checked_add(spec.every_seconds))
+    {
+        if now < due {
+            println!("goal schedule {} skipped: not due yet", spec.id);
+            return Ok(());
+        }
+    }
+    if should_skip_missed_run(
+        spec.last_run_at,
+        now,
+        spec.every_seconds,
+        spec.catch_up.unwrap_or(spec.grace_minutes.is_none()),
+        spec.grace_minutes,
+        false,
+    ) {
+        let count = missed_slots(spec.last_run_at, now, spec.every_seconds);
+        let first_missed_at = spec
+            .last_run_at
+            .and_then(|last| last.checked_add(spec.every_seconds))
+            .unwrap_or(now);
+        append_execution(
+            schedule,
+            &ScheduleExecution {
+                schedule_id: spec.id.clone(),
+                scheduled_at: first_missed_at,
+                status: "skipped".to_owned(),
+                skipped_slots: count,
+            },
+        )?;
+        spec.last_run_at = Some(now);
+        write_json(schedule, &spec)?;
+        println!(
+            "goal schedule {} skipped: missed interval expired ({count} slots)",
+            spec.id
+        );
+        return Ok(());
+    }
+    // Durable claim precedes scheduler-state advancement and launch.
+    append_execution(
+        schedule,
+        &ScheduleExecution {
+            schedule_id: spec.id.clone(),
+            scheduled_at: now,
+            status: "started".to_owned(),
+            skipped_slots: 0,
+        },
+    )?;
+    spec.last_run_at = Some(now);
+    write_json(schedule, &spec)?;
+    let result = launch(&spec);
+    append_execution(
+        schedule,
+        &ScheduleExecution {
+            schedule_id: spec.id.clone(),
+            scheduled_at: now,
+            status: if result.is_ok() {
+                "completed"
+            } else {
+                "failed"
+            }
+            .to_owned(),
+            skipped_slots: 0,
+        },
+    )?;
+    result
+}
+
+fn launch_chat(spec: &ScheduleSpec) -> CliResult {
     let executable = std::env::current_exe()?;
     let mut command = Command::new(executable);
     command
@@ -162,6 +318,39 @@ fn run_once(schedule: &Path) -> CliResult {
     }
 }
 
+fn missed_slots(last_run_at: Option<u64>, now: u64, interval: u64) -> u64 {
+    let Some(last) = last_run_at else {
+        return 0;
+    };
+    let Some(first_due) = last.checked_add(interval) else {
+        return 0;
+    };
+    if now < first_due {
+        return 0;
+    }
+    now.saturating_sub(first_due) / interval + 1
+}
+
+fn should_skip_missed_run(
+    last_run_at: Option<u64>,
+    now: u64,
+    interval: u64,
+    catch_up: bool,
+    grace_seconds: Option<u64>,
+    explicit_catch_up: bool,
+) -> bool {
+    if catch_up || explicit_catch_up {
+        return false;
+    }
+    let Some(last) = last_run_at else {
+        return false;
+    };
+    let Some(due) = last.checked_add(interval) else {
+        return false;
+    };
+    now > due.saturating_add(grace_seconds.unwrap_or(interval))
+}
+
 fn uninstall(schedule: &Path) -> CliResult {
     let spec: ScheduleSpec = read_json(schedule)?;
     unregister(&spec)?;
@@ -172,19 +361,22 @@ fn uninstall(schedule: &Path) -> CliResult {
     Ok(())
 }
 
+fn schedule_paths(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<io::Result<_>>()?;
+    paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
+    paths.sort();
+    Ok(paths)
+}
+
 fn list(path: &Path) -> CliResult {
     let root = fs::canonicalize(path)?;
     let dir = root.join(".plaesy").join("goal-schedules");
     if !dir.is_dir() {
         return Ok(());
     }
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
-    paths.sort();
-    for path in paths {
+    for path in schedule_paths(&dir)? {
         let spec: ScheduleSpec = read_json(&path)?;
         println!(
             "{}\t{}\tevery {}s\twrites={} supervised={}",
@@ -227,6 +419,24 @@ fn schedule_id(root: &Path, session: &str) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     short
+}
+
+fn append_execution(schedule: &Path, execution: &ScheduleExecution) -> io::Result<()> {
+    let directory = schedule.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "schedule has no parent directory",
+        )
+    })?;
+    fs::create_dir_all(directory)?;
+    let path = execution_history_path(schedule, &execution.schedule_id)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    use std::io::Write;
+    serde_json::to_writer(&mut file, execution).map_err(io::Error::other)?;
+    file.write_all(b"\n")
 }
 
 fn write_json(path: &Path, value: &ScheduleSpec) -> io::Result<()> {
@@ -291,7 +501,7 @@ fn register(schedule: &Path, spec: &ScheduleSpec) -> Result<(), String> {
     #[cfg(windows)]
     {
         let task_name = task_name(spec);
-        let command = scheduled_command(schedule);
+        let command = scheduled_command(schedule)?;
         run_process(
             "schtasks.exe",
             &[
@@ -350,16 +560,13 @@ fn unregister(spec: &ScheduleSpec) -> Result<(), String> {
 
 // macOS writes its own ProgramArguments in the plist, so this is only used on Windows and Linux.
 #[cfg(any(windows, target_os = "linux"))]
-fn scheduled_command(schedule: &Path) -> String {
-    format!(
+fn scheduled_command(schedule: &Path) -> Result<String, String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok(format!(
         "{} chat-schedule run-once --schedule {}",
-        quote_arg(
-            &std::env::current_exe()
-                .unwrap_or_default()
-                .to_string_lossy()
-        ),
+        quote_arg(&executable.to_string_lossy()),
         quote_arg(&schedule.to_string_lossy())
-    )
+    ))
 }
 
 fn run_process(program: &str, args: &[&str]) -> Result<(), String> {
@@ -399,7 +606,7 @@ fn register_linux(schedule: &Path, spec: &ScheduleSpec) -> Result<(), String> {
     let service = format!(
         "[Unit]\nDescription=Run Plaesy goal {}\n\n[Service]\nType=oneshot\nExecStart={}\n",
         spec.id,
-        systemd_quote(&scheduled_command(schedule))
+        systemd_quote(&scheduled_command(schedule)?)
     );
     let timer = format!(
         "[Unit]\nDescription=Schedule Plaesy goal {}\n\n[Timer]\nOnUnitActiveSec={}s\nPersistent=true\nUnit={name}.service\n\n[Install]\nWantedBy=timers.target\n",
@@ -508,8 +715,33 @@ fn xml(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_interval, schedule_id, ScheduleSpec};
+    #[cfg(any(windows, target_os = "linux"))]
+    use super::scheduled_command;
+    use super::{
+        execution_history_path, missed_slots, parse_interval, run_once_with, schedule_id,
+        schedule_paths, should_skip_missed_run, ScheduleSpec,
+    };
+    use std::fs;
     use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    fn test_spec() -> ScheduleSpec {
+        ScheduleSpec {
+            id: "test".into(),
+            session: "session.jsonl".into(),
+            root: Path::new("/tmp").to_path_buf(),
+            every_seconds: 60,
+            catch_up: Some(true),
+            last_run_at: None,
+            grace_minutes: None,
+            allow_writes: false,
+            supervised: false,
+        }
+    }
+
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    }
 
     #[test]
     fn interval_parser_accepts_units_and_rejects_zero() {
@@ -528,12 +760,249 @@ mod tests {
     }
 
     #[test]
+    fn schedule_paths_filters_and_sorts_specs_and_reports_directory_errors() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        fs::write(temp.path().join("b.json"), "{}").expect("b spec");
+        fs::write(temp.path().join("a.json"), "{}").expect("a spec");
+        fs::write(temp.path().join("ignore.txt"), "{}").expect("other file");
+        let paths = schedule_paths(temp.path()).expect("read directory");
+        assert_eq!(
+            paths,
+            [temp.path().join("a.json"), temp.path().join("b.json")]
+        );
+        let file = temp.path().join("not-a-directory");
+        fs::write(&file, "x").expect("file");
+        assert!(schedule_paths(&file).is_err());
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn scheduled_command_uses_resolved_executable_and_quoted_schedule_path() {
+        let schedule = Path::new("/tmp/path with spaces/schedule.json");
+        let command = scheduled_command(schedule).expect("resolve current executable");
+        let executable = std::env::current_exe().expect("test executable");
+        assert!(command.starts_with(&format!(
+            "\"{}\" chat-schedule run-once --schedule ",
+            executable.display()
+        )));
+        assert!(command.ends_with("\"/tmp/path with spaces/schedule.json\""));
+    }
+
+    #[test]
+    fn run_once_persists_due_guard_before_launch_and_consumes_failed_occurrence() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let schedule = temp.path().join("schedule.json");
+        let mut spec = test_spec();
+        spec.last_run_at = Some(100);
+        super::write_json(&schedule, &spec).expect("write schedule");
+
+        let launched = std::cell::Cell::new(0);
+        let result = run_once_with(
+            &schedule,
+            || Ok(at(160)),
+            |_| {
+                launched.set(launched.get() + 1);
+                Ok(())
+            },
+        );
+        assert!(result.is_ok());
+        assert_eq!(launched.get(), 1);
+        let saved: ScheduleSpec = super::read_json(&schedule).expect("read schedule");
+        assert_eq!(saved.last_run_at, Some(160));
+        let history = fs::read_to_string(temp.path().join("test.executions.jsonl"))
+            .expect("execution history persists");
+        let executions: Vec<super::ScheduleExecution> = history
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("parse execution"))
+            .collect();
+        assert_eq!(
+            executions
+                .iter()
+                .map(|item| item.status.as_str())
+                .collect::<Vec<_>>(),
+            ["started", "completed"]
+        );
+        assert!(executions.iter().all(|item| item.scheduled_at == 160));
+
+        run_once_with(
+            &schedule,
+            || Ok(at(200)),
+            |_| {
+                launched.set(launched.get() + 1);
+                Ok(())
+            },
+        )
+        .expect("not-due execution is harmless");
+        assert_eq!(launched.get(), 1);
+
+        let error = run_once_with(
+            &schedule,
+            || Ok(at(220)),
+            |_| Err(std::io::Error::other("launch failed").into()),
+        )
+        .expect_err("launch failure should surface");
+        assert!(error.to_string().contains("launch failed"));
+        let saved: ScheduleSpec = super::read_json(&schedule).expect("read schedule");
+        assert_eq!(saved.last_run_at, Some(220));
+        let history = fs::read_to_string(temp.path().join("test.executions.jsonl"))
+            .expect("execution history persists");
+        let executions: Vec<super::ScheduleExecution> = history
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("parse execution"))
+            .collect();
+        assert_eq!(
+            executions
+                .iter()
+                .map(|item| item.status.as_str())
+                .collect::<Vec<_>>(),
+            ["started", "completed", "started", "failed"]
+        );
+        assert!(executions
+            .iter()
+            .all(|item| item.scheduled_at == 160 || item.scheduled_at == 220));
+
+        // Timestamp commits before launch: a launch error is ambiguous, so do not replay.
+        run_once_with(
+            &schedule,
+            || Ok(at(220)),
+            |_| {
+                launched.set(launched.get() + 1);
+                Ok(())
+            },
+        )
+        .expect("failed occurrence must not be dispatched twice");
+        assert_eq!(launched.get(), 1);
+    }
+
+    #[test]
+    fn execution_history_path_rejects_unsafe_schedule_ids() {
+        let schedule = Path::new("/tmp/schedule.json");
+        assert_eq!(
+            execution_history_path(schedule, "abc-123").unwrap(),
+            Path::new("/tmp/abc-123.executions.jsonl")
+        );
+        assert!(execution_history_path(schedule, "../escape").is_err());
+        assert!(execution_history_path(schedule, "").is_err());
+    }
+
+    #[test]
+    fn no_catch_up_persists_skipped_slot_execution() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let schedule = temp.path().join("schedule.json");
+        let mut spec = test_spec();
+        spec.catch_up = Some(false);
+        spec.last_run_at = Some(100);
+        super::write_json(&schedule, &spec).expect("write schedule");
+        let launched = std::cell::Cell::new(false);
+
+        run_once_with(
+            &schedule,
+            || Ok(at(280)),
+            |_| {
+                launched.set(true);
+                Ok(())
+            },
+        )
+        .expect("expired schedule is skipped");
+
+        assert!(!launched.get());
+        let history = fs::read_to_string(temp.path().join("test.executions.jsonl"))
+            .expect("execution history persists");
+        let execution: super::ScheduleExecution =
+            serde_json::from_str(history.trim()).expect("parse execution");
+        assert_eq!(execution.schedule_id, "test");
+        assert_eq!(execution.scheduled_at, 160);
+        assert_eq!(execution.status, "skipped");
+        assert_eq!(execution.skipped_slots, 3);
+    }
+
+    #[test]
+    fn old_spec_defaults_to_catch_up() {
+        let spec: ScheduleSpec = serde_json::from_str(
+            r#"{"id":"x","session":"s","root":"/tmp","every_seconds":60,"allow_writes":false,"supervised":false}"#,
+        )
+        .unwrap();
+        assert_eq!(spec.catch_up, None);
+        assert_eq!(spec.last_run_at, None);
+        assert_eq!(spec.grace_minutes, None);
+    }
+
+    #[test]
+    fn catch_up_collapses_overdue_slots_into_one_run() {
+        assert!(!should_skip_missed_run(
+            Some(100),
+            10_000,
+            60,
+            true,
+            None,
+            false
+        ));
+        assert!(should_skip_missed_run(
+            Some(100),
+            10_000,
+            60,
+            false,
+            None,
+            false
+        ));
+    }
+
+    #[test]
+    fn missed_slots_counts_expired_intervals_without_overflow() {
+        assert_eq!(missed_slots(None, 1_000, 60), 0);
+        assert_eq!(missed_slots(Some(100), 159, 60), 0);
+        assert_eq!(missed_slots(Some(100), 160, 60), 1);
+        assert_eq!(missed_slots(Some(100), 280, 60), 3);
+        assert_eq!(missed_slots(Some(u64::MAX - 5), u64::MAX, 60), 0);
+        assert_eq!(missed_slots(Some(0), u64::MAX, 1), u64::MAX);
+    }
+
+    #[test]
+    fn grace_override_controls_missed_run_boundary() {
+        assert!(!should_skip_missed_run(
+            Some(100),
+            460,
+            60,
+            false,
+            Some(300),
+            false
+        ));
+        assert!(should_skip_missed_run(
+            Some(100),
+            461,
+            60,
+            false,
+            Some(300),
+            false
+        ));
+        assert!(!should_skip_missed_run(
+            Some(100),
+            10_000,
+            60,
+            true,
+            Some(300),
+            false
+        ));
+        assert!(!should_skip_missed_run(
+            Some(100),
+            10_000,
+            60,
+            false,
+            Some(300),
+            true
+        ));
+    }
+
+    #[test]
     fn schedule_spec_round_trips() {
         let spec = ScheduleSpec {
             id: "abc".into(),
             session: "chat-1.jsonl".into(),
             root: Path::new("C:/project").into(),
             every_seconds: 900,
+            catch_up: Some(true),
+            last_run_at: Some(100),
+            grace_minutes: None,
             allow_writes: false,
             supervised: true,
         };

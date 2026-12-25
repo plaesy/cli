@@ -63,7 +63,8 @@ pub fn chat_send_with(
     model: Option<&str>,
     thinking: Option<&str>,
 ) -> String {
-    let mut params = json!({ "thread_id": thread_id, "client_msg_id": client_msg_id, "text": text });
+    let mut params =
+        json!({ "thread_id": thread_id, "client_msg_id": client_msg_id, "text": text });
     if let Some(model) = model {
         params["model"] = json!(model);
     }
@@ -274,7 +275,9 @@ fn parse_notification(method: &str, params: &Value) -> Result<Incoming, ParseErr
         "chat.cancelled" => event(params, |_| Ok(StreamEvent::Cancelled)),
         "chat.context" => event(params, |p| {
             Ok(StreamEvent::Context(ContextUsage {
-                input_tokens: p["input_tokens"].as_u64().ok_or(ParseError::Malformed("input_tokens"))?,
+                input_tokens: p["input_tokens"]
+                    .as_u64()
+                    .ok_or(ParseError::Malformed("input_tokens"))?,
                 output_tokens: p["output_tokens"].as_u64(),
             }))
         }),
@@ -284,10 +287,26 @@ fn parse_notification(method: &str, params: &Value) -> Result<Incoming, ParseErr
                 files: checkpoint_files(p)?,
             }))
         }),
-        "chat.sources" => event(params, |p| Ok(StreamEvent::Sources { items: path_items(p)? })),
-        "chat.file_changes" => event(params, |p| Ok(StreamEvent::FileChanges { items: path_items(p)? })),
-        "chat.plan" => event(params, |p| Ok(StreamEvent::Plan { items: checklist_items(p)? })),
-        "chat.queue" => event(params, |p| Ok(StreamEvent::Queue { items: checklist_items(p)? })),
+        "chat.sources" => event(params, |p| {
+            Ok(StreamEvent::Sources {
+                items: path_items(p)?,
+            })
+        }),
+        "chat.file_changes" => event(params, |p| {
+            Ok(StreamEvent::FileChanges {
+                items: path_items(p)?,
+            })
+        }),
+        "chat.plan" => event(params, |p| {
+            Ok(StreamEvent::Plan {
+                items: checklist_items(p)?,
+            })
+        }),
+        "chat.queue" => event(params, |p| {
+            Ok(StreamEvent::Queue {
+                items: checklist_items(p)?,
+            })
+        }),
         "chat.reasoning" => event(params, |p| {
             Ok(StreamEvent::Reasoning {
                 text: str_field(p, "text")?,
@@ -353,7 +372,9 @@ fn checkpoint_files(value: &Value) -> Result<Vec<CheckpointFile>, ParseError> {
         .map(|file| {
             Ok(CheckpointFile {
                 path: str_field(file, "path")?,
-                existed: file["existed"].as_bool().ok_or(ParseError::Malformed("existed"))?,
+                existed: file["existed"]
+                    .as_bool()
+                    .ok_or(ParseError::Malformed("existed"))?,
             })
         })
         .collect()
@@ -365,13 +386,19 @@ fn path_items(value: &Value) -> Result<Vec<String>, ParseError> {
         .as_array()
         .ok_or(ParseError::Malformed("items"))?
         .iter()
-        .map(|item| item.as_str().map(str::to_owned).ok_or(ParseError::Malformed("items")))
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or(ParseError::Malformed("items"))
+        })
         .collect()
 }
 
 /// Item `items` dari `chat.plan` atau `chat.queue`. Satu item rusak membuat seluruh event dibuang.
 fn checklist_items(value: &Value) -> Result<Vec<ChecklistItem>, ParseError> {
-    let items = value["items"].as_array().ok_or(ParseError::Malformed("items"))?;
+    let items = value["items"]
+        .as_array()
+        .ok_or(ParseError::Malformed("items"))?;
     items
         .iter()
         .map(|item| {

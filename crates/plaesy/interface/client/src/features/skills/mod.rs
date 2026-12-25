@@ -41,7 +41,11 @@ pub fn parse_list(body: &Value) -> Vec<SkillRow> {
                 .filter_map(|item| {
                     Some(SkillRow {
                         name: item.get("name")?.as_str()?.to_owned(),
-                        description: item.get("description").and_then(Value::as_str).unwrap_or("").to_owned(),
+                        description: item
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
                         bytes: item.get("bytes").and_then(Value::as_u64).unwrap_or(0),
                     })
                 })
@@ -53,7 +57,9 @@ pub fn parse_list(body: &Value) -> Vec<SkillRow> {
 /// Membaca `content` dari respons `GET /v1/skills/{name}`.
 #[must_use]
 pub fn parse_content(body: &Value) -> Option<String> {
-    body.get("content").and_then(Value::as_str).map(str::to_owned)
+    body.get("content")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// Body `PUT /v1/skills/{name}`.
@@ -85,16 +91,22 @@ mod tests {
         ]});
         assert_eq!(
             parse_list(&body),
-            vec![SkillRow { name: "satu".to_owned(), description: "Pertama".to_owned(), bytes: 12 }]
+            vec![SkillRow {
+                name: "satu".to_owned(),
+                description: "Pertama".to_owned(),
+                bytes: 12
+            }]
         );
         assert!(parse_list(&json!({})).is_empty());
     }
 
     #[test]
     fn content_and_save_body_round_trip() {
-        assert_eq!(parse_content(&json!({ "name": "x", "content": "isi" })), Some("isi".to_owned()));
+        assert_eq!(
+            parse_content(&json!({ "name": "x", "content": "isi" })),
+            Some("isi".to_owned())
+        );
         assert_eq!(parse_content(&json!({})), None);
         assert_eq!(save_body("isi"), json!({ "content": "isi" }));
     }
-
 }
