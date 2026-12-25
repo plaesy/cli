@@ -186,15 +186,19 @@ fn select_line_range(text: &str, range: Option<(usize, usize)>) -> Result<String
 
 fn is_sensitive_reference(path: &Path) -> bool {
     // Windows paths use `\`; match on `/` so the rules below apply on every platform.
-    let normalized = path.to_string_lossy().replace('\\', "/");
+    let normalized = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let Some(home) = home else {
         return false;
     };
     let home = std::fs::canonicalize(home).unwrap_or_default();
-    let path = path.to_string_lossy().to_ascii_lowercase();
     let home = home.to_string_lossy().to_ascii_lowercase();
-    let relative = Path::new(&normalized).strip_prefix(&home).map_or(normalized.as_str(), |rel| rel.to_str().unwrap_or(""));
+    let relative = Path::new(&normalized)
+        .strip_prefix(&home)
+        .map_or(normalized.as_str(), |rel| rel.to_str().unwrap_or(""));
     [
         ".ssh/",
         ".aws/",

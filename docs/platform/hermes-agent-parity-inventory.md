@@ -1,6 +1,6 @@
 # Hermes Agent feature inventory: parity research seed
 
-Research snapshot: 2026-12-20. Purpose: seed a feature map for subsequent parity specification and execution. This file records upstream-described capability areas only; it makes no claim about Plaesy support or parity.
+Research snapshot: 2026-12-20. Purpose: seed a feature map for subsequent parity specification and execution. This file records upstream-described capability areas only; it makes no claim about Plaesy support or parity. For the implementation backlog and its explicitly limited evidence boundary, see [Hermes Agent Capability Matrix](hermes-capability-matrix.md). The matrix baseline was refreshed to upstream commit `383114b6842b3ceec7f0c4f8f715cc561e0157a1` on 2026-12-24; this research seed remains discovery-only and is not independently revalidated against that commit.
 
 ## Scope and evidence
 

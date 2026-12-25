@@ -80,6 +80,7 @@ pub mod import_sessions;
 pub mod import_memory;
 pub mod sessions;
 pub mod skills;
+pub mod skill_bundles;
 pub mod skills_store;
 pub mod task_actions;
 pub mod status;

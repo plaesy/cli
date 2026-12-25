@@ -12,8 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::chat_agents;
-use super::chat_context;
 use super::chat_checkpoint;
+use super::chat_context;
 use super::chat_history;
 use super::chat_hooks;
 use super::chat_learn;
@@ -288,27 +288,83 @@ pub enum Role {
 /// Context window the meter measures against. Estimated, not read from the provider.
 pub const CONTEXT_WINDOW_TOKENS: usize = 32_000;
 
+/// Explicit operator override for the context window used by `/context` and auto-compaction.
+pub const CONTEXT_WINDOW_ENV: &str = "PLAESY_CONTEXT_WINDOW_TOKENS";
+
+/// Resolve a positive token-window override; malformed or zero values use the safe default.
+/// Resolve context limit and source from one snapshot.
+pub fn context_window_from(value: Option<&str>) -> (usize, &'static str) {
+    value
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|tokens| *tokens > 0)
+        .map_or((CONTEXT_WINDOW_TOKENS, "fallback"), |tokens| {
+            (tokens, "pinned")
+        })
+}
+
 /// Percent of the window at which the history is compacted before the next turn.
 pub const AUTO_COMPACT_PERCENT: usize = 80;
+
+/// Estimated tokens per named context category, in the order given. Zero rows are kept so an empty
+/// category reads as measured, not missing.
+pub fn context_categories(parts: &[(&str, String)]) -> Vec<(String, usize)> {
+    parts
+        .iter()
+        .map(|(label, text)| ((*label).to_owned(), estimate_tokens(text)))
+        .collect()
+}
 
 /// Rough token count: about four characters per token.
 pub fn estimate_tokens(text: &str) -> usize {
     text.chars().count().div_ceil(4)
 }
 
+/// Current time as Unix seconds, or `0` when the clock is before the epoch.
+#[must_use]
+pub fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// `[HH:MM]` in local time for a Unix-seconds stamp. Empty when the stamp is unknown (`0`).
+#[must_use]
+pub fn hhmm_stamp(unix_secs: u64) -> String {
+    if unix_secs == 0 {
+        return String::new();
+    }
+    let Ok(secs) = i64::try_from(unix_secs) else {
+        return String::new();
+    };
+    match chrono::DateTime::from_timestamp(secs, 0) {
+        Some(time) => format!("[{}] ", time.with_timezone(&chrono::Local).format("%H:%M")),
+        None => String::new(),
+    }
+}
+
 /// Turns of one conversation, oldest first.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Transcript {
     turns: Vec<(Role, String)>,
+    /// Unix seconds per turn, same length as `turns`. `0` means unknown (placeholder after a summary).
+    at: Vec<u64>,
 }
 
 impl Transcript {
     pub fn push(&mut self, role: Role, text: impl Into<String>) {
         self.turns.push((role, text.into()));
+        self.at.push(now_unix_secs());
     }
 
     pub fn clear(&mut self) {
         self.turns.clear();
+        self.at.clear();
+    }
+
+    /// Unix seconds when turn `index` was added, or `0` when unknown.
+    #[must_use]
+    pub fn timestamp(&self, index: usize) -> u64 {
+        self.at.get(index).copied().unwrap_or(0)
     }
 
     /// Removes the newest user turn and every turn after it. Returns whether a user turn was found.
@@ -316,6 +372,7 @@ impl Transcript {
         match self.turns.iter().rposition(|(role, _)| *role == Role::User) {
             Some(index) => {
                 self.turns.truncate(index);
+                self.at.truncate(index);
                 true
             }
             None => false,
@@ -344,7 +401,18 @@ impl Transcript {
                     .map(|(role, text)| (*role, text.clone())),
             )
             .collect::<Vec<_>>();
+        // Summary takes the oldest replaced turn's time; kept micro-summaries keep theirs.
+        let mut stamps = vec![self.at[start]];
+        stamps.extend(
+            (start..end)
+                .filter(|&i| {
+                    self.turns[i].0 == Role::Assistant
+                        && self.turns[i].1.starts_with("Micro-summary:")
+                })
+                .map(|i| self.at[i]),
+        );
         self.turns.splice(start..end, compacted);
+        self.at.splice(start..end, stamps);
         true
     }
 
@@ -409,6 +477,7 @@ impl Transcript {
 
     /// The first `count` turns as messages, oldest first.
     pub fn head_history(&self, count: usize) -> Vec<Message> {
+        let count = count.min(self.turns.len());
         self.turns[..count]
             .iter()
             .map(|(role, text)| match role {
@@ -420,12 +489,16 @@ impl Transcript {
 
     /// Replaces the first `count` turns with the summary, and keeps the rest after it.
     pub fn replace_head(&mut self, count: usize, summary: &str) {
+        let count = count.min(self.turns.len());
         let tail = self.turns.split_off(count);
+        let tail_at = self.at.split_off(count);
         self.turns = vec![
             (Role::User, "Ringkasan percakapan sebelumnya:".to_owned()),
             (Role::Assistant, summary.to_owned()),
         ];
         self.turns.extend(tail);
+        self.at = vec![0, 0];
+        self.at.extend(tail_at);
     }
 
     /// Every earlier turn, then the new user message, oldest first.
@@ -459,7 +532,7 @@ impl Transcript {
 
     /// Rebuilds a transcript from saved (role, text) pairs.
     pub fn from_pairs(pairs: Vec<(String, String)>) -> Self {
-        let turns = pairs
+        let turns: Vec<(Role, String)> = pairs
             .into_iter()
             .map(|(role, text)| {
                 let role = if role == "user" {
@@ -470,7 +543,8 @@ impl Transcript {
                 (role, text)
             })
             .collect();
-        Self { turns }
+        let at: Vec<u64> = vec![0; turns.len()];
+        Self { turns, at }
     }
 
     pub fn render(&self, next_user: &str) -> String {
@@ -738,8 +812,12 @@ pub enum Input {
     Compact,
     /// `/context` shows the estimated context used, as tokens and a percent of the window
     Context,
+    /// `/context all` breaks the estimate down by category.
+    ContextAll,
     /// `/history` prints turns in the current conversation.
     History,
+    /// `/timestamps [on|off|status]` toggles `[HH:MM]` stamps on `/history` lines.
+    Timestamps(String),
     /// `/undo [--force]`: restores the newest checkpoint of this chat.
     Undo(String),
     /// `/model`: the provider and model in use
@@ -753,6 +831,8 @@ pub enum Input {
     Learn(String),
     /// `/skill [name|clear]`: load a skill into this session, or list the loaded ones
     Skill(String),
+    /// `/bundle <name>` loads the named skill bundle into this session
+    Bundle(String),
     /// `/find <text>`: search the saved sessions
     Find(String),
     /// `/todo [add|done|undone|rm|clear] ...`: the session checklist
@@ -772,6 +852,51 @@ pub enum Input {
     Message(String),
 }
 
+fn session_skill_messages(skills: &[(String, String)]) -> Vec<Message> {
+    skills
+        .iter()
+        .map(|(_, text)| Message::system(text.clone()))
+        .collect()
+}
+
+/// Most skills a chat session may stack with `/skill`. Matches upstream `_MAX_STACKED_SKILLS`.
+pub const MAX_STACKED_SKILLS: usize = 5;
+
+/// Whether `/skill name` may add `name` to the session stack. Reloading a skill already stacked
+/// always passes; a new name needs a free slot.
+pub fn skill_stack_accepts(stack: &[(String, String)], name: &str) -> bool {
+    stack.iter().any(|(existing, _)| existing == name) || stack.len() < MAX_STACKED_SKILLS
+}
+
+/// Consumes leading `/skill` tokens from a message. `load` returns a skill's text, or `None` when
+/// the token is not a loadable skill; the first such token ends the run and stays in the
+/// instruction. Duplicates end the run too, and the run stops at [`MAX_STACKED_SKILLS`].
+pub fn split_stacked_skills(
+    text: &str,
+    mut load: impl FnMut(&str) -> Option<String>,
+) -> (Vec<(String, String)>, &str) {
+    let mut stack: Vec<(String, String)> = Vec::new();
+    let mut rest = text.trim_start();
+    while stack.len() < MAX_STACKED_SKILLS {
+        let Some(token_and_tail) = rest.strip_prefix('/') else {
+            break;
+        };
+        let (name, tail) = match token_and_tail.split_once(char::is_whitespace) {
+            Some((name, tail)) => (name, tail),
+            None => (token_and_tail, ""),
+        };
+        if name.is_empty() || stack.iter().any(|(existing, _)| existing == name) {
+            break;
+        }
+        let Some(skill_text) = load(name) else {
+            break;
+        };
+        stack.push((name.to_owned(), skill_text));
+        rest = tail.trim_start();
+    }
+    (stack, rest.trim())
+}
+
 pub fn parse_input(line: &str) -> Input {
     let text = line.trim();
     if text.is_empty() {
@@ -785,14 +910,17 @@ pub fn parse_input(line: &str) -> Input {
         "/plugins" => return Input::Plugins,
         "/compact" => return Input::Compact,
         "/context" => return Input::Context,
+        "/context all" => return Input::ContextAll,
         "/reload-mcp" => return Input::ReloadMcp,
         "/history" => return Input::History,
+        "/timestamps" => return Input::Timestamps(String::new()),
         "/undo" => return Input::Undo(String::new()),
         "/model" => return Input::Model(String::new()),
         "/subagent" => return Input::Subagent(String::new()),
         "/resume" => return Input::Resume(String::new()),
         "/learn" => return Input::Learn(String::new()),
         "/skill" => return Input::Skill(String::new()),
+        "/bundle" => return Input::Bundle(String::new()),
         "/find" => return Input::Find(String::new()),
         "/providers" => return Input::Providers,
         "/debug" => return Input::Debug,
@@ -822,6 +950,9 @@ pub fn parse_input(line: &str) -> Input {
     if let Some(rest) = text.strip_prefix("/skill ") {
         return Input::Skill(rest.trim().to_owned());
     }
+    if let Some(rest) = text.strip_prefix("/bundle ") {
+        return Input::Bundle(rest.trim().to_owned());
+    }
     if let Some(rest) = text.strip_prefix("/find ") {
         return Input::Find(rest.trim().to_owned());
     }
@@ -833,6 +964,9 @@ pub fn parse_input(line: &str) -> Input {
     }
     if let Some(rest) = text.strip_prefix("/goal ") {
         return Input::Goal(rest.trim().to_owned());
+    }
+    if let Some(rest) = text.strip_prefix("/timestamps ") {
+        return Input::Timestamps(rest.trim().to_owned());
     }
     if let Some(rest) = text.strip_prefix("/subgoal ") {
         return Input::Subgoal(rest.trim().to_owned());
@@ -1162,6 +1296,8 @@ pub fn converse(
     let mut goal_gates: Vec<chat_history::GoalGate> = Vec::new();
     let mut goal_complete = false;
     let mut goal_paused = false;
+    // `/timestamps` toggles `[HH:MM]` on `/history`. Session-only; not saved with the chat.
+    let mut show_timestamps = false;
     let mut session_name = settings
         .resume
         .as_ref()
@@ -1280,6 +1416,9 @@ pub fn converse(
                 line = stripped.to_owned();
             }
         }
+        // Resolve environment override per turn: operators can adjust it during a live session.
+        let context_override = std::env::var(CONTEXT_WINDOW_ENV).ok();
+        let (context_window, context_source) = context_window_from(context_override.as_deref());
         // A synthetic continuation belongs to the user line that started the chain, so it does not
         // close one of its own.
         if !automatic_goal_turn {
@@ -1721,14 +1860,40 @@ pub fn converse(
                     session_skills.clear();
                     writeln!(out, "skill tambahan dihapus")?;
                 } else {
-                    match chat_roles::load_skill(&settings.skills_dir, &arg) {
-                        Ok(text) => {
-                            session_skills.retain(|(name, _)| name != &arg);
-                            session_skills.push((arg.clone(), text));
-                            writeln!(out, "skill dimuat: {arg}")?;
+                    if !skill_stack_accepts(&session_skills, &arg) {
+                        writeln!(
+                            out,
+                            "skill tambahan maksimal {MAX_STACKED_SKILLS}; /skill clear dulu"
+                        )?;
+                    } else {
+                        match chat_roles::load_skill(&settings.skills_dir, &arg) {
+                            Ok(text) => {
+                                session_skills.retain(|(name, _)| name != &arg);
+                                session_skills.push((arg.clone(), text));
+                                writeln!(out, "skill dimuat: {arg}")?;
+                            }
+                            Err(err) => writeln!(out, "{}", chat_text::error(lang, &err))?,
                         }
-                        Err(err) => writeln!(out, "{}", chat_text::error(lang, &err))?,
                     }
+                }
+            }
+            Input::Bundle(name) => {
+                if name.is_empty() {
+                    writeln!(out, "pakai: /bundle <nama>")?;
+                    continue;
+                }
+                match super::skill_bundles::invocation(&settings.skills_dir, &name) {
+                    Ok((text, loaded)) => {
+                        let label = format!("bundle:{name}");
+                        session_skills.retain(|(existing, _)| existing != &label);
+                        session_skills.push((label, text));
+                        let bundle = super::skill_bundles::load(&settings.skills_dir, &name)?;
+                        for skill in bundle.skills.iter().filter(|skill| !loaded.contains(skill)) {
+                            writeln!(out, "skill bundle dilewati: {skill}")?;
+                        }
+                        writeln!(out, "bundle dimuat: {name} ({})", loaded.join(", "))?;
+                    }
+                    Err(err) => writeln!(out, "{}", chat_text::error(lang, &err))?,
                 }
             }
             Input::Find(query) => {
@@ -2029,12 +2194,49 @@ pub fn converse(
                     std::env::consts::ARCH
                 )?;
             }
+            Input::ContextAll => {
+                let (system, _) = chat_roles::system_text(&active, &settings.skills_dir);
+                let identity = chat_context::soul_context_with_budget(
+                    &settings.user_dir,
+                    chat_context::MAX_TOTAL_CONTEXT_BYTES,
+                );
+                let project = chat_context::agents_context(&settings.repo);
+                let skills: Vec<String> = session_skills
+                    .iter()
+                    .map(|(_, text)| text.clone())
+                    .collect();
+                let rows = context_categories(&[
+                    (
+                        "system",
+                        system
+                            .iter()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                    ("identity", identity.unwrap_or_default()),
+                    ("project", project.unwrap_or_default()),
+                    ("session skills", skills.join("\n")),
+                    (
+                        "conversation",
+                        transcript
+                            .history()
+                            .iter()
+                            .map(|m| m.content.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                ]);
+                for (label, tokens) in rows {
+                    writeln!(out, "{label}: ~{tokens} token")?;
+                }
+            }
             Input::Context => {
                 let used = transcript.estimated_tokens();
                 writeln!(
                     out,
                     "{}",
-                    chat_text::context_usage(lang, used, CONTEXT_WINDOW_TOKENS)
+                    chat_text::context_usage(lang, used, context_window, context_source)
                 )?;
                 let mut context_findings = chat_context::soul_context_findings(&settings.user_dir);
                 context_findings.extend(chat_context::agents_context_findings(&settings.repo));
@@ -2054,9 +2256,40 @@ pub fn converse(
                     )
                 )?;
             }
+            Input::Timestamps(arg) => match arg.as_str() {
+                "" => {
+                    show_timestamps = !show_timestamps;
+                    writeln!(
+                        out,
+                        "timestamps {}",
+                        if show_timestamps { "on" } else { "off" }
+                    )?;
+                }
+                "on" => {
+                    show_timestamps = true;
+                    writeln!(out, "timestamps on")?;
+                }
+                "off" => {
+                    show_timestamps = false;
+                    writeln!(out, "timestamps off")?;
+                }
+                "status" => {
+                    writeln!(
+                        out,
+                        "timestamps {}",
+                        if show_timestamps { "on" } else { "off" }
+                    )?;
+                }
+                _ => writeln!(out, "usage: /timestamps [on|off|status]")?,
+            },
             Input::History => {
-                for message in transcript.history() {
-                    writeln!(out, "[{}] {}", message.role, message.content)?;
+                for (index, message) in transcript.history().iter().enumerate() {
+                    let stamp = if show_timestamps {
+                        hhmm_stamp(transcript.timestamp(index))
+                    } else {
+                        String::new()
+                    };
+                    writeln!(out, "{stamp}[{}] {}", message.role, message.content)?;
                 }
                 if transcript.is_empty() {
                     writeln!(out, "belum ada percakapan")?;
@@ -2265,6 +2498,22 @@ pub fn converse(
                 Err(kind) => writeln!(out, "{}", chat_text::usage(lang, kind))?,
             },
             Input::Message(text) => {
+                let (stacked, instruction) = split_stacked_skills(&text, |name| {
+                    chat_roles::load_skill(&settings.skills_dir, name).ok()
+                });
+                let text = if stacked.is_empty() {
+                    text
+                } else {
+                    let names: Vec<&str> = stacked.iter().map(|(name, _)| name.as_str()).collect();
+                    let blocks: Vec<&str> = stacked.iter().map(|(_, body)| body.as_str()).collect();
+                    let header = format!("[Stacked skills: {}]", names.join(", "));
+                    let mut parts = vec![header];
+                    parts.extend(blocks.into_iter().map(str::to_owned));
+                    if !instruction.is_empty() {
+                        parts.push(instruction.to_owned());
+                    }
+                    parts.join("\n\n")
+                };
                 let text = match chat_context::expand_file_references(&text, &settings.repo) {
                     Ok(text) => text,
                     Err(error) => {
@@ -2276,7 +2525,7 @@ pub fn converse(
                     goal_continuations = 0;
                 }
                 // Compact before a turn that would fill the window, so the next reply still fits.
-                let limit = CONTEXT_WINDOW_TOKENS * AUTO_COMPACT_PERCENT / 100;
+                let limit = context_window * AUTO_COMPACT_PERCENT / 100;
                 if !transcript.is_empty()
                     && transcript.estimated_tokens() + estimate_tokens(&text) > limit
                 {
@@ -2343,9 +2592,7 @@ pub fn converse(
                         dir.display()
                     )));
                 }
-                for (_, text) in &session_skills {
-                    messages.push(Message::system(text.clone()));
-                }
+                messages.extend(session_skill_messages(&session_skills));
                 messages.extend(transcript.messages(&text));
                 // Text goes out as the provider produces it, so a long reply shows while it is written.
                 let mut printed = false;

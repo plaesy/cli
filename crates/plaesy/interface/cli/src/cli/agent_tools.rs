@@ -4,17 +4,20 @@
 //! Absolute paths, `..`, and symlinks that point outside are refused before any file is read.
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use plaesy_domain_identity::secrets::SecretStore;
 use plaesy_loop::delegate::tool_turn::ToolSpec;
 use serde_json::{json, Value};
 
 use super::chat_settings::{key_env, PROVIDERS};
+#[path = "agent_file_search.rs"]
+mod file_search;
 
 /// Largest file slice returned to the model. Longer files are cut and say so.
 pub const MAX_READ_BYTES: usize = 16 * 1024;
@@ -28,6 +31,48 @@ pub const MAX_COMMAND_CHARS: usize = 2000;
 pub const MAX_TERMINAL_OUTPUT_BYTES: usize = 16 * 1024;
 /// Maximum response bytes returned by the opt-in web fetch tool.
 pub const MAX_WEB_FETCH_BYTES: usize = 16 * 1024;
+
+fn read_bounded(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(limit + 1);
+    let mut chunk = [0; 4096];
+    loop {
+        let capacity = (limit + 1 - bytes.len()).min(chunk.len());
+        let count = reader.read(&mut chunk[..capacity])?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        let keep = (limit + 1 - bytes.len()).min(count);
+        bytes.extend_from_slice(&chunk[..keep]);
+        if bytes.len() == limit + 1 {
+            return Ok(bytes);
+        }
+    }
+}
+
+fn read_bounded_and_drain(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(limit + 1);
+    let mut chunk = [0; 4096];
+    loop {
+        let count = reader.read(&mut chunk)?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        let keep = (limit + 1 - bytes.len()).min(count);
+        bytes.extend_from_slice(&chunk[..keep]);
+    }
+}
+
+fn truncate_utf8_bytes(text: &mut String, limit: usize) -> bool {
+    if text.len() <= limit {
+        return false;
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    true
+}
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const MAX_TIMEOUT_SECS: u64 = 300;
 
@@ -126,6 +171,24 @@ pub fn tool_specs_with_web(web: bool) -> Vec<ToolSpec> {
             requires_approval: false,
         },
         ToolSpec {
+            name: "search_files".to_owned(),
+            description: "Cari teks regex atau nama file di folder kerja; hasil dibatasi dan path tetap di dalam workspace.".to_owned(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string" },
+                    "target": { "type": "string", "enum": ["content", "files"] },
+                    "path": { "type": "string" },
+                    "file_glob": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "output_mode": { "type": "string", "enum": ["content", "files_only", "count"] }
+                },
+                "required": ["pattern"]
+            }),
+            requires_approval: false,
+        },
+        ToolSpec {
             name: "list_dir".to_owned(),
             description: "Daftar isi sebuah folder di folder kerja. Folder diakhiri '/'.".to_owned(),
             input_schema: json!({
@@ -188,6 +251,18 @@ Butuh persetujuan pengguna. Perintah tidak dikurung di folder kerja, jadi hanya 
                 "type": "object",
                 "properties": { "url": { "type": "string", "description": "URL HTTPS atau HTTP loopback" } },
                 "required": ["url"]
+            }),
+            requires_approval: false,
+        });
+        specs.push(ToolSpec {
+            name: "web_extract".to_owned(),
+            description: "Baca hingga 5 URL HTTPS (atau HTTP loopback) sekaligus, tiap isi dibatasi 15000 karakter (kepala dan ekor). Hanya aktif bila sesi mengizinkan web.".to_owned(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "urls": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 5 }
+                },
+                "required": ["urls"]
             }),
             requires_approval: false,
         });
@@ -267,6 +342,7 @@ impl Sandbox {
     /// Unknown tool, bad input, a path outside the workspace, or an unreadable target.
     pub fn run(&self, name: &str, input: &Value) -> Result<String, String> {
         match name {
+            "search_files" => file_search::search(&self.root, input),
             "read_file" => {
                 let path = required_path(input)?;
                 self.read_file(&path)
@@ -290,6 +366,20 @@ impl Sandbox {
                     .and_then(Value::as_str)
                     .ok_or_else(|| "argumen 'url' wajib berupa teks".to_owned())?,
             ),
+            "web_extract" if !self.web => Err("web tidak diaktifkan untuk sesi ini".to_owned()),
+            "web_extract" => {
+                let urls: Vec<&str> = input
+                    .get("urls")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| "argumen 'urls' wajib berupa daftar".to_owned())?
+                    .iter()
+                    .map(|url| {
+                        url.as_str()
+                            .ok_or_else(|| "setiap URL harus berupa teks".to_owned())
+                    })
+                    .collect::<Result<_, _>>()?;
+                web_extract(&urls)
+            }
             "web_search" if !self.web => Err("web tidak diaktifkan untuk sesi ini".to_owned()),
             "web_search" => web_search(
                 input
@@ -375,8 +465,12 @@ impl Sandbox {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        let mut redactions = SecretStore::new();
         for provider in PROVIDERS {
             if let Some(name) = key_env(provider) {
+                if let Ok(value) = std::env::var(name) {
+                    redactions.insert(name, &value);
+                }
                 process.env_remove(name);
             }
         }
@@ -396,6 +490,8 @@ impl Sandbox {
         let deadline = Instant::now() + timeout;
         let mut kept = String::new();
         let mut truncated = false;
+        let mut streamed_bytes = 0usize;
+        let mut stream_truncated = false;
         loop {
             let now = Instant::now();
             if now >= deadline {
@@ -408,10 +504,33 @@ impl Sandbox {
             }
             match lines_rx.recv_timeout((deadline - now).min(Duration::from_millis(100))) {
                 Ok(line) => {
-                    on_line(&line);
-                    if kept.len() < MAX_TERMINAL_OUTPUT_BYTES {
-                        kept.push_str(&line);
-                        kept.push('\n');
+                    let line = redactions.redact_all(&line);
+                    let marker = "[stream terpotong: batas 16 KiB]";
+                    let stream_payload_limit = MAX_TERMINAL_OUTPUT_BYTES - marker.len();
+                    if streamed_bytes < stream_payload_limit {
+                        let remaining_stream = stream_payload_limit - streamed_bytes;
+                        let mut streamed = line.clone();
+                        let line_truncated = truncate_utf8_bytes(&mut streamed, remaining_stream);
+                        streamed_bytes += streamed.len();
+                        on_line(&streamed);
+                        if line_truncated && !stream_truncated {
+                            on_line(marker);
+                            stream_truncated = true;
+                        }
+                    } else if !stream_truncated {
+                        on_line(marker);
+                        stream_truncated = true;
+                    }
+                    let remaining = MAX_TERMINAL_OUTPUT_BYTES.saturating_sub(kept.len());
+                    if remaining > 0 {
+                        let mut bounded = line;
+                        if truncate_utf8_bytes(&mut bounded, remaining) {
+                            truncated = true;
+                        }
+                        kept.push_str(&bounded);
+                        if kept.len() < MAX_TERMINAL_OUTPUT_BYTES {
+                            kept.push('\n');
+                        }
                     } else {
                         truncated = true;
                     }
@@ -457,15 +576,16 @@ impl Sandbox {
         if target.is_dir() {
             return Err("path ini folder; gunakan list_dir".to_owned());
         }
-        let bytes =
-            fs::read(&target).map_err(|e| format!("tidak bisa membaca file: {}", kind_text(&e)))?;
-        let shown = &bytes[..bytes.len().min(MAX_READ_BYTES)];
-        let mut text = String::from_utf8_lossy(shown).into_owned();
-        if bytes.len() > MAX_READ_BYTES {
+        let file = fs::File::open(&target)
+            .map_err(|e| format!("tidak bisa membaca file: {}", kind_text(&e)))?;
+        let mut bytes = read_bounded(file, MAX_READ_BYTES)
+            .map_err(|e| format!("tidak bisa membaca file: {}", kind_text(&e)))?;
+        let truncated = bytes.len() > MAX_READ_BYTES;
+        bytes.truncate(MAX_READ_BYTES);
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
+        if truncated {
             text.push_str(&format!(
-                "\n[terpotong: {} dari {} byte ditampilkan]",
-                MAX_READ_BYTES,
-                bytes.len()
+                "\n[terpotong: maksimal {MAX_READ_BYTES} byte ditampilkan]"
             ));
         }
         Ok(text)
@@ -517,7 +637,7 @@ impl Sandbox {
                 _ => {
                     return Err(
                         "path harus relatif dan tidak boleh keluar dari folder kerja".to_owned(),
-                    )
+                    );
                 }
             }
         }
@@ -548,7 +668,7 @@ impl Sandbox {
                 _ => {
                     return Err(
                         "path harus relatif dan tidak boleh keluar dari folder kerja".to_owned(),
-                    )
+                    );
                 }
             }
         }
@@ -581,13 +701,57 @@ fn spawn_line_reader<R: Read + Send + 'static>(
     lines: mpsc::Sender<String>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        for line in BufReader::new(stream).lines() {
-            let Ok(line) = line else { break };
-            if lines.send(line).is_err() {
+        use std::io::BufRead;
+
+        let mut stream = BufReader::new(stream);
+        let mut line = Vec::new();
+        let mut truncated = false;
+        loop {
+            let (consumed, newline, eof) = match stream.fill_buf() {
+                Ok([]) => (0, false, true),
+                Ok(buffer) => {
+                    let end = buffer.iter().position(|byte| *byte == b'\n');
+                    let consumed = end.map_or(buffer.len(), |index| index + 1);
+                    let content_len = end.unwrap_or(buffer.len());
+                    let room = MAX_TERMINAL_OUTPUT_BYTES.saturating_sub(line.len());
+                    let keep = room.min(content_len);
+                    line.extend_from_slice(&buffer[..keep]);
+                    truncated |= keep < content_len;
+                    (consumed, end.is_some(), false)
+                }
+                Err(_) => break,
+            };
+            stream.consume(consumed);
+            if newline {
+                if send_terminal_line(&lines, &line, truncated).is_err() {
+                    break;
+                }
+                line.clear();
+                truncated = false;
+            }
+            if eof {
+                if !line.is_empty() || truncated {
+                    let _ = send_terminal_line(&lines, &line, truncated);
+                }
                 break;
             }
         }
     })
+}
+
+fn send_terminal_line(
+    lines: &mpsc::Sender<String>,
+    bytes: &[u8],
+    truncated: bool,
+) -> Result<(), mpsc::SendError<String>> {
+    let mut line = String::from_utf8_lossy(bytes).into_owned();
+    if truncated {
+        let marker = "…[baris terpotong]";
+        let room = MAX_TERMINAL_OUTPUT_BYTES.saturating_sub(marker.len());
+        truncate_utf8_bytes(&mut line, room);
+        line.push_str(marker);
+    }
+    lines.send(line)
 }
 
 fn web_fetch(url: &str) -> Result<String, String> {
@@ -603,12 +767,11 @@ fn web_fetch(url: &str) -> Result<String, String> {
         .call()
         .map_err(|error| format!("{url}: {error}"))?;
     let status = response.status().as_u16();
-    let body = response
-        .body_mut()
-        .read_to_string()
+    let mut body = read_bounded(response.body_mut().as_reader(), MAX_WEB_FETCH_BYTES)
         .map_err(|error| format!("membaca balasan: {error}"))?;
     let truncated = body.len() > MAX_WEB_FETCH_BYTES;
-    let text: String = body.chars().take(MAX_WEB_FETCH_BYTES).collect();
+    body.truncate(MAX_WEB_FETCH_BYTES);
+    let text = String::from_utf8_lossy(&body);
     Ok(if truncated {
         format!("status={status}\n{text}\n…[terpotong]")
     } else {
@@ -616,26 +779,104 @@ fn web_fetch(url: &str) -> Result<String, String> {
     })
 }
 
+/// Maximum URLs per `web_extract` call (HRM-068).
+pub const MAX_WEB_EXTRACT_URLS: usize = 5;
+/// Character budget per extracted page; head and tail are kept, the middle is cut (HRM-068).
+pub const MAX_WEB_EXTRACT_CHARS: usize = 15_000;
+
+/// Keeps the first and last part of `text` so that at most `limit` chars remain.
+#[must_use]
+pub fn head_tail_chars(text: &str, limit: usize) -> String {
+    let total = text.chars().count();
+    if total <= limit {
+        return text.to_owned();
+    }
+    let head = limit / 2;
+    let tail = limit - head;
+    let head_text: String = text.chars().take(head).collect();
+    let tail_text: String = text.chars().skip(total - tail).collect();
+    format!(
+        "{head_text}\n…[terpotong {} karakter]…\n{tail_text}",
+        total - limit
+    )
+}
+
+/// Runs `web_extract`: fetches up to [`MAX_WEB_EXTRACT_URLS`] URLs, one error line per failed URL.
+fn web_extract(urls: &[&str]) -> Result<String, String> {
+    if urls.is_empty() || urls.len() > MAX_WEB_EXTRACT_URLS {
+        return Err(format!(
+            "argumen 'urls' harus berisi 1 sampai {MAX_WEB_EXTRACT_URLS} URL"
+        ));
+    }
+    let sections: Vec<String> = urls
+        .iter()
+        .map(|url| match web_fetch(url) {
+            Ok(body) => format!(
+                "== {url}\n{}",
+                head_tail_chars(&body, MAX_WEB_EXTRACT_CHARS)
+            ),
+            Err(error) => format!("== {url}\nerror: {error}"),
+        })
+        .collect();
+    Ok(sections.join("\n\n"))
+}
+
 fn web_search(query: &str, root: &Path) -> Result<String, String> {
+    web_search_bounded(query, root)
+}
+
+fn web_search_bounded(query: &str, root: &Path) -> Result<String, String> {
     let query = query.trim();
     if query.is_empty() {
         return Err("query kosong".to_owned());
     }
     let binary =
         std::env::current_exe().map_err(|error| format!("plaesy tidak ditemukan: {error}"))?;
-    let output = Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .current_dir(root)
-        .args(["reach", "exa", query, "--action", "search"])
-        .output()
+        .args(["reach", "exa", query, "--action", "search"]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
         .map_err(|error| format!("menjalankan pencarian: {error}"))?;
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() && text.trim().is_empty() {
-        text = String::from_utf8_lossy(&output.stderr).into_owned();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("stdout pencarian tidak tersedia")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("stderr pencarian tidak tersedia")?;
+    let stdout_reader = thread::spawn(move || read_bounded_and_drain(stdout, MAX_WEB_FETCH_BYTES));
+    let stderr_reader = thread::spawn(move || read_bounded_and_drain(stderr, MAX_WEB_FETCH_BYTES));
+    let status = child
+        .wait()
+        .map_err(|error| format!("menunggu pencarian: {error}"))?;
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| "pembaca stdout pencarian gagal".to_owned())?
+        .map_err(|error| format!("membaca stdout pencarian: {error}"))?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| "pembaca stderr pencarian gagal".to_owned())?
+        .map_err(|error| format!("membaca stderr pencarian: {error}"))?;
+    Ok(format_web_search_output(status.success(), &stdout, &stderr))
+}
+
+fn format_web_search_output(success: bool, stdout: &[u8], stderr: &[u8]) -> String {
+    let selected = if !success && stdout.iter().all(u8::is_ascii_whitespace) {
+        stderr
+    } else {
+        stdout
+    };
+    let mut text = String::from_utf8_lossy(selected).into_owned();
+    let truncated =
+        selected.len() > MAX_WEB_FETCH_BYTES || truncate_utf8_bytes(&mut text, MAX_WEB_FETCH_BYTES);
+    if truncated {
+        text.push_str("\n…[terpotong]");
     }
-    if text.chars().count() > MAX_WEB_FETCH_BYTES {
-        text = text.chars().take(MAX_WEB_FETCH_BYTES).collect::<String>() + "\n…[terpotong]";
-    }
-    Ok(text)
+    text
 }
 
 fn required_path(input: &Value) -> Result<String, String> {

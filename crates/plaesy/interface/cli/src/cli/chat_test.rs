@@ -791,6 +791,10 @@ fn no_open(name: &str) -> Result<Box<dyn Provider>, String> {
 #[test]
 fn parse_input_recognises_commands_and_messages() {
     assert_eq!(parse_input("   "), Input::Empty);
+    assert_eq!(
+        parse_input("/bundle review"),
+        Input::Bundle("review".to_owned())
+    );
     assert_eq!(parse_input("/exit"), Input::Exit);
     assert_eq!(parse_input(" /quit "), Input::Exit);
     assert_eq!(parse_input("/clear"), Input::Clear);

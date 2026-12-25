@@ -26,9 +26,37 @@ pub struct Args {
 }
 
 #[derive(Debug, clap::Subcommand)]
+pub enum BundleCommand {
+    /// List stored bundles
+    List,
+    /// Create or replace a bundle
+    Create {
+        name: String,
+        #[arg(required = true)]
+        skills: Vec<String>,
+        #[arg(long, default_value = "")]
+        description: String,
+        #[arg(long, default_value = "")]
+        instruction: String,
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// Delete a stored bundle
+    Delete { name: String },
+}
+
+#[derive(Debug, clap::Subcommand)]
 pub enum SkillsCommand {
     /// List skills per provider
     List {
+        /// Plaesy skills directory (overrides PLAESY_SKILLS_DIR)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Manage multi-skill bundles used by `/bundle`
+    Bundle {
+        #[command(subcommand)]
+        command: BundleCommand,
         /// Plaesy skills directory (overrides PLAESY_SKILLS_DIR)
         #[arg(long)]
         dir: Option<PathBuf>,
@@ -57,6 +85,48 @@ pub fn run(args: &Args) -> CliResult {
     let home = dirs::home_dir().ok_or("home directory is not available")?;
     match command {
         SkillsCommand::List { dir } => list(&home, &plaesy_dir(&home, dir.as_deref())),
+        SkillsCommand::Bundle { command, dir } => {
+            let skills = plaesy_dir(&home, dir.as_deref());
+            match command {
+                BundleCommand::List => {
+                    for bundle in super::skill_bundles::list(&skills)? {
+                        println!("{}: {}", bundle.name, bundle.skills.join(", "));
+                    }
+                    Ok(())
+                }
+                BundleCommand::Create {
+                    name,
+                    skills: members,
+                    description,
+                    instruction,
+                    overwrite,
+                } => {
+                    if let Some(missing) = members
+                        .iter()
+                        .find(|member| !skills.join(member).join("SKILL.md").is_file())
+                    {
+                        return Err(format!("skill tidak ditemukan: {missing}").into());
+                    }
+                    super::skill_bundles::save(
+                        &skills,
+                        &super::skill_bundles::Bundle {
+                            name: name.clone(),
+                            description: description.clone(),
+                            instruction: instruction.clone(),
+                            skills: members.clone(),
+                        },
+                        *overwrite,
+                    )?;
+                    println!("bundle created: {name}");
+                    Ok(())
+                }
+                BundleCommand::Delete { name } => {
+                    super::skill_bundles::delete(&skills, name)?;
+                    println!("bundle deleted: {name}");
+                    Ok(())
+                }
+            }
+        }
         SkillsCommand::Sync {
             from,
             to,
